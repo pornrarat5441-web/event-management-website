@@ -1,0 +1,21 @@
+{
+  "name": "event-management-website",
+  "version": "1.0.0",
+  "description": "The environment for final project, event management website",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pornrarat5441-web/event-management-website.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/pornrarat5441-web/event-management-website/issues"
+  },
+  "homepage": "https://github.com/pornrarat5441-web/event-management-website#readme"
+}
