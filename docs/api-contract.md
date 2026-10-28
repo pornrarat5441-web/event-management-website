@@ -208,8 +208,12 @@ Common Status Codes:
   PATCH/ vendor_products/ :id -> เปลี่ยนสถานะเป็นปิด หรือซ่อน ไม่วางขาย
 
 ## Ticket Types
-- Create ticket type
-- Get ticket types
+  #Create ticket type
+
+
+
+  
+  #Get ticket types
 
 ## Ticket Orders
 - Create order
