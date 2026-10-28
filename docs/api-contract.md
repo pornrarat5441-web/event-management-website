@@ -63,7 +63,7 @@ Common Status Codes:
 409 Conflict
   = ข้อมูลชนกัน เช่น สมัครบูธซ้ำ
 422 Unprocessable Entity
-  =
+  = ข้อมูลข้างในผิดเงื่อนไขของระบบ
 500 Internal Server Error
   = Backend พัง
 
@@ -75,17 +75,73 @@ Common Status Codes:
 - Date format
 
 ## Authentication
-- Register
-- Login
-- Logout
-- Me
+  #Register
+  Plublic: Visitor และ Vendor เท่านั้น 
+  -Visitor: POST /api/auth/register/visitor
+              Authentication: Not required
+              {
+                "email": "amy@example.com",
+                "password": "StrongPassword123!",
+                "firstName": "Sasikan",
+                "lastName": "Annnaua",
+                "phone": "0812345678"
+              }
+              Success: 201 Created
+              {
+                "data": {
+                  "userId": 101,
+                  "email": "amy@example.com",
+                  "role": "VISITOR",
+                  "accountStatus": "PENDING_EMAIL"
+                }
+              }
+              Errors: 400 INVALID_REQUEST
+                      409 EMAIL_ALREADY_EXISTS
+  -Vendor: POST /api/auth/register/vendor
+  -Organizer: กรอกแบบฟอร์ม Footer เว็บไซต์ หรือ Contact Admin ผ่านอีเมล หรือโทร
+    POST /api/admin/organizers
+    Backend: สร้าง users
+    role = ORGANIZER
+    account_status = ACTIVE
+    สร้าง organizer_profiles
+*****  (Temporary Password?????)
+
+  #Login
+    POST /api/auth/login
+    Request:
+    {
+    "email": "amy@example.com",
+    "password": "StrongPassword123!"
+    }
+    Success
+    {
+      "data": {
+        "accessToken": "ACCESS_TOKEN",
+        "refreshToken": "REFRESH_TOKEN",
+        "user": {
+          "id": 101,
+          "firstName": "Sasikan",
+          "lastName": "Ainnual",
+          "role": "VISITOR"
+        }
+      }
+    }
+    Errors
+    401 INVALID_EMAIL_OR_PASSWORD
+    403 ACCOUNT_NOT_ACTIVE
+
+  #Get Current User
+
+  #Logout
+    POST /api/auth/logout
+    Success:
+    204 No Content
 
 ## Events
-- Get events
-- Get event
-- Create event
-- Update event
-- Publish event
+  #Get events
+  GET /api/events
+  Error
+  404 EVENT_NOT_FOUND
 
 ## Booths
 - Get booths
@@ -125,3 +181,4 @@ Common Status Codes:
 
 ## Analytics
 - Event statistics
+
