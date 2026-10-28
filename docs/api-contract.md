@@ -144,9 +144,21 @@ Common Status Codes:
   404 EVENT_NOT_FOUND
 
 ## Booths
-- Get booths
-- Create booth
-- Update booth
+  #Get booths information
+  โหลดข้อมูลใน entity booths เช่น แผนผังงาน สถานะการจองของบูธ ข้อมูลบูธต่าง ๆ
+  GET /booths
+  
+  #Create booths
+  1. สร้าง booth zones ก่อน
+  POST/ booth zones
+  2. สร้าง booth type
+  POST/ booth type
+  3. สร้าง booth ที่มีส่วนประกอบของ booth type, zones
+  POST /booths
+
+  #Update booth
+  อัพเดทชื่อ ข้อมูล เจ้าของบูธ สถานะการเป็นเจ้าของ
+  PATCH/ booths/ id: -> แก้ไข held_by_application_id, booth_name, status
 
 ## Vendor Applications
 - Apply
