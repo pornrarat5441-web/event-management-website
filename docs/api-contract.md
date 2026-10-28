@@ -161,14 +161,51 @@ Common Status Codes:
   PATCH/ booths/ id: -> แก้ไข held_by_application_id, booth_name, status
 
 ## Vendor Applications
-- Apply
-- List applications
-- Approve
-- Reject
+  #Vendor Apply
+  1. ตรวจสอบว่าบูธไหนว่างบ้าง
+  GET/ booths/ ดึง status ออกมา
+  2. เลือกบูธที่ต้องการ และส่งคำขอการจองบูธ
+  POST/ vendor-applications
+  3. ทำการจ่ายเงินไปก่อน
+  POST/ payments
+  POST/ notifications
+  POST/ payout_items
+
+  #List applications for admin to approve of reject
+  GET/ vendor-application
+
+  #Admin reject
+  1. admin กด reject
+  PATCH/ vendor-applications/ :id -> status เปลี่ยนเป็น reject, เพิ่ม reject reason, 
+  2. แจ้งเตือนการ reject ที่ notifications
+  POST/ notifications เอา status: reject, reject reason มา แล้วตอนทำก็ใช้สะพานเชื่อม . เอา
+  3. refund เงิน
+  POST/ payments/ :id/ refunds
+  POST/ notifications ว่ารีฟันด์แล้ว
+
+
+  #Admin approve
+  1. admin กด approve
+  PATCH/ vendor-applications/ :id -> status เปลี่ยนเป็น approve
+  2. booth owner update
+  PATCH/ booths/ :id -> เปลี่ยนชื่อบุธและชื่อเจ้าของบูธ และ status ว่าถูกจองแล้ว
+  3. POST/ notifications เอา status: approve มา ทำเป็นแจ้งเตือน
 
 ## Vendor / Products
-- Vendor profile
-- Products
+  #Vendor profile โหลดแสดง profile ของ vendor
+  GET/ vendor_profile
+
+  #Products แสดง product ของ vendor นั้นๆ
+  GET/ vendor_profile/ id:/ vendor_products
+
+  #vendor add product
+  POST/ vendor_products
+
+  #vendor delete product
+  DELETE/ vendor_products/ :id
+
+  #hide vendor product
+  PATCH/ vendor_products/ :id -> เปลี่ยนสถานะเป็นปิด หรือซ่อน ไม่วางขาย
 
 ## Ticket Types
 - Create ticket type
