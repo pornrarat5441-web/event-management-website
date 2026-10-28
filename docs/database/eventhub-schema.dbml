@@ -1,0 +1,1211 @@
+// ============================================================
+// EventHub — Database Schema
+// Database: PostgreSQL
+// Version: Current Business Model
+//
+// Main concepts:
+// - Public register: Visitor / Vendor
+// - Organizer account is created by EventHub Admin
+// - Vendor chooses booth + pays first
+// - Organizer reviews vendor after payment
+// - Reject => Refund
+// - Approved => Confirmed booth
+// - EventHub collects payment through Payment Gateway
+// - EventHub later settles / pays out revenue to Organizer
+// ============================================================
+
+
+// ============================================================
+// ENUMS
+// ============================================================
+
+Enum user_role {
+  VISITOR
+  VENDOR
+  ORGANIZER
+}
+
+Enum account_status {
+  PENDING_EMAIL
+  ACTIVE
+  SUSPENDED
+  DISABLED
+}
+
+Enum otp_purpose {
+  REGISTER
+  VERIFY_EMAIL
+  RESET_PASSWORD
+}
+
+Enum event_status {
+  DRAFT
+  PUBLISHED
+  ONGOING
+  COMPLETED
+  CANCELLED
+}
+
+Enum booth_status {
+  AVAILABLE
+  PAYMENT_HOLD
+  RESERVED_PENDING_REVIEW
+  RESERVED
+  REFUND_HOLD
+  UNAVAILABLE
+}
+
+Enum vendor_application_status {
+  PENDING_PAYMENT
+  PAYMENT_EXPIRED
+  PAID_PENDING_REVIEW
+  CONFIRMED
+  REJECTED
+  CANCELLED
+}
+
+Enum ticket_type_status {
+  DRAFT
+  ON_SALE
+  SOLD_OUT
+  CLOSED
+}
+
+Enum ticket_order_status {
+  PENDING_PAYMENT
+  CONFIRMED
+  EXPIRED
+  CANCELLED
+  REFUNDED
+}
+
+Enum payment_status {
+  PENDING
+  PAID
+  FAILED
+  EXPIRED
+  CANCELLED
+}
+
+Enum payment_method {
+  PROMPTPAY_QR
+}
+
+Enum refund_status {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+Enum payout_status {
+  PENDING
+  READY
+  PROCESSING
+  PAID
+  FAILED
+}
+
+Enum ticket_status {
+  ACTIVE
+  USED
+  CANCELLED
+  EXPIRED
+  REFUNDED
+}
+
+Enum notification_type {
+  SYSTEM
+  ACCOUNT
+  EVENT
+  VENDOR_APPLICATION
+  PAYMENT
+  REFUND
+  TICKET
+  PAYOUT
+}
+
+
+// ============================================================
+// 1. USER / AUTHENTICATION
+// ============================================================
+
+Table users {
+  id bigint [pk, increment]
+
+  email varchar(255) [not null, unique]
+  password_hash varchar(255) [not null]
+
+  first_name varchar(100) [not null]
+  last_name varchar(100) [not null]
+  phone varchar(30)
+  birth_year int
+
+  role user_role [not null]
+  account_status account_status [not null, default: 'PENDING_EMAIL']
+
+  email_verified_at timestamp
+
+  // Organizer ที่ Admin สร้างให้ใช้ Temporary Password
+  // และบังคับเปลี่ยน Password หลัง Login ครั้งแรก
+  must_change_password boolean [not null, default: false]
+
+  created_at timestamp [not null, default: `now()`]
+  updated_at timestamp [not null, default: `now()`]
+
+  Note: '''
+  Guest ไม่มี row ใน users
+  เพราะ Guest คือคนที่ยังไม่ได้ Login
+
+  Visitor / Vendor สมัครเอง:
+  - ยืนยัน Email ด้วย OTP
+  - หลัง Verify แล้ว account_status = ACTIVE
+
+  Organizer:
+  - EventHub Admin สร้าง Account ให้โดยตรง
+  - ไม่ต้องยืนยัน OTP
+  - ระบบตั้ง account_status = ACTIVE
+  - ระบบตั้ง email_verified_at ตอนสร้าง Account
+  - ใช้ Temporary Password
+  - must_change_password = true จนกว่าจะเปลี่ยน Password ครั้งแรก
+  '''
+}
+
+
+Table email_otps {
+  id bigint [pk, increment]
+
+  user_id bigint
+  email varchar(255) [not null]
+
+  otp_hash varchar(255) [not null]
+  purpose otp_purpose [not null]
+
+  expires_at timestamp [not null]
+  verified_at timestamp
+
+  attempt_count int [not null, default: 0]
+
+  created_at timestamp [not null, default: `now()`]
+
+  Indexes {
+    email
+    (email, purpose)
+  }
+}
+
+
+Table password_reset_tokens {
+  id bigint [pk, increment]
+
+  user_id bigint [not null]
+
+  token_hash varchar(255) [not null, unique]
+  expires_at timestamp [not null]
+  used_at timestamp
+
+  created_at timestamp [not null, default: `now()`]
+}
+
+
+// ============================================================
+// 2. VENDOR PROFILE
+// ============================================================
+
+Table vendor_profiles {
+  id bigint [pk, increment]
+
+  user_id bigint [not null, unique]
+
+  shop_name varchar(200) [not null]
+  shop_description text
+
+  business_registration_no varchar(100)
+  tax_id varchar(30)
+
+  logo_url text
+  cover_image_url text
+
+  contact_email varchar(255)
+  contact_phone varchar(30)
+
+  address_line text
+  province varchar(100)
+
+  created_at timestamp [not null, default: `now()`]
+  updated_at timestamp [not null, default: `now()`]
+}
+
+
+// ============================================================
+// 3. ORGANIZER PROFILE
+// ============================================================
+
+Table organizer_profiles {
+  id bigint [pk, increment]
+
+  user_id bigint [not null, unique]
+
+  organization_name varchar(200) [not null]
+  organization_description text
+
+  business_registration_no varchar(100)
+  tax_id varchar(30)
+
+  logo_url text
+  website_url text
+
+  contact_name varchar(150)
+  contact_email varchar(255)
+  contact_phone varchar(30)
+
+  payout_bank_name varchar(150)
+  payout_account_name varchar(200)
+  payout_account_no varchar(100)
+
+  created_at timestamp [not null, default: `now()`]
+  updated_at timestamp [not null, default: `now()`]
+
+  Note: '''
+  Organizer ไม่ได้สมัครเองแบบ Public Registration
+  EventHub Admin จะสร้าง Account และ Workspace ให้
+  หลังจากคุยรายละเอียด Event แล้ว
+  '''
+}
+
+
+// ============================================================
+// 4. EVENT DISCOVERY CATEGORY
+// สำหรับผู้ใช้ค้นหา Event เช่น Food & Drink, Art, Pet
+// ============================================================
+
+Table event_categories {
+  id bigint [pk, increment]
+
+  name varchar(100) [not null, unique]
+
+  icon varchar(100)
+
+  created_at timestamp [not null, default: `now()`]
+}
+
+
+Table event_category_mappings {
+  event_id bigint [not null]
+  event_category_id bigint [not null]
+
+  Indexes {
+    (event_id, event_category_id) [pk]
+  }
+}
+
+
+// ============================================================
+// 5. VENDOR CATEGORY
+//
+// ใช้ตรวจ Eligibility ของร้าน เช่น
+// Food
+// Snacks
+// Matcha
+// Coffee
+// Drinks
+// Pet Supplies
+// ============================================================
+
+Table vendor_categories {
+  id bigint [pk, increment]
+
+  parent_id bigint
+
+  name varchar(120) [not null]
+
+  is_active boolean [not null, default: true]
+
+  created_at timestamp [not null, default: `now()`]
+
+  Note: '''
+  รองรับ Category แบบ parent-child
+
+  ตัวอย่าง:
+  Food
+    - Snacks
+    - Bakery
+
+  Drinks
+    - Coffee
+    - Matcha
+    - Tea
+  '''
+}
+
+
+Table vendor_profile_categories {
+  vendor_profile_id bigint [not null]
+  vendor_category_id bigint [not null]
+
+  Indexes {
+    (vendor_profile_id, vendor_category_id) [pk]
+  }
+}
+
+
+// ============================================================
+// 6. EVENTS
+// ============================================================
+
+Table events {
+  id bigint [pk, increment]
+
+  organizer_profile_id bigint [not null]
+
+  title varchar(255) [not null]
+  slug varchar(280) [not null, unique]
+
+  short_description varchar(500)
+  description text
+
+  cover_image_url text
+
+  venue_name varchar(255)
+
+  address_line text
+  district varchar(100)
+  province varchar(100)
+  postal_code varchar(20)
+
+  latitude decimal(10,7)
+  longitude decimal(10,7)
+
+  start_at timestamp [not null]
+  end_at timestamp [not null]
+
+  max_attendees int
+
+  // ช่วงที่เปิดให้ Vendor จองบูธ
+  booth_booking_start_at timestamp
+  booth_booking_end_at timestamp
+
+  // ช่วงที่ Visitor ซื้อ Ticket
+  ticket_sale_start_at timestamp
+  ticket_sale_end_at timestamp
+
+  status event_status [not null, default: 'DRAFT']
+
+  published_at timestamp
+
+  created_at timestamp [not null, default: `now()`]
+  updated_at timestamp [not null, default: `now()`]
+
+  Indexes {
+    organizer_profile_id
+    status
+    start_at
+  }
+}
+
+// Event กำหนดว่า "รับร้านประเภทไหน"
+Table event_allowed_vendor_categories {
+  event_id bigint [not null]
+  vendor_category_id bigint [not null]
+
+  Indexes {
+    (event_id, vendor_category_id) [pk]
+  }
+
+  Note: '''
+  Vendor สามารถจอง Booth ได้
+  เมื่อ Category ของร้านตรงกับ Category
+  ที่ Event เปิดรับอย่างน้อย 1 Category
+  '''
+}
+
+
+Table event_images {
+  id bigint [pk, increment]
+
+  event_id bigint [not null]
+
+  image_url text [not null]
+  alt_text varchar(255)
+
+  sort_order int [not null, default: 0]
+
+  created_at timestamp [not null, default: `now()`]
+}
+
+
+// ============================================================
+// 7. EVENT / BOOTH ZONES
+// ============================================================
+
+Table booth_zones {
+  id bigint [pk, increment]
+
+  event_id bigint [not null]
+
+  name varchar(100) [not null]
+  description text
+
+  sort_order int [not null, default: 0]
+}
+
+
+// ============================================================
+// 8. BOOTH TYPES
+// ============================================================
+
+Table booth_types {
+  id bigint [pk, increment]
+
+  event_id bigint [not null]
+
+  name varchar(120) [not null]
+  description text
+
+  width_m decimal(6,2)
+  depth_m decimal(6,2)
+
+  price decimal(12,2) [not null]
+
+  created_at timestamp [not null, default: `now()`]
+
+  Note: '''
+  ตัวอย่าง:
+  Standard 2x2 m
+  Premium 3x3 m
+  Corner Booth
+  '''
+}
+
+
+// ============================================================
+// 9. BOOTHS
+// ============================================================
+
+Table booths {
+  id bigint [pk, increment]
+
+  event_id bigint [not null]
+
+  zone_id bigint
+  booth_type_id bigint [not null]
+
+  booth_code varchar(50) [not null]
+  booth_name varchar(120)
+
+  status booth_status [not null, default: 'AVAILABLE']
+
+
+  // ใช้ตอน Vendor กำลัง Checkout
+  held_by_application_id bigint [unique]
+  hold_expires_at timestamp
+
+  created_at timestamp [not null, default: `now()`]
+  updated_at timestamp [not null, default: `now()`]
+
+  Indexes {
+    (event_id, booth_code) [unique]
+
+    event_id
+    status
+    held_by_application_id
+  }
+
+  Note: '''
+  Flow:
+
+  AVAILABLE
+      ↓ Vendor เลือก Booth
+  PAYMENT_HOLD
+      held_by_application_id = Application ที่กำลัง Checkout
+      hold_expires_at = เวลาหมดสิทธิ์ Hold
+      ↓ Payment Success
+  RESERVED_PENDING_REVIEW
+      ↓ Organizer Approve
+  RESERVED
+
+  เมื่อ Payment สำเร็จหรือ Hold หมดอายุ
+  ให้ clear held_by_application_id / hold_expires_at ตาม Business Logic
+
+  ถ้า Organizer Reject:
+  RESERVED_PENDING_REVIEW
+      ↓
+  REFUND_HOLD
+      ↓ Refund Complete
+  AVAILABLE
+  '''
+}
+
+
+// ============================================================
+// 10. VENDOR PRODUCTS
+//
+// ใช้แสดงสินค้าของร้านใน Event
+// ไม่ได้ขาย Product ผ่านเว็บ
+// ============================================================
+
+Table vendor_products {
+  id bigint [pk, increment]
+
+  vendor_profile_id bigint [not null]
+
+  name varchar(200) [not null]
+  description text
+
+  price decimal(12,2)
+
+  image_url text
+
+  is_active boolean [not null, default: true]
+
+  created_at timestamp [not null, default: `now()`]
+  updated_at timestamp [not null, default: `now()`]
+}
+
+
+// ============================================================
+// 11. VENDOR BOOTH APPLICATION / BOOKING
+// ============================================================
+
+Table vendor_applications {
+  id bigint [pk, increment]
+
+  event_id bigint [not null]
+  vendor_profile_id bigint [not null]
+  booth_id bigint [not null]
+
+  status vendor_application_status [
+    not null,
+    default: 'PENDING_PAYMENT'
+  ]
+
+  application_message text
+
+  organizer_note text
+  rejection_reason text
+
+  created_at timestamp [not null, default: `now()`]
+
+  paid_at timestamp
+
+  reviewed_at timestamp
+  approved_at timestamp
+  rejected_at timestamp
+
+  cancelled_at timestamp
+
+  updated_at timestamp [not null, default: `now()`]
+
+  Indexes {
+    event_id
+    vendor_profile_id
+    booth_id
+    status
+
+    (event_id, vendor_profile_id)
+  }
+
+  Note: '''
+  ปัจจุบัน (event_id, vendor_profile_id) ไม่เป็น UNIQUE
+  จึงยังรองรับ Vendor เดียวจองมากกว่า 1 Booth ใน Event เดียวได้
+  หากภายหลังต้องการบังคับ 1 Vendor = 1 Booth/Event
+  ค่อยเปลี่ยน index นี้เป็น UNIQUE
+
+  Flow:
+
+  Vendor เลือก Booth
+      ↓
+  PENDING_PAYMENT
+      ↓ Payment Hold หมดเวลา / QR หมดอายุโดยไม่จ่าย
+  PAYMENT_EXPIRED
+
+  หรือถ้าจ่ายสำเร็จ:
+  PENDING_PAYMENT
+      ↓
+  Payment Success
+      ↓
+  PAID_PENDING_REVIEW
+      ↓
+  Organizer Review
+
+  Approve
+      → CONFIRMED
+
+  Reject
+      → REJECTED
+      → Refund
+  '''
+}
+
+
+// ============================================================
+// 12. TICKET TYPES
+// ============================================================
+
+Table ticket_types {
+  id bigint [pk, increment]
+
+  event_id bigint [not null]
+
+  name varchar(150) [not null]
+  description text
+
+  price decimal(12,2) [not null, default: 0]
+
+  quantity_total int [not null]
+
+  max_per_order int [not null, default: 10]
+
+  sale_start_at timestamp
+  sale_end_at timestamp
+
+  status ticket_type_status [not null, default: 'DRAFT']
+
+  created_at timestamp [not null, default: `now()`]
+  updated_at timestamp [not null, default: `now()`]
+
+  Note: '''
+  ไม่มี quantity_sold
+
+  จำนวนที่ขายแล้ว Query จาก
+  Ticket Order / Ticket ที่ชำระเงินจริง
+  เพื่อลด duplicated data
+  '''
+}
+
+
+// ============================================================
+// 13. VISITOR TICKET ORDERS
+// ============================================================
+
+Table ticket_orders {
+  id bigint [pk, increment]
+
+  order_no varchar(50) [not null, unique]
+
+  user_id bigint [not null]
+  event_id bigint [not null]
+
+  status ticket_order_status [
+    not null,
+    default: 'PENDING_PAYMENT'
+  ]
+
+  subtotal decimal(12,2) [not null]
+  total_amount decimal(12,2) [not null]
+
+  payment_due_at timestamp
+
+  created_at timestamp [not null, default: `now()`]
+
+  confirmed_at timestamp
+  paid_at timestamp
+  cancelled_at timestamp
+
+  Indexes {
+    user_id
+    event_id
+    status
+  }
+
+  Note: '''
+  Paid Event:
+  PENDING_PAYMENT -> Payment PAID -> CONFIRMED
+
+  Free Event:
+  สร้าง Order แล้ว CONFIRMED ได้ทันทีโดยไม่ต้องสร้าง Payment row
+  ดังนั้น Order Status ใช้ CONFIRMED แทน PAID
+  และดูสถานะการเงินจริงจาก payments.status
+  '''
+}
+
+
+// ============================================================
+// 14. TICKET ORDER ITEMS
+// ============================================================
+
+Table ticket_order_items {
+  id bigint [pk, increment]
+
+  order_id bigint [not null]
+  ticket_type_id bigint [not null]
+
+  quantity int [not null]
+
+  unit_price decimal(12,2) [not null]
+  subtotal decimal(12,2) [not null]
+
+  Indexes {
+    (order_id, ticket_type_id) [unique]
+    ticket_type_id
+  }
+}
+
+
+// ============================================================
+// 15. TICKETS
+// ============================================================
+
+Table tickets {
+  id bigint [pk, increment]
+
+  ticket_code varchar(80) [not null, unique]
+
+  order_item_id bigint [not null]
+
+  event_id bigint [not null]
+  owner_user_id bigint [not null]
+
+  attendee_name varchar(200)
+  attendee_email varchar(255)
+
+  qr_token varchar(255) [not null, unique]
+
+  status ticket_status [
+    not null,
+    default: 'ACTIVE'
+  ]
+
+  issued_at timestamp [not null, default: `now()`]
+
+  checked_in_at timestamp
+
+  Indexes {
+    event_id
+    owner_user_id
+    status
+  }
+}
+
+
+// ============================================================
+// 16. PAYMENTS
+//
+// Payment = เงินจาก Vendor / Visitor เข้าสู่ Payment Gateway
+// ไม่ใช่ Payout ให้ Organizer
+// ============================================================
+
+Table payments {
+  id bigint [pk, increment]
+
+  payment_no varchar(60) [not null, unique]
+
+  // Payment ของ Vendor Booth
+  vendor_application_id bigint
+
+  // Payment ของ Visitor Ticket
+  ticket_order_id bigint
+
+  payer_user_id bigint [not null]
+
+  amount decimal(12,2) [not null]
+
+  method payment_method [
+    not null,
+    default: 'PROMPTPAY_QR'
+  ]
+
+  status payment_status [
+    not null,
+    default: 'PENDING'
+  ]
+
+  // ID จาก Payment Gateway
+  provider_reference varchar(255)
+
+  qr_payload text
+  qr_expires_at timestamp
+
+  paid_at timestamp
+  failed_at timestamp
+
+  created_at timestamp [not null, default: `now()`]
+  updated_at timestamp [not null, default: `now()`]
+
+  Indexes {
+    vendor_application_id
+    ticket_order_id
+    payer_user_id
+    status
+  }
+
+  Note: '''
+  Payment ต้องเป็นของอย่างใดอย่างหนึ่งเท่านั้น:
+
+  1. vendor_application_id
+  OR
+  2. ticket_order_id
+
+  ตอนสร้าง PostgreSQL จริงให้ทำ CHECK CONSTRAINT:
+
+  (vendor_application_id IS NOT NULL
+   AND ticket_order_id IS NULL)
+
+  OR
+
+  (vendor_application_id IS NULL
+   AND ticket_order_id IS NOT NULL)
+  '''
+}
+
+
+// ============================================================
+// 17. REFUNDS
+//
+// เงินคืนจาก Payment กลับไปยังผู้จ่าย
+// ============================================================
+
+Table refunds {
+  id bigint [pk, increment]
+
+  refund_no varchar(60) [not null, unique]
+
+  payment_id bigint [not null]
+
+  amount decimal(12,2) [not null]
+
+  reason text [not null]
+
+  status refund_status [
+    not null,
+    default: 'PENDING'
+  ]
+
+  provider_reference varchar(255)
+
+  requested_at timestamp [not null, default: `now()`]
+
+  processing_at timestamp
+  completed_at timestamp
+  failed_at timestamp
+
+  created_at timestamp [not null, default: `now()`]
+  updated_at timestamp [not null, default: `now()`]
+
+  Indexes {
+    payment_id
+    status
+  }
+
+  Note: '''
+  ตัวอย่าง:
+
+  Vendor จ่าย Booth แล้ว
+  Organizer Reject ร้าน
+      ↓
+  Refund = PENDING
+      ↓
+  Gateway Refund
+      ↓
+  Refund = COMPLETED
+      ↓
+  Booth กลับ AVAILABLE
+  '''
+}
+
+
+// ============================================================
+// 18. ORGANIZER PAYOUT / SETTLEMENT
+//
+// EventHub สรุปรายได้ แล้วจ่าย Organizer
+// ============================================================
+
+Table payouts {
+  id bigint [pk, increment]
+
+  payout_no varchar(60) [not null, unique]
+
+  organizer_profile_id bigint [not null]
+  event_id bigint [not null]
+
+  gross_amount decimal(14,2) [not null]
+
+  refund_amount decimal(14,2) [not null, default: 0]
+
+  platform_fee_amount decimal(14,2) [
+    not null,
+    default: 0
+  ]
+
+  net_amount decimal(14,2) [not null]
+
+  status payout_status [
+    not null,
+    default: 'PENDING'
+  ]
+
+  scheduled_at timestamp
+
+  processing_at timestamp
+  paid_at timestamp
+
+  created_at timestamp [not null, default: `now()`]
+  updated_at timestamp [not null, default: `now()`]
+
+  Indexes {
+    organizer_profile_id
+    event_id
+    status
+  }
+
+  Note: '''
+  ตัวอย่าง:
+
+  Gross Revenue     470,000
+  Refunds           -20,000
+  Platform Fee       -9,000
+  -------------------------
+  Net Payout        441,000
+  '''
+}
+
+
+// ============================================================
+// 19. PAYOUT ITEMS
+//
+// Payment ไหนถูกนำไปคิดใน Payout รอบไหน
+// ============================================================
+
+Table payout_items {
+  id bigint [pk, increment]
+
+  payout_id bigint [not null]
+  payment_id bigint [not null]
+
+  amount decimal(12,2) [not null]
+
+  created_at timestamp [not null, default: `now()`]
+
+  Indexes {
+    payout_id
+    payment_id [unique]
+  }
+
+  Note: '''
+  Payment หนึ่งรายการควรถูก Settlement
+  เข้า Payout ได้เพียงครั้งเดียว
+  '''
+}
+
+
+// ============================================================
+// 20. FAVORITES
+// ============================================================
+
+Table favorites {
+  user_id bigint [not null]
+  event_id bigint [not null]
+
+  created_at timestamp [not null, default: `now()`]
+
+  Indexes {
+    (user_id, event_id) [pk]
+    event_id
+  }
+}
+
+
+// ============================================================
+// 21. NOTIFICATIONS
+// ============================================================
+
+Table notifications {
+  id bigint [pk, increment]
+
+  user_id bigint [not null]
+
+  type notification_type [not null]
+
+  title varchar(255) [not null]
+  message text [not null]
+
+  related_event_id bigint
+  related_vendor_application_id bigint
+  related_ticket_order_id bigint
+  related_payment_id bigint
+  related_refund_id bigint
+  related_payout_id bigint
+
+  is_read boolean [not null, default: false]
+  read_at timestamp
+
+  created_at timestamp [not null, default: `now()`]
+
+  Indexes {
+    user_id
+    is_read
+    created_at
+  }
+}
+
+
+// ============================================================
+// RELATIONSHIPS
+// ============================================================
+
+
+// ------------------------------------------------------------
+// Authentication
+// ------------------------------------------------------------
+
+Ref: email_otps.user_id > users.id
+
+Ref: password_reset_tokens.user_id > users.id
+
+
+// ------------------------------------------------------------
+// Profiles
+// ------------------------------------------------------------
+
+Ref: vendor_profiles.user_id - users.id
+
+Ref: organizer_profiles.user_id - users.id
+
+
+// ------------------------------------------------------------
+// Vendor Categories
+// ------------------------------------------------------------
+
+Ref: vendor_categories.parent_id > vendor_categories.id
+
+Ref: vendor_profile_categories.vendor_profile_id > vendor_profiles.id
+
+Ref: vendor_profile_categories.vendor_category_id > vendor_categories.id
+
+
+// ------------------------------------------------------------
+// Events
+// ------------------------------------------------------------
+
+Ref: events.organizer_profile_id > organizer_profiles.id
+
+Ref: event_category_mappings.event_id > events.id
+
+Ref: event_category_mappings.event_category_id > event_categories.id
+
+Ref: event_allowed_vendor_categories.event_id > events.id
+
+Ref: event_allowed_vendor_categories.vendor_category_id > vendor_categories.id
+
+Ref: event_images.event_id > events.id
+
+
+// ------------------------------------------------------------
+// Booth
+// ------------------------------------------------------------
+
+Ref: booth_zones.event_id > events.id
+
+Ref: booth_types.event_id > events.id
+
+Ref: booths.event_id > events.id
+
+Ref: booths.zone_id > booth_zones.id
+
+Ref: booths.booth_type_id > booth_types.id
+
+Ref: booths.held_by_application_id > vendor_applications.id
+
+
+// ------------------------------------------------------------
+// Vendor Products
+// ------------------------------------------------------------
+
+Ref: vendor_products.vendor_profile_id > vendor_profiles.id
+
+
+// ------------------------------------------------------------
+// Vendor Applications
+// ------------------------------------------------------------
+
+Ref: vendor_applications.event_id > events.id
+
+Ref: vendor_applications.vendor_profile_id > vendor_profiles.id
+
+Ref: vendor_applications.booth_id > booths.id
+
+
+// ------------------------------------------------------------
+// Ticket
+// ------------------------------------------------------------
+
+Ref: ticket_types.event_id > events.id
+
+
+Ref: ticket_orders.user_id > users.id
+
+Ref: ticket_orders.event_id > events.id
+
+
+Ref: ticket_order_items.order_id > ticket_orders.id
+
+Ref: ticket_order_items.ticket_type_id > ticket_types.id
+
+
+Ref: tickets.order_item_id > ticket_order_items.id
+
+Ref: tickets.event_id > events.id
+
+Ref: tickets.owner_user_id > users.id
+
+
+// ------------------------------------------------------------
+// Payment
+// ------------------------------------------------------------
+
+Ref: payments.vendor_application_id > vendor_applications.id
+
+Ref: payments.ticket_order_id > ticket_orders.id
+
+Ref: payments.payer_user_id > users.id
+
+
+// ------------------------------------------------------------
+// Refund
+// ------------------------------------------------------------
+
+Ref: refunds.payment_id > payments.id
+
+
+// ------------------------------------------------------------
+// Payout
+// ------------------------------------------------------------
+
+Ref: payouts.organizer_profile_id > organizer_profiles.id
+
+Ref: payouts.event_id > events.id
+
+
+Ref: payout_items.payout_id > payouts.id
+
+Ref: payout_items.payment_id > payments.id
+
+
+// ------------------------------------------------------------
+// Favorite
+// ------------------------------------------------------------
+
+Ref: favorites.user_id > users.id
+
+Ref: favorites.event_id > events.id
+
+
+// ------------------------------------------------------------
+// Notifications
+// ------------------------------------------------------------
+
+Ref: notifications.user_id > users.id
+
+Ref: notifications.related_event_id > events.id
+
+Ref: notifications.related_vendor_application_id > vendor_applications.id
+
+Ref: notifications.related_ticket_order_id > ticket_orders.id
+
+Ref: notifications.related_payment_id > payments.id
+
+Ref: notifications.related_refund_id > refunds.id
+
+Ref: notifications.related_payout_id > payouts.id
+
