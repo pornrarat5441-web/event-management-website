@@ -209,29 +209,66 @@ Common Status Codes:
 
 ## Ticket Types
   #Create ticket type
+  POST/ ticket_types
 
+  #delte ticket type
+  DELETE/ ticket_types/ :id
 
-
-  
-  #Get ticket types
+  #Get ticket types สำหรับการเลือกประเภทตั๋วของ visitor
+  GET/ ticket_types
 
 ## Ticket Orders
-- Create order
-- Get my orders
+  #Create order
+  1. visitor กดเลือกประเภทตั๋ว และมันจะเป็นการสร้าง order ticket
+  POST/ ticket_orders
+  2. สรุปยอดส่งให้ ticket_order_items
+  POST/ ticket_orders_item
+  3. visitor ชำระเงิน แล้วอัพเดทจำนวนยอดคงเหลือของตั๋ว
+  POST/ payments
+  POST/ notifications
+  POST/ payout_items
+
+  PATCH/ ticket_order_items/ :id/ ticket_types เปลี่ยนแปลงจำนวนยอดคงเหลือของตั๋วประเภทนั้นๆ
+  4. ticket ที่ซื้อแล้วถูกส่งไปที่ my ticket
+  GET/ users/ :id / tickets
+
+  #Get my orders
+  GET/ ticket_orders/ id:
 
 ## Tickets
-- My tickets
-- Ticket detail
-- Check-in
+  #My tickets
+  GET/ users/ :id/ tickets
+
+  #Check-in
+  เปิด my ticket ให้พนักงานสแกนเข้างาน แล้ว check_in_at จะถูก timestamp
+  GET/ user/ :id/ tickets
+  GET/ tickets/ :id
+  PATCH/ tickets/ :id/ check-in -> เปลี่ยน timestamp เป็นแวลาที่ถูกสแกน qr
 
 ## Payments
-- Create payment
-- Payment status
+  #Create payment
+  POST/ payments4
+
+  #Payment status
+  1. สร้าง payment พร้อมกับ qr ให้สแกนจ่ายตัง โดยสถานะการจ่ายตอนนี้จะยังเป็น Pending อยู่
+  POST/ payments
+  2. หลังจากเงินเข้า organizer สถานะการจ่ายจะถูกเปลี่ยนเป็น Paid (จริงๆอันนี้ต้องเรียนระบบให้เช็คใน backend อีกทีว่าเงินเข้าจริงไหม แล้วค่อยส่งสถานะกลับไป)
+  PATCH/ payments/ :id -> status = paid
 
 ## Favorites
-- Save event
-- Remove event
+  #Save event
+  POST/ favorites
+
+  #Remove favorites event
+  DELETE/ favorites/ :id
 
 ## Analytics
-- Event statistics
+  #Event statistics
+  GET/ vendor_applications
+  GET/ booths
+  GET/ payments
+  GET/ ticket_order_items
+  GET/ refunds
+  GET/ payouts
+  GET/ events
 
