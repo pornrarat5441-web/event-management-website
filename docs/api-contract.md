@@ -271,4 +271,3 @@ Common Status Codes:
   GET/ refunds
   GET/ payouts
   GET/ events
-
