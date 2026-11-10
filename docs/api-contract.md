@@ -2,6 +2,24 @@ EVENT-MANAGEMENT-WEBASITE API Contract
 Description
 version 1.0
 
+<!-- 
+Stack: HTML + JavaScript + Tailwind + Vite → Node.js + Express → Prisma → PostgreSQL
+ไม่มี ADMIN role/API ในเว็บหลัก; Organizer และ Event ถูก provision จาก back-office
+Organizer account ที่ระบบเตรียมให้เป็น ACTIVE, ไม่ทำ OTP registration และ contract ล่าสุดถือว่า must_change_password = false
+Auth: access JWT อายุประมาณ 15 นาทีอยู่ใน frontend memory; refresh token เป็น opaque token ใน HttpOnly cookie, มี rotation/session storage
+API base คือ /api, JSON ใช้ camelCase, DB ใช้ snake_case, path ใช้ kebab-case
+ID แบบ bigint ส่งผ่าน API เป็น decimal string
+Vendor: เลือก Booth → จ่ายก่อน → PAID_PENDING_REVIEW → Organizer Approve = CONFIRMED; Reject → REFUND_HOLD → Refund
+Reject Vendor ต้องสร้าง refund + notification แบบ atomic และ Booth จะกลับ AVAILABLE ก็ต่อเมื่อ refund COMPLETED จริง
+Ticket ฟรี: confirm/ออกบัตรได้เลย ไม่ต้องมี payment row
+Ticket เสียเงิน: reserve จำนวนไว้ระหว่าง PENDING_PAYMENT; ออก ticket หลัง payment confirmed
+จำนวน ticket ที่เหลือต้องหักทั้ง confirmed และ pending unpaid ที่ยังไม่หมดอายุ เพื่อกันขายเกิน
+Payment / Refund / Payout แยก responsibility กันชัดเจน
+Payout: gross - refunds - platform fee; MVP กำหนด platform fee = 0 ได้
+Notification ให้ Backend เป็นคนสร้างและ deduplicate
+Socket.IO optional — REST API ต้องใช้งานได้ครบโดยไม่มี Socket.IO
+OpenAPI/API Contract ต้องเป็นข้อตกลงเดียวกัน ไม่ปล่อยให้เอกสารสองชุดขัดกัน -->
+
 ## base URL: /api
 - Frontend: HTML, JavaScript, Tailwind CSS, Vite
 - Backend: Express → Service → Prisma ORM → PostgreSQL; migrations ด้วย Prisma Migrate

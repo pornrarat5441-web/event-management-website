@@ -166,6 +166,7 @@ Table users {
   - ไม่ต้องยืนยัน OTP
   - ระบบตั้ง account_status = ACTIVE
   '''
+}
 
 Table email_otps {
   id bigint [pk, increment]
