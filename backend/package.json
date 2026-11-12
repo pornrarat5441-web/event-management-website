@@ -4,9 +4,12 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "vitest run",
     "start": "node src/server.js",
-    "dev": "node --watch src/server.js"
+    "dev": "node --watch src/server.js",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "test:watch": "vitest"
   },
   "keywords": [],
   "author": "",
@@ -25,6 +28,10 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "prisma": "7.10.1"
+    "@eslint/js": "10.0.1",
+    "eslint": "10.14.0",
+    "globals": "17.14.0",
+    "prisma": "7.10.1",
+    "vitest": "5.1.0"
   }
 }
