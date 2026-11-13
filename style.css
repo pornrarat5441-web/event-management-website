@@ -1,0 +1,14 @@
+body {
+    font-family: Arial, sans-serif;
+    background-color: #f5f5f5;
+    padding: 40px;
+}
+
+h1 {
+    color: purple;
+}
+
+button {
+    padding: 10px 20px;
+    cursor: pointer;
+}

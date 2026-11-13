@@ -4,7 +4,9 @@
   "description": "The environment for final project, event management website",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "dev": "vite",
+    "build": "vite build"
   },
   "repository": {
     "type": "git",
@@ -17,5 +19,10 @@
   "bugs": {
     "url": "https://github.com/pornrarat5441-web/event-management-website/issues"
   },
-  "homepage": "https://github.com/pornrarat5441-web/event-management-website#readme"
+  "homepage": "https://github.com/pornrarat5441-web/event-management-website#readme",
+  "devDependencies": {
+    "eslint": "^9.39.5",
+    "@eslint/js": "^10.0.1",
+    "vite": "^8.3.8"
+  }
 }
