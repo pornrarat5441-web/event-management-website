@@ -147,18 +147,20 @@ model users {
   payments_payer_user_id_back        payments[]              @relation("payments_payer_user_id")
   favorites_user_id_back             favorites[]             @relation("favorites_user_id")
   notifications_user_id_back         notifications[]         @relation("notifications_user_id")
+  auth_sessions_user_id_back         auth_sessions[]         @relation("auth_sessions_user_id")
 }
 
 model email_otps {
-  id            BigInt      @id @default(autoincrement())
-  user_id       BigInt?
-  email         String      @db.VarChar(255)
-  otp_hash      String      @db.VarChar(255)
-  purpose       otp_purpose
-  expires_at    DateTime    @db.Timestamp(6)
-  verified_at   DateTime?   @db.Timestamp(6)
-  attempt_count Int         @default(0)
-  created_at    DateTime    @default(now()) @db.Timestamp(6)
+  id             BigInt      @id @default(autoincrement())
+  user_id        BigInt?
+  email          String      @db.VarChar(255)
+  otp_hash       String      @db.VarChar(255)
+  purpose        otp_purpose
+  expires_at     DateTime    @db.Timestamp(6)
+  verified_at    DateTime?   @db.Timestamp(6)
+  invalidated_at DateTime?   @db.Timestamp(6)
+  attempt_count  Int         @default(0)
+  created_at     DateTime    @default(now()) @db.Timestamp(6)
 
   user_relation users? @relation("email_otps_user_id", fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
@@ -167,14 +169,46 @@ model email_otps {
 }
 
 model password_reset_tokens {
-  id         BigInt    @id @default(autoincrement())
-  user_id    BigInt
-  token_hash String    @unique @db.VarChar(255)
-  expires_at DateTime  @db.Timestamp(6)
-  used_at    DateTime? @db.Timestamp(6)
-  created_at DateTime  @default(now()) @db.Timestamp(6)
+  id             BigInt    @id @default(autoincrement())
+  user_id        BigInt
+  token_hash     String    @unique @db.VarChar(255)
+  expires_at     DateTime  @db.Timestamp(6)
+  used_at        DateTime? @db.Timestamp(6)
+  invalidated_at DateTime? @db.Timestamp(6) //ค่า null ใน invalidated_at หมายถึง ยังไม่ถูกยกเลิก แต่ก่อนใช้งาน Backend ยังต้องตรวจวันหมดอายุและว่าเคยใช้แล้วหรือไม่ด้วย
+  created_at     DateTime  @default(now()) @db.Timestamp(6)
 
   user_relation users @relation("password_reset_tokens_user_id", fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([user_id])
+}
+
+model auth_sessions {
+  id         BigInt    @id @default(autoincrement())
+  user_id    BigInt
+  created_at DateTime  @default(now()) @db.Timestamp(6)
+  expires_at DateTime  @db.Timestamp(6)
+  revoked_at DateTime? @db.Timestamp(6)
+
+  user_relation users @relation("auth_sessions_user_id", fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  refresh_tokens_session_id_back refresh_tokens[] @relation("refresh_tokens_session_id")
+
+  @@index([user_id])
+  @@index([expires_at])
+}
+
+model refresh_tokens {
+  id         BigInt    @id @default(autoincrement())
+  session_id BigInt
+  token_hash String    @unique @db.VarChar(255)
+  created_at DateTime  @default(now()) @db.Timestamp(6)
+  expires_at DateTime  @db.Timestamp(6)
+  used_at    DateTime? @db.Timestamp(6)
+
+  session_relation auth_sessions @relation("refresh_tokens_session_id", fields: [session_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([session_id])
+  @@index([expires_at])
 }
 
 model vendor_profiles {
