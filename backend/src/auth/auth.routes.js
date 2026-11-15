@@ -1,0 +1,129 @@
+//Route นี้จำกัดการสมัคร 5 ครั้งต่อชั่วโมงต่อ IP แล้วให้ Zod ตรวจข้อมูลก่อนส่งเข้า service ส่วน /api/auth/me ใน Location เป็น endpoint ที่เราจะทำต่อ ยังเรียกใช้งานไม่ได้ตอนนี้
+import { Router } from 'express';
+import { rateLimit } from 'express-rate-limit';
+import { registerVisitorSchema, verifyEmailSchema, loginSchema,} from './auth.schemas.js';
+import { validateBody } from '../middleware/validate-body.js';
+import { AppError } from '../utils/app-error.js';
+
+import { createHash } from 'node:crypto';
+import { requireOrigin } from '../middleware/require-origin.js';
+import { setRefreshCookie } from './auth.cookies.js';
+
+export function createAuthRouter({ authService, authConfig, frontendUrl, }) {
+    const router = Router();
+
+    router.use((req, res, next) => {
+        res.setHeader('Cache-Control', 'no-store');
+        next();
+    });
+
+    const registerLimiter = rateLimit({
+        windowMs: 60 * 60 * 1000,
+        limit: 5,
+        standardHeaders: 'draft-8',
+        legacyHeaders: false,
+        handler: (req, res, next) => {
+            next(
+                new AppError(
+                    429,
+                    'RATE_LIMITED',
+                    'Too many registration requests',
+                ),
+            );
+        },
+    });
+
+    router.post(
+        '/register/visitor',
+        registerLimiter,
+        validateBody(registerVisitorSchema),
+        async (req, res) => {
+            const user = await authService.registerVisitor(req.body);
+
+            res.location('/api/auth/me');
+            res.status(201).json({ data: user });
+        },
+    );
+
+    //ตัวจำกัด 30 ครั้ง/15 นาที/IP เป็นข้อเสนอเพิ่มสำหรับ endpoint นี้ ส่วนข้อจำกัด กรอกผิด 5 ครั้งต่อ OTP บังคับแยกในฐานข้อมูลตาม Contract
+    const verifyLimiter = rateLimit({
+        windowMs: 15 * 60 * 1000,
+        limit: 30,
+        standardHeaders: 'draft-8',
+        legacyHeaders: false,
+        handler: (req, res, next) => {
+            next(
+                new AppError(
+                    429,
+                    'RATE_LIMITED',
+                    'Too many verification requests',
+                ),
+            );
+        },
+    });
+
+    router.post(
+        '/verify-email',
+        verifyLimiter,
+        validateBody(verifyEmailSchema),
+        async (req, res) => {
+            const user = await authService.verifyEmail(req.body);
+            res.status(200).json({ data: user });
+        },
+    );
+
+    //เลือกส่งเฉพาะ result.data ใน JSON จึง ไม่ส่ง refresh token ซ้ำใน response body
+    //ตัวจำกัดแยกเป็น 30 ครั้ง/IP และ 5 ครั้ง/email ต่อ 15 นาที โดยไม่นับคำขอสำเร็จ ตัวเก็บจำนวนเริ่มต้นอยู่ใน memory ของ process; ตอน deploy หลาย instance ต้องเปลี่ยนให้ใช้ที่เก็บร่วมกัน
+    const loginLimitOptions = {
+        windowMs: 15 * 60 * 1000,
+        skipSuccessfulRequests: true,
+        standardHeaders: 'draft-8',
+        legacyHeaders: false,
+        handler: (req, res, next) => {
+            next(
+                new AppError(
+                    429,
+                    'RATE_LIMITED',
+                    'Too many failed login attempts',
+                ),
+            );
+        },
+    };
+
+    const loginIpLimiter = rateLimit({
+        ...loginLimitOptions,
+        limit: 30,
+        requestPropertyName: 'loginIpRateLimit',
+    });
+
+    const loginEmailLimiter = rateLimit({
+        ...loginLimitOptions,
+        limit: 5,
+        requestPropertyName: 'loginEmailRateLimit',
+        keyGenerator: (req) => createHash('sha256')
+            .update(req.body.email)
+            .digest('hex'),
+    });
+
+    router.post(
+        '/login',
+        requireOrigin(frontendUrl),
+        loginIpLimiter,
+        validateBody(loginSchema),
+        loginEmailLimiter,
+        async (req, res) => {
+            const result = await authService.login(req.body);
+
+            setRefreshCookie(
+                res,
+                result.refreshToken,
+                result.sessionExpiresAt,
+                authConfig,
+            );
+
+            res.status(200).json({ data: result.data });
+        },
+    );
+
+    return router;
+}

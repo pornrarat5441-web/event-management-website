@@ -1,0 +1,329 @@
+//เป็นการส่งอีเมลหลังบันทึกโดยตรง ยังไม่ใช่คิวถาวรตาม Contract 
+// หากส่งไม่สำเร็จ บัญชียังคงอยู่และตอบ 201 เพราะสร้างบัญชีสำเร็จแล้ว เราจะเติม Resend และระบบ retry/คิวก่อนถือว่า Auth พร้อม deploy
+import { hashPassword, verifyPassword } from './password.js';
+import { createRefreshToken } from './refresh-token.js';
+import {
+    createEmailOtp,
+    verifyEmailOtp,
+    EMAIL_OTP_TTL_MS,
+    EMAIL_OTP_MAX_ATTEMPTS,
+    EMAIL_OTP_PURPOSE,
+} from './email-otp.js';
+import { AppError } from '../utils/app-error.js';
+
+export function createAuthService({ prisma, mailer, authConfig, accessTokenService, dummyPasswordHash, }) {
+    async function registerVisitor(input) {
+        const existingUser = await prisma.users.findUnique({
+            where: { email: input.email },
+            select: { id: true },
+        });
+
+        if (existingUser) {                 //ตรวจล่วงหน้า และจับ unique constraint อีกครั้ง เผื่อคำขอสมัครอีเมลเดียวกันเข้ามาพร้อมกัน
+            throw new AppError(
+                409,
+                'EMAIL_ALREADY_EXISTS',
+                'Email is already registered',
+            );
+        }
+
+        const [passwordHash, { otp, otpHash }] = await Promise.all([
+            hashPassword(input.password),
+            createEmailOtp(),
+        ]);
+
+        const user = await prisma.$transaction(async (tx) => {        //สร้าง user และ OTP ให้สำเร็จด้วยกัน หากสร้าง OTP ไม่สำเร็จจะย้อนการสร้าง user ในรายการนั้นด้วย
+            let createdUser;
+
+            try {
+                createdUser = await tx.users.create({
+                    data: {
+                        email: input.email,
+                        password_hash: passwordHash,
+                        first_name: input.firstName,
+                        last_name: input.lastName,
+                        phone: input.phone,
+                        role: 'VISITOR',
+                        account_status: 'PENDING_EMAIL',
+                    },
+                    select: {
+                        id: true,
+                        email: true,
+                        role: true,
+                        account_status: true,
+                    },
+                });
+            } catch (error) {
+                if (error.code === 'P2002') {
+                    throw new AppError(
+                        409,
+                        'EMAIL_ALREADY_EXISTS',
+                        'Email is already registered',
+                    );
+                }
+
+                throw error;
+            }
+
+            await tx.email_otps.create({
+                data: {
+                    user_id: createdUser.id,
+                    email: createdUser.email,
+                    otp_hash: otpHash,
+                    purpose: EMAIL_OTP_PURPOSE,
+                    expires_at: new Date(Date.now() + EMAIL_OTP_TTL_MS),
+                },
+            });
+
+            return createdUser;
+        });
+
+        try {
+            await mailer.sendVerificationOtp({
+                email: user.email,
+                otp,
+            });
+        } catch {
+            console.error({
+                event: 'VERIFICATION_EMAIL_SEND_FAILED',
+                userId: user.id.toString(),
+            });
+        }
+
+        return {
+            userId: user.id.toString(),
+            email: user.email,
+            role: user.role,
+            accountStatus: user.account_status,
+        };
+    }
+
+    async function verifyEmail({ email, otp }) {
+        const outcome = await prisma.$transaction(async (tx) => {
+            await tx.$queryRaw`
+                SELECT id
+                FROM users
+                WHERE email = ${email}
+                FOR UPDATE                                 --ล็อกแถวผู้ใช้ระหว่าง transaction เพื่อให้คำขอยืนยันของบัญชีเดียวกันทำทีละรายการ
+            `;
+
+            const user = await tx.users.findUnique({
+                where: { email },
+            });
+
+            if (!user) {
+                throw new AppError(422, 'OTP_INVALID', 'Invalid OTP');
+            }
+
+            if (
+                user.account_status === 'SUSPENDED'
+                || user.account_status === 'DISABLED'
+            ) {
+                throw new AppError(
+                    403,
+                    'ACCOUNT_NOT_ACTIVE',
+                    'Account is not eligible for verification',
+                );
+            }
+
+            if (user.account_status === 'ACTIVE') {
+                throw new AppError(
+                    409,
+                    'EMAIL_ALREADY_VERIFIED',
+                    'Email is already verified',
+                );
+            }
+
+            const record = await tx.email_otps.findFirst({
+                where: {
+                    user_id: user.id,
+                    email,
+                    purpose: EMAIL_OTP_PURPOSE,
+                },
+                orderBy: [
+                    { created_at: 'desc' },
+                    { id: 'desc' },
+                ],
+            });
+
+            if (
+                !record
+                || record.invalidated_at
+                || record.verified_at
+            ) {
+                throw new AppError(422, 'OTP_INVALID', 'Invalid OTP');
+            }
+
+            if (record.attempt_count >= EMAIL_OTP_MAX_ATTEMPTS) {
+                throw new AppError(
+                    409,
+                    'OTP_ATTEMPTS_EXCEEDED',
+                    'Please request a new OTP',
+                );
+            }
+
+            if (record.expires_at.getTime() <= Date.now()) {
+                throw new AppError(409, 'OTP_EXPIRED', 'OTP has expired');
+            }
+
+            const matches = await verifyEmailOtp(otp, record.otp_hash);
+            const now = new Date();
+
+            if (record.expires_at <= now) {
+                throw new AppError(409, 'OTP_EXPIRED', 'OTP has expired');
+            }
+
+            if (!matches) {                                                 //เมื่อกรอกผิด ต้องบันทึก attempt_count ให้สำเร็จก่อนค่อยโยน error นอก transaction ไม่อย่างนั้นจำนวนครั้งที่ผิดจะถูก rollback ไปด้วย
+                const updated = await tx.email_otps.update({
+                    where: { id: record.id },
+                    data: {
+                        attempt_count: { increment: 1 },
+                    },
+                });
+
+                const exhausted =
+                    updated.attempt_count >= EMAIL_OTP_MAX_ATTEMPTS;
+
+                return {
+                    error: new AppError(
+                        exhausted ? 409 : 422,
+                        exhausted ? 'OTP_ATTEMPTS_EXCEEDED' : 'OTP_INVALID',
+                        exhausted ? 'Please request a new OTP' : 'Invalid OTP',
+                    ),
+                };
+            }
+
+            await tx.email_otps.update({
+                where: { id: record.id },
+                data: { verified_at: now },
+            });
+
+            await tx.users.update({
+                where: { id: user.id },
+                data: {
+                    account_status: 'ACTIVE',
+                    email_verified_at: now,
+                    updated_at: now,
+                },
+            });
+                                                            //ยืนยันสำเร็จจะบันทึกทั้งการใช้ OTP และสถานะบัญชีพร้อมกัน โดยยังไม่ออก access token
+            return {
+                data: {
+                    userId: user.id.toString(),
+                    email: user.email,
+                    role: user.role,
+                    accountStatus: 'ACTIVE',
+                },
+            };
+        });
+
+        if (outcome.error) {
+            throw outcome.error;
+        }
+
+        return outcome.data;
+    }
+
+    async function login({ email, password }) {
+        const user = await prisma.users.findUnique({
+            where: { email },
+        });
+
+        const passwordMatches = await verifyPassword(
+            password,
+            user?.password_hash ?? dummyPasswordHash,
+        );
+
+        if (!user || !passwordMatches) {
+            throw new AppError(
+                401,
+                'INVALID_EMAIL_OR_PASSWORD',
+                'Invalid email or password',
+            );
+        }
+
+        const { token, tokenHash } = createRefreshToken();
+
+        return prisma.$transaction(async (tx) => {
+            await tx.$queryRaw`
+                SELECT id FROM users
+                WHERE id = ${user.id}
+                FOR UPDATE
+            `;
+
+            const currentUser = await tx.users.findUnique({
+                where: { id: user.id },
+            });
+
+            if (
+                !currentUser
+                || currentUser.password_hash !== user.password_hash
+            ) {
+                throw new AppError(
+                    401,
+                    'INVALID_EMAIL_OR_PASSWORD',
+                    'Invalid email or password',
+                );
+            }
+
+            if (currentUser.account_status !== 'ACTIVE') {
+                throw new AppError(
+                    403,
+                    'ACCOUNT_NOT_ACTIVE',
+                    'Account is not active',
+                );
+            }
+
+            const expiresAt = new Date(
+                Date.now() + authConfig.sessionTtlMs,
+            );
+
+            const session = await tx.auth_sessions.create({
+                data: {
+                    user_id: currentUser.id,
+                    expires_at: expiresAt,
+                },
+            });
+
+            await tx.refresh_tokens.create({
+                data: {
+                    session_id: session.id,
+                    token_hash: tokenHash,
+                    expires_at: expiresAt,
+                },
+            });
+
+            const accessToken = accessTokenService.signAccessToken({
+                userId: currentUser.id,
+                sessionId: session.id,
+            });
+
+            return {
+                refreshToken: token,
+                sessionExpiresAt: expiresAt,
+                data: {
+                    accessToken,
+                    tokenType: 'Bearer',
+                    expiresIn: authConfig.accessTokenTtlSeconds,
+                    user: {
+                        id: currentUser.id.toString(),
+                        email: currentUser.email,
+                        firstName: currentUser.first_name,
+                        lastName: currentUser.last_name,
+                        phone: currentUser.phone,
+                        role: currentUser.role,
+                        accountStatus: currentUser.account_status,
+                    },
+                },
+            };
+        });
+    }
+
+    return {
+        registerVisitor,
+        verifyEmail,
+        login,
+    };
+}
+//อีเมลซ้ำ: ตรวจล่วงหน้า และจับ unique constraint อีกครั้ง เผื่อคำขอสมัครอีเมลเดียวกันเข้ามาพร้อมกัน
+//ส่งอีเมลหลังบันทึก: ไม่รอ SMTP อยู่ใน transaction
+//Response: ส่งเฉพาะข้อมูลบัญชี ไม่ส่งรหัสผ่าน hash หรือ OTP
