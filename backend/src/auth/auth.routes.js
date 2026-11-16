@@ -4,6 +4,7 @@ import { rateLimit } from 'express-rate-limit';
 import { registerVisitorSchema, verifyEmailSchema, loginSchema,} from './auth.schemas.js';
 import { validateBody } from '../middleware/validate-body.js';
 import { AppError } from '../utils/app-error.js';
+import { requireAuth } from '../middleware/require-auth.js';
 
 import { createHash } from 'node:crypto';
 import { requireOrigin } from '../middleware/require-origin.js';
@@ -33,8 +34,7 @@ export function createAuthRouter({ authService, authConfig, frontendUrl, }) {
         },
     });
 
-    router.post(
-        '/register/visitor',
+    router.post('/register/visitor',
         registerLimiter,
         validateBody(registerVisitorSchema),
         async (req, res) => {
@@ -62,8 +62,7 @@ export function createAuthRouter({ authService, authConfig, frontendUrl, }) {
         },
     });
 
-    router.post(
-        '/verify-email',
+    router.post('/verify-email',
         verifyLimiter,
         validateBody(verifyEmailSchema),
         async (req, res) => {
@@ -105,8 +104,7 @@ export function createAuthRouter({ authService, authConfig, frontendUrl, }) {
             .digest('hex'),
     });
 
-    router.post(
-        '/login',
+    router.post('/login',
         requireOrigin(frontendUrl),
         loginIpLimiter,
         validateBody(loginSchema),
@@ -122,6 +120,15 @@ export function createAuthRouter({ authService, authConfig, frontendUrl, }) {
             );
 
             res.status(200).json({ data: result.data });
+        },
+    );
+
+    router.get('/me',
+        requireAuth(authService),
+        (req, res) => {
+            res.status(200).json({
+                data: req.auth.user,
+            });
         },
     );
 

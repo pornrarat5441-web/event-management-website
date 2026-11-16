@@ -10,8 +10,10 @@ import {
     EMAIL_OTP_PURPOSE,
 } from './email-otp.js';
 import { AppError } from '../utils/app-error.js';
+import jwt from 'jsonwebtoken';
 
 export function createAuthService({ prisma, mailer, authConfig, accessTokenService, dummyPasswordHash, }) {
+
     async function registerVisitor(input) {
         const existingUser = await prisma.users.findUnique({
             where: { email: input.email },
@@ -318,10 +320,112 @@ export function createAuthService({ prisma, mailer, authConfig, accessTokenServi
         });
     }
 
+    //ตรวจฐานข้อมูลหลังตรวจ JWT สำเร็จ และเลือกอ่านเฉพาะข้อมูลที่จำเป็น ไม่อ่าน password hash หากฐานข้อมูลมีปัญหา error จะไปยังตัวจัดการ error เดิม ไม่ถูกแปลงเป็น “token ผิด”
+    async function authenticateAccessToken(token) {
+        let identity;
+
+        // ตรวจ JWT ก่อน โดยยังไม่แตะฐานข้อมูล
+        try {
+            identity = accessTokenService.verifyAccessToken(token);
+        } catch (error) {
+            if (error instanceof jwt.TokenExpiredError) {
+                throw new AppError(
+                    401,
+                    'TOKEN_EXPIRED',
+                    'Access token has expired',
+                );
+            }
+
+            if (
+                error instanceof jwt.JsonWebTokenError
+                || error instanceof jwt.NotBeforeError
+            ) {
+                throw new AppError(
+                    401,
+                    'INVALID_TOKEN',
+                    'Invalid access token',
+                );
+            }
+
+            throw error;
+        }
+
+        const userId = BigInt(identity.userId);
+        const sessionId = BigInt(identity.sessionId);
+
+        const session = await prisma.auth_sessions.findUnique({
+            where: { id: sessionId },
+            select: {
+                id: true,
+                user_id: true,
+                expires_at: true,
+                revoked_at: true,
+            },
+        });
+
+        // Session ต้องมีอยู่และเป็นของ user ที่ระบุใน JWT
+        if (
+            !session
+            || session.user_id !== userId
+            || session.revoked_at !== null
+            || session.expires_at.getTime() <= Date.now()
+        ) {
+            throw new AppError(
+                401,
+                'SESSION_EXPIRED',
+                'Session is no longer active',
+            );
+        }
+
+        // อ่านสถานะปัจจุบันจากฐานข้อมูลทุกครั้ง
+        const user = await prisma.users.findUnique({
+            where: { id: userId },
+            select: {
+                id: true,
+                email: true,
+                first_name: true,
+                last_name: true,
+                phone: true,
+                role: true,
+                account_status: true,
+            },
+        });
+
+        if (!user) {
+            throw new AppError(
+                401,
+                'SESSION_EXPIRED',
+                'Session is no longer active',
+            );
+        }
+
+        if (user.account_status !== 'ACTIVE') {
+            throw new AppError(
+                403,
+                'ACCOUNT_NOT_ACTIVE',
+                'Account is not active',
+            );
+        }
+
+        return {
+            sessionId: session.id.toString(),
+            user: {
+                id: user.id.toString(),
+                email: user.email,
+                firstName: user.first_name,
+                lastName: user.last_name,
+                phone: user.phone,
+                role: user.role,
+                accountStatus: user.account_status,
+            },
+        };
+    }
+
     return {
         registerVisitor,
         verifyEmail,
         login,
+        authenticateAccessToken,
     };
 }
 //อีเมลซ้ำ: ตรวจล่วงหน้า และจับ unique constraint อีกครั้ง เผื่อคำขอสมัครอีเมลเดียวกันเข้ามาพร้อมกัน

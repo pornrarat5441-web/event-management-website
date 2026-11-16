@@ -2,6 +2,12 @@
 //ตรวจเฉพาะตัว JWT ขั้น middleware จะตรวจเพิ่มว่าบัญชียัง ACTIVE และ session ยังไม่หมดอายุหรือถูกเพิกถอน จึงจะอนุญาตให้ใช้ API ได้
 import jwt from 'jsonwebtoken';
 
+function isValidDatabaseId(value) {
+    return typeof value === 'string'
+        && /^[1-9][0-9]{0,18}$/.test(value)
+        && BigInt(value) <= 9223372036854775807n;
+}
+
 export function createAccessTokenService(config) {
     function signAccessToken({ userId, sessionId }) {     //	ออก JWT ที่มี user ID และ session ID อายุ 15 นาที
         return jwt.sign(
@@ -29,13 +35,13 @@ export function createAccessTokenService(config) {
         if (
             typeof payload !== 'object'
             || payload === null
-            || typeof payload.sub !== 'string'            //sub == user ID ซึ่ง subject ในคำสั่งสร้าง token จะกำหนดให้อัตโนมัติ
-            || !/^[1-9][0-9]*$/.test(payload.sub)
-            || typeof payload.sid !== 'string'             //sid == session ID สำหรับนำไปตรวจ session ในฐานข้อมูลต่อ
-            || !/^[1-9][0-9]*$/.test(payload.sid)
+            || !isValidDatabaseId(payload.sub)
+            || !isValidDatabaseId(payload.sid)
             || !Number.isInteger(payload.exp)
         ) {
-            throw new Error('Invalid access token payload');
+            throw new jwt.JsonWebTokenError(
+                'Invalid access token payload',
+            );
         }
 
         return {
