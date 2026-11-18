@@ -1,4 +1,6 @@
-//Route นี้จำกัดการสมัคร 5 ครั้งต่อชั่วโมงต่อ IP แล้วให้ Zod ตรวจข้อมูลก่อนส่งเข้า service ส่วน /api/auth/me ใน Location เป็น endpoint ที่เราจะทำต่อ ยังเรียกใช้งานไม่ได้ตอนนี้
+// จำกัดการสมัคร 5 ครั้งต่อชั่วโมงต่อ IP
+// ใช้ Zod ตรวจข้อมูลก่อนส่งเข้า service
+// /api/auth/me ใช้ตรวจข้อมูลผู้ใช้ที่ Login แล้ว
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { registerVisitorSchema, verifyEmailSchema, loginSchema, emptyBodySchema,} from './auth.schemas.js';
@@ -149,6 +151,19 @@ export function createAuthRouter({ authService, authConfig, frontendUrl, }) {
 
                 throw error;
             }
+        },
+    );
+
+    // ใช้ refresh cookie ระบุ session จึงไม่ต้องใช้ access token
+    router.post('/logout',requireOrigin(frontendUrl),validateBody(emptyBodySchema),
+        async (req, res) => {
+            const token = req.cookies?.[authConfig.refreshCookieName];
+            //เพิกถอน session ในฐานข้อมูลให้สำเร็จ
+            await authService.logout(token);
+            //ล้าง cookie
+            clearRefreshCookie(res, authConfig);
+            //ตอบ 204 โดยไม่มี Body
+            res.status(204).end();
         },
     );
 

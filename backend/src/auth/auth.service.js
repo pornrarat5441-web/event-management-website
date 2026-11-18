@@ -600,12 +600,48 @@ export function createAuthService({ prisma, mailer, authConfig, accessTokenServi
         return outcome;
     }
 
+        // ยกเลิก session ที่ตรงกับ refresh cookie
+    async function logout(token) {
+        // ไม่มี cookie หรือรูปแบบไม่ถูกต้อง ก็ให้ route ล้าง cookie ได้
+        if (
+            typeof token !== 'string'
+            || !/^[a-f0-9]{64}$/.test(token)
+        ) {
+            return;
+        }
+
+        const record = await prisma.refresh_tokens.findUnique({
+            where: {
+                token_hash: hashRefreshToken(token),
+            },
+            select: {
+                session_id: true,
+            },
+        });
+
+        if (!record) {
+            return;
+        }
+
+        // เปลี่ยนเฉพาะ session นี้ที่ยังไม่ถูกเพิกถอน, ใส่ id ของ session จึงแก้ได้ ไม่เกินหนึ่ง session เท่านั้น
+        await prisma.auth_sessions.updateMany({
+            where: {
+                id: record.session_id,
+                revoked_at: null,
+            },
+            data: {
+                revoked_at: new Date(),
+            },
+        });
+    }
+
     return {
         registerVisitor,
         verifyEmail,
         login,
         authenticateAccessToken,
         refresh,
+        logout,
     };
 }
 //อีเมลซ้ำ: ตรวจล่วงหน้า และจับ unique constraint อีกครั้ง เผื่อคำขอสมัครอีเมลเดียวกันเข้ามาพร้อมกัน
