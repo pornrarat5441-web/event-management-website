@@ -84,9 +84,22 @@ describe('EventHub API', () => {
 
         expect(blocked.status).toBe(429);
         expect(blocked.headers.get('retry-after')).not.toBeNull();
-        expect(await blocked.json()).toEqual({
-            status: 'error',
-            message: 'ส่งคำขอมากเกินไป กรุณาลองใหม่ภายหลัง',
+                const body = await blocked.json();
+
+        expect(body).toEqual({
+            timestamp: expect.any(String),
+            status: 429,
+            error: 'RATE_LIMITED',
+            message: 'Too many requests. Please try again later.',
+            path: '/api/health',
+            requestId: expect.any(String),
+            details: [],
         });
+
+        expect(Number.isNaN(Date.parse(body.timestamp))).toBe(false);
+
+        expect(body.requestId).toBe(
+            blocked.headers.get('x-request-id'),
+        );
     });
 });

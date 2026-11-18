@@ -1,7 +1,7 @@
 //เป็นการส่งอีเมลหลังบันทึกโดยตรง ยังไม่ใช่คิวถาวรตาม Contract 
 // หากส่งไม่สำเร็จ บัญชียังคงอยู่และตอบ 201 เพราะสร้างบัญชีสำเร็จแล้ว เราจะเติม Resend และระบบ retry/คิวก่อนถือว่า Auth พร้อม deploy
 import { hashPassword, verifyPassword } from './password.js';
-import { createRefreshToken } from './refresh-token.js';
+import { createRefreshToken, hashRefreshToken, } from './refresh-token.js';
 import {
     createEmailOtp,
     verifyEmailOtp,
@@ -32,6 +32,8 @@ export function createAuthService({ prisma, mailer, authConfig, accessTokenServi
             hashPassword(input.password),
             createEmailOtp(),
         ]);
+
+        // console.log("DEV OTP:", otp);
 
         const user = await prisma.$transaction(async (tx) => {        //สร้าง user และ OTP ให้สำเร็จด้วยกัน หากสร้าง OTP ไม่สำเร็จจะย้อนการสร้าง user ในรายการนั้นด้วย
             let createdUser;
@@ -420,12 +422,190 @@ export function createAuthService({ prisma, mailer, authConfig, accessTokenServi
             },
         };
     }
+    //เปลี่ยน refresh token ทุกครั้ง แต่ วันหมดอายุ session ยังคงเดิม คือประมาณ 7 วันนับจาก Login ไม่เลื่อนออกไปทุกครั้งที่ refresh
+    async function refresh(token) {   
+        if (typeof token !== 'string' || token.length === 0) {
+            throw new AppError(
+                401,
+                'AUTH_REQUIRED',
+                'Refresh token is required',
+            );
+        }
+
+        if (!/^[a-f0-9]{64}$/.test(token)) {
+            throw new AppError(
+                401,
+                'INVALID_TOKEN',
+                'Invalid refresh token',
+            );
+        }
+
+        const tokenHash = hashRefreshToken(token);
+
+        const outcome = await prisma.$transaction(async (tx) => {
+            const initialToken = await tx.refresh_tokens.findUnique({
+                where: { token_hash: tokenHash },
+            });
+
+            if (!initialToken) {
+                throw new AppError(
+                    401,
+                    'INVALID_TOKEN',
+                    'Invalid refresh token',
+                );
+            }
+
+            const initialSession = await tx.auth_sessions.findUnique({
+                where: { id: initialToken.session_id },
+            });
+
+            if (!initialSession) {
+                throw new AppError(
+                    401,
+                    'SESSION_EXPIRED',
+                    'Session is no longer active',
+                );
+            }
+
+            // ล็อก user ก่อน session ให้ใช้ลำดับเดียวกันในงาน Auth
+            await tx.$queryRaw`
+                SELECT id FROM users
+                WHERE id = ${initialSession.user_id}
+                FOR UPDATE
+            `;
+
+            await tx.$queryRaw`
+                SELECT id FROM auth_sessions
+                WHERE id = ${initialSession.id}
+                FOR UPDATE
+            `;
+
+            // อ่านใหม่หลังได้ lock เพราะคำขออื่นอาจแก้ข้อมูลไปแล้ว
+            const session = await tx.auth_sessions.findUnique({
+                where: { id: initialSession.id },
+            });
+
+            const record = await tx.refresh_tokens.findUnique({
+                where: { token_hash: tokenHash },
+            });
+
+            const now = new Date();
+
+            if (
+                !session
+                || session.revoked_at !== null
+                || session.expires_at <= now
+            ) {
+                throw new AppError(
+                    401,
+                    'SESSION_EXPIRED',
+                    'Session is no longer active',
+                );
+            }
+
+            if (!record || record.session_id !== session.id) {
+                throw new AppError(
+                    401,
+                    'INVALID_TOKEN',
+                    'Invalid refresh token',
+                );
+            }
+
+            // Token เก่าถูกใช้ซ้ำ: ยกเลิกทั้ง session
+            if (record.used_at !== null) {
+                await tx.auth_sessions.update({
+                    where: { id: session.id },
+                    data: { revoked_at: now },
+                });
+
+                // ต้อง commit การเพิกถอนก่อน แล้วค่อย throw นอก transaction
+                return {
+                    error: new AppError(
+                        401,
+                        'SESSION_EXPIRED',
+                        'Session is no longer active',
+                    ),
+                };
+            }
+
+            if (record.expires_at <= now) {
+                throw new AppError(
+                    401,
+                    'SESSION_EXPIRED',
+                    'Refresh token has expired',
+                );
+            }
+
+            const user = await tx.users.findUnique({
+                where: { id: session.user_id },
+                select: {
+                    id: true,
+                    account_status: true,
+                },
+            });
+
+            if (!user) {
+                throw new AppError(
+                    401,
+                    'SESSION_EXPIRED',
+                    'Session is no longer active',
+                );
+            }
+
+            if (user.account_status !== 'ACTIVE') {
+                throw new AppError(
+                    403,
+                    'ACCOUNT_NOT_ACTIVE',
+                    'Account is not active',
+                );
+            }
+
+            const nextToken = createRefreshToken();
+
+            await tx.refresh_tokens.update({
+                where: { id: record.id },
+                data: { used_at: now },
+            });
+
+            await tx.refresh_tokens.create({
+                data: {
+                    session_id: session.id,
+                    token_hash: nextToken.tokenHash,
+                    expires_at: session.expires_at,
+                },
+            });
+
+            const accessToken = accessTokenService.signAccessToken({
+                userId: user.id,
+                sessionId: session.id,
+            });
+
+            return {
+                refreshToken: nextToken.token,
+                sessionExpiresAt: session.expires_at,
+                data: {
+                    accessToken,
+                    tokenType: 'Bearer',
+                    expiresIn: authConfig.accessTokenTtlSeconds,
+                },
+            };
+        }, {
+            isolationLevel: 'ReadCommitted',
+        });
+
+        if (outcome.error) {
+            throw outcome.error;
+        }
+
+        return outcome;
+    }
 
     return {
         registerVisitor,
         verifyEmail,
         login,
         authenticateAccessToken,
+        refresh,
     };
 }
 //อีเมลซ้ำ: ตรวจล่วงหน้า และจับ unique constraint อีกครั้ง เผื่อคำขอสมัครอีเมลเดียวกันเข้ามาพร้อมกัน

@@ -1,14 +1,14 @@
 //Route นี้จำกัดการสมัคร 5 ครั้งต่อชั่วโมงต่อ IP แล้วให้ Zod ตรวจข้อมูลก่อนส่งเข้า service ส่วน /api/auth/me ใน Location เป็น endpoint ที่เราจะทำต่อ ยังเรียกใช้งานไม่ได้ตอนนี้
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
-import { registerVisitorSchema, verifyEmailSchema, loginSchema,} from './auth.schemas.js';
+import { registerVisitorSchema, verifyEmailSchema, loginSchema, emptyBodySchema,} from './auth.schemas.js';
 import { validateBody } from '../middleware/validate-body.js';
 import { AppError } from '../utils/app-error.js';
 import { requireAuth } from '../middleware/require-auth.js';
 
 import { createHash } from 'node:crypto';
 import { requireOrigin } from '../middleware/require-origin.js';
-import { setRefreshCookie } from './auth.cookies.js';
+import { setRefreshCookie, clearRefreshCookie, } from './auth.cookies.js';
 
 export function createAuthRouter({ authService, authConfig, frontendUrl, }) {
     const router = Router();
@@ -34,9 +34,7 @@ export function createAuthRouter({ authService, authConfig, frontendUrl, }) {
         },
     });
 
-    router.post('/register/visitor',
-        registerLimiter,
-        validateBody(registerVisitorSchema),
+    router.post('/register/visitor',registerLimiter,validateBody(registerVisitorSchema),
         async (req, res) => {
             const user = await authService.registerVisitor(req.body);
 
@@ -62,9 +60,7 @@ export function createAuthRouter({ authService, authConfig, frontendUrl, }) {
         },
     });
 
-    router.post('/verify-email',
-        verifyLimiter,
-        validateBody(verifyEmailSchema),
+    router.post('/verify-email',verifyLimiter, validateBody(verifyEmailSchema),
         async (req, res) => {
             const user = await authService.verifyEmail(req.body);
             res.status(200).json({ data: user });
@@ -89,14 +85,12 @@ export function createAuthRouter({ authService, authConfig, frontendUrl, }) {
         },
     };
 
-    const loginIpLimiter = rateLimit({
-        ...loginLimitOptions,
+    const loginIpLimiter = rateLimit({ ...loginLimitOptions,
         limit: 30,
         requestPropertyName: 'loginIpRateLimit',
     });
 
-    const loginEmailLimiter = rateLimit({
-        ...loginLimitOptions,
+    const loginEmailLimiter = rateLimit({...loginLimitOptions,
         limit: 5,
         requestPropertyName: 'loginEmailRateLimit',
         keyGenerator: (req) => createHash('sha256')
@@ -104,11 +98,7 @@ export function createAuthRouter({ authService, authConfig, frontendUrl, }) {
             .digest('hex'),
     });
 
-    router.post('/login',
-        requireOrigin(frontendUrl),
-        loginIpLimiter,
-        validateBody(loginSchema),
-        loginEmailLimiter,
+    router.post('/login',requireOrigin(frontendUrl),loginIpLimiter,validateBody(loginSchema),loginEmailLimiter,
         async (req, res) => {
             const result = await authService.login(req.body);
 
@@ -123,12 +113,42 @@ export function createAuthRouter({ authService, authConfig, frontendUrl, }) {
         },
     );
 
-    router.get('/me',
-        requireAuth(authService),
+    router.get('/me',requireAuth(authService),
         (req, res) => {
             res.status(200).json({
                 data: req.auth.user,
             });
+        },
+    );
+    //ต้องใช้ขอ access token ใหม่ได้ แม้ access token เดิมหมดอายุแล้ว โดยใช้ refresh cookie ตรวจสิทธิ์แทน
+    router.post('/refresh',requireOrigin(frontendUrl),validateBody(emptyBodySchema),
+        async (req, res) => {
+            try {
+                const token = req.cookies?.[authConfig.refreshCookieName];
+
+                const result = await authService.refresh(token);
+
+                setRefreshCookie(
+                    res,
+                    result.refreshToken,
+                    result.sessionExpiresAt,
+                    authConfig,
+                );
+
+                res.status(200).json({ data: result.data });
+            } catch (error) {
+                if (
+                    error instanceof AppError
+                    && (
+                        error.status === 401
+                        || error.code === 'ACCOUNT_NOT_ACTIVE'
+                    )
+                ) {
+                    clearRefreshCookie(res, authConfig);
+                }
+
+                throw error;
+            }
         },
     );
 
