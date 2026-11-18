@@ -33,7 +33,7 @@ export function createAuthService({ prisma, mailer, authConfig, accessTokenServi
             createEmailOtp(),
         ]);
 
-        // console.log("DEV OTP:", otp);
+        console.log("DEV OTP:", otp);
 
         const user = await prisma.$transaction(async (tx) => {        //สร้าง user และ OTP ให้สำเร็จด้วยกัน หากสร้าง OTP ไม่สำเร็จจะย้อนการสร้าง user ในรายการนั้นด้วย
             let createdUser;
@@ -600,7 +600,7 @@ export function createAuthService({ prisma, mailer, authConfig, accessTokenServi
         return outcome;
     }
 
-        // ยกเลิก session ที่ตรงกับ refresh cookie
+    // ยกเลิก session ที่ตรงกับ refresh cookie
     async function logout(token) {
         // ไม่มี cookie หรือรูปแบบไม่ถูกต้อง ก็ให้ route ล้าง cookie ได้
         if (
@@ -635,6 +635,135 @@ export function createAuthService({ prisma, mailer, authConfig, accessTokenServi
         });
     }
 
+    //การยกเลิกชุดเก่ากับสร้างชุดใหม่อยู่ใน transaction เดียวกัน ถ้าสร้างไม่สำเร็จ การยกเลิกชุดเก่าจะถูกย้อนกลับด้วย
+    async function resendVerificationOtp({ email }) {
+        const cooldownMs = 60 * 1000;
+        const windowMs = 60 * 60 * 1000;
+        const maxPerWindow = 5;
+
+        const message =
+            'If the account is eligible, a verification email will be sent.';
+
+        const delivery = await prisma.$transaction(async (tx) => {
+            // ใช้ lock เดียวกับ verifyEmail
+            // ป้องกันขอรหัสใหม่และยืนยันอีเมลชนกัน
+            await tx.$queryRaw`
+                SELECT id FROM users
+                WHERE email = ${email}
+                FOR UPDATE
+            `;
+
+            const user = await tx.users.findUnique({
+                where: { email },
+                select: {
+                    id: true,
+                    email: true,
+                    account_status: true,
+                },
+            });
+
+            if (!user || user.account_status !== 'PENDING_EMAIL') {
+                return null;
+            }
+
+            const now = new Date();
+
+            const latestOtp = await tx.email_otps.findFirst({
+                where: {
+                    user_id: user.id,
+                    purpose: EMAIL_OTP_PURPOSE,
+                },
+                orderBy: [
+                    { created_at: 'desc' },
+                    { id: 'desc' },
+                ],
+                select: {
+                    created_at: true,
+                },
+            });
+
+            // ยังไม่ครบเวลารอ: ไม่สร้างและไม่ส่ง OTP เพิ่ม
+            if (
+                latestOtp
+                && now.getTime() - latestOtp.created_at.getTime() < cooldownMs
+            ) {
+                return null;
+            }
+
+            // นับทุกชุด รวมชุดที่หมดอายุหรือถูกยกเลิกแล้ว
+            const recentCount = await tx.email_otps.count({
+                where: {
+                    user_id: user.id,
+                    purpose: EMAIL_OTP_PURPOSE,
+                    created_at: {
+                        gte: new Date(now.getTime() - windowMs),
+                    },
+                },
+            });
+
+            if (recentCount >= maxPerWindow) {
+                return null;
+            }
+
+            const { otp, otpHash } = await createEmailOtp();
+
+            /*eslint-disable-next-line no-console */
+            console.log("DEV RESEND OTP:", otp);
+
+            const issuedAt = new Date();
+
+            {/* ยกเลิกชุดเก่าที่ยังไม่ถูกใช้หรือยกเลิก */}
+            await tx.email_otps.updateMany({
+                where: {
+                    user_id: user.id,
+                    purpose: EMAIL_OTP_PURPOSE,
+                    verified_at: null,
+                    invalidated_at: null,
+                },
+                data: {
+                    invalidated_at: issuedAt,
+                },
+            });
+
+            await tx.email_otps.create({
+                data: {
+                    user_id: user.id,
+                    email: user.email,
+                    otp_hash: otpHash,
+                    purpose: EMAIL_OTP_PURPOSE,
+                    attempt_count: 0,
+                    created_at: issuedAt,
+                    expires_at: new Date(
+                        issuedAt.getTime() + EMAIL_OTP_TTL_MS,
+                    ),
+                },
+            });
+
+            return {
+                userId: user.id.toString(),
+                email: user.email,
+                otp,
+            };
+        });
+
+        {/* // ส่งอีเมลหลัง transaction สำเร็จ */}
+        if (delivery) {
+            try {
+                await mailer.sendVerificationOtp({
+                    email: delivery.email,
+                    otp: delivery.otp,
+                });
+            } catch {
+                console.error({
+                    event: 'VERIFICATION_EMAIL_RESEND_FAILED',
+                    userId: delivery.userId,
+                });
+            }
+        }
+
+        return { message };
+    }
+
     return {
         registerVisitor,
         verifyEmail,
@@ -642,8 +771,9 @@ export function createAuthService({ prisma, mailer, authConfig, accessTokenServi
         authenticateAccessToken,
         refresh,
         logout,
+        resendVerificationOtp,
     };
 }
-//อีเมลซ้ำ: ตรวจล่วงหน้า และจับ unique constraint อีกครั้ง เผื่อคำขอสมัครอีเมลเดียวกันเข้ามาพร้อมกัน
+{/* //อีเมลซ้ำ: ตรวจล่วงหน้า และจับ unique constraint อีกครั้ง เผื่อคำขอสมัครอีเมลเดียวกันเข้ามาพร้อมกัน
 //ส่งอีเมลหลังบันทึก: ไม่รอ SMTP อยู่ใน transaction
-//Response: ส่งเฉพาะข้อมูลบัญชี ไม่ส่งรหัสผ่าน hash หรือ OTP
+//Response: ส่งเฉพาะข้อมูลบัญชี ไม่ส่งรหัสผ่าน hash หรือ OTP */}

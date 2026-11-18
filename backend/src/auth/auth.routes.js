@@ -3,7 +3,7 @@
 // /api/auth/me ใช้ตรวจข้อมูลผู้ใช้ที่ Login แล้ว
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
-import { registerVisitorSchema, verifyEmailSchema, loginSchema, emptyBodySchema,} from './auth.schemas.js';
+import { registerVisitorSchema, verifyEmailSchema, loginSchema, emptyBodySchema,resendVerificationOtpSchema,} from './auth.schemas.js';
 import { validateBody } from '../middleware/validate-body.js';
 import { AppError } from '../utils/app-error.js';
 import { requireAuth } from '../middleware/require-auth.js';
@@ -164,6 +164,35 @@ export function createAuthRouter({ authService, authConfig, frontendUrl, }) {
             clearRefreshCookie(res, authConfig);
             //ตอบ 204 โดยไม่มี Body
             res.status(204).end();
+        },
+    );
+
+    // จำกัดคำขอโดยรวมต่อ IP , ส่วน cooldown และจำนวน OTP ต่อบัญชีตรวจในฐานข้อมูล
+    //เมื่ออยู่ในช่วงรอ 60 วินาทีหรือครบ 5 ชุด ระบบจะตอบข้อความกลางเหมือนเดิม แต่ไม่ส่งอีเมลเพิ่ม
+    const resendOtpLimiter = rateLimit({
+        windowMs: 60 * 60 * 1000,
+        limit: 30,
+        standardHeaders: 'draft-8',
+        legacyHeaders: false,
+        handler: (req, res, next) => {
+            next(
+                new AppError(
+                    429,
+                    'RATE_LIMITED',
+                    'Too many verification email requests',
+                ),
+            );
+        },
+    });
+    
+    //รอบนี้ยังส่งอีเมลโดยตรงเหมือนตอนสมัคร หาก SMTP ล้มเหลวจะบันทึก error และผู้ใช้ขอใหม่ได้หลังพ้นช่วงรอ ยังไม่มีคิวส่งซ้ำอัตโนมัติ และ 200 ไม่ได้ยืนยันว่าอีเมลถึงกล่องจดหมายแล้ว
+    router.post('/resend-verification-otp',requireOrigin(frontendUrl),resendOtpLimiter,validateBody(resendVerificationOtpSchema),
+        async (req, res) => {
+            const result = await authService.resendVerificationOtp(
+                req.body,
+            );
+
+            res.status(200).json({ data: result });
         },
     );
 
