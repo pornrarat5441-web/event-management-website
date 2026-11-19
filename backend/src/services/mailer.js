@@ -32,6 +32,25 @@ export function createMailer(env = process.env) {       //ตรวจค่า 
         throw new Error('Ethereal must not be used in production');
     }
 
+    const resetPasswordUrl = new URL(env.PASSWORD_RESET_URL);
+
+    if (
+        !['http:', 'https:'].includes(resetPasswordUrl.protocol)
+        || resetPasswordUrl.username
+        || resetPasswordUrl.password
+        || resetPasswordUrl.search
+        || resetPasswordUrl.hash
+    ) {
+        throw new Error('PASSWORD_RESET_URL must be a clean HTTP(S) URL');
+    }
+
+    if (
+        env.NODE_ENV === 'production'
+        && resetPasswordUrl.protocol !== 'https:'
+    ) {
+        throw new Error('PASSWORD_RESET_URL must use HTTPS in production');
+    }
+
     const transporter = nodemailer.createTransport({
         host: env.SMTP_HOST,
         port,
@@ -75,7 +94,43 @@ export function createMailer(env = process.env) {       //ตรวจค่า 
         };
     }
 
+    async function sendPasswordReset({ email, token, expiresAt }) {
+        const url = new URL(resetPasswordUrl.href);
+
+        // เก็บ token ใน fragment เพื่อไม่ให้ติดไปกับ HTTP request
+        // ตอนเปิดหน้า Frontend ภายหลังจะอ่านจาก location.hash
+        url.hash = new URLSearchParams({ token }).toString();
+
+        const info = await transporter.sendMail({
+            from: env.MAIL_FROM,
+            to: email,
+            subject: 'EventHub: ตั้งรหัสผ่านใหม่',
+            text: [
+                'คุณได้ขอตั้งรหัสผ่านใหม่สำหรับ EventHub',
+                '',
+                'เปิดลิงก์นี้เพื่อตั้งรหัสผ่านใหม่:',
+                url.href,
+                '',
+                `ลิงก์หมดอายุเวลา ${expiresAt.toISOString()} (UTC)`,
+                'ลิงก์นี้ใช้ได้เพียงครั้งเดียว',
+                'หากคุณไม่ได้เป็นผู้ขอ สามารถละเว้นอีเมลนี้ได้',
+            ].join('\n'),
+        });
+
+        if (info.rejected?.length > 0 || !info.accepted?.length) {
+            throw new Error('SMTP did not accept the password reset email');
+        }
+
+        return {
+            messageId: info.messageId,
+            previewUrl: isEthereal
+                ? nodemailer.getTestMessageUrl(info)
+                : null,
+        };
+    }
+
     return {
         sendVerificationOtp,
+        sendPasswordReset,   //  ลิงก์ถูกสร้างจากค่า config ที่เรากำหนดเอง ไม่รับ URL ปลายทางจากผู้ขอ reset
     };
 }

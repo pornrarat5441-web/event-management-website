@@ -3,7 +3,8 @@
 // /api/auth/me ใช้ตรวจข้อมูลผู้ใช้ที่ Login แล้ว
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
-import { registerVisitorSchema, verifyEmailSchema, loginSchema, emptyBodySchema,resendVerificationOtpSchema,} from './auth.schemas.js';
+import { registerVisitorSchema, verifyEmailSchema, loginSchema, emptyBodySchema,resendVerificationOtpSchema,forgotPasswordSchema,resetPasswordSchema,} 
+    from './auth.schemas.js';
 import { validateBody } from '../middleware/validate-body.js';
 import { AppError } from '../utils/app-error.js';
 import { requireAuth } from '../middleware/require-auth.js';
@@ -184,7 +185,7 @@ export function createAuthRouter({ authService, authConfig, frontendUrl, }) {
             );
         },
     });
-    
+
     //รอบนี้ยังส่งอีเมลโดยตรงเหมือนตอนสมัคร หาก SMTP ล้มเหลวจะบันทึก error และผู้ใช้ขอใหม่ได้หลังพ้นช่วงรอ ยังไม่มีคิวส่งซ้ำอัตโนมัติ และ 200 ไม่ได้ยืนยันว่าอีเมลถึงกล่องจดหมายแล้ว
     router.post('/resend-verification-otp',requireOrigin(frontendUrl),resendOtpLimiter,validateBody(resendVerificationOtpSchema),
         async (req, res) => {
@@ -192,6 +193,49 @@ export function createAuthRouter({ authService, authConfig, frontendUrl, }) {
                 req.body,
             );
 
+            res.status(200).json({ data: result });
+        },
+    );
+
+    const forgotPasswordLimiter = rateLimit({
+        windowMs: 60 * 60 * 1000,
+        limit: 30,
+        standardHeaders: 'draft-8',
+        legacyHeaders: false,
+        handler: (req, res, next) => {
+            next(new AppError(
+                429,
+                'RATE_LIMITED',
+                'Too many password reset requests',
+            ));
+        },
+    });
+
+    const resetPasswordLimiter = rateLimit({
+        windowMs: 15 * 60 * 1000,
+        limit: 30,
+        standardHeaders: 'draft-8',
+        legacyHeaders: false,
+        handler: (req, res, next) => {
+            next(new AppError(
+                429,
+                'RATE_LIMITED',
+                'Too many password reset attempts',
+            ));
+        },
+    });
+
+    router.post('/forgot-password',requireOrigin(frontendUrl),forgotPasswordLimiter,validateBody(forgotPasswordSchema),
+        async (req, res) => {
+            const result = await authService.forgotPassword(req.body);
+            res.status(200).json({ data: result });
+        },
+    );
+
+    //Reset ไม่ต้องใช้ requireAuth() เพราะผู้ที่ลืมรหัสผ่านอาจยังไม่ได้ Login ส่วน cookie เดิมของบัญชีที่ reset แม้ยังอยู่ ก็ใช้ต่อไม่ได้เพราะ session ถูกเพิกถอนแล้ว
+    router.post('/reset-password',requireOrigin(frontendUrl),resetPasswordLimiter,validateBody(resetPasswordSchema),
+        async (req, res) => {
+            const result = await authService.resetPassword(req.body);
             res.status(200).json({ data: result });
         },
     );

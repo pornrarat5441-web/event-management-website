@@ -1,4 +1,4 @@
-//เป็นการส่งอีเมลหลังบันทึกโดยตรง ยังไม่ใช่คิวถาวรตาม Contract 
+//เป็นการส่งอีเมลหลังบันทึกโดยตรง ยังไม่ใช่คิวถาวรตาม Contract
 // หากส่งไม่สำเร็จ บัญชียังคงอยู่และตอบ 201 เพราะสร้างบัญชีสำเร็จแล้ว เราจะเติม Resend และระบบ retry/คิวก่อนถือว่า Auth พร้อม deploy
 import { hashPassword, verifyPassword } from './password.js';
 import { createRefreshToken, hashRefreshToken, } from './refresh-token.js';
@@ -11,6 +11,14 @@ import {
 } from './email-otp.js';
 import { AppError } from '../utils/app-error.js';
 import jwt from 'jsonwebtoken';
+
+import { createHash, randomBytes } from 'node:crypto';
+const PASSWORD_RESET_TTL_MS = 15 * 60 * 1000;
+function hashPasswordResetToken(token) {
+    return createHash('sha256')
+        .update(token, 'utf8')
+        .digest('hex');
+}
 
 export function createAuthService({ prisma, mailer, authConfig, accessTokenService, dummyPasswordHash, }) {
 
@@ -32,8 +40,6 @@ export function createAuthService({ prisma, mailer, authConfig, accessTokenServi
             hashPassword(input.password),
             createEmailOtp(),
         ]);
-
-        console.log("DEV OTP:", otp);
 
         const user = await prisma.$transaction(async (tx) => {        //สร้าง user และ OTP ให้สำเร็จด้วยกัน หากสร้าง OTP ไม่สำเร็จจะย้อนการสร้าง user ในรายการนั้นด้วย
             let createdUser;
@@ -423,7 +429,7 @@ export function createAuthService({ prisma, mailer, authConfig, accessTokenServi
         };
     }
     //เปลี่ยน refresh token ทุกครั้ง แต่ วันหมดอายุ session ยังคงเดิม คือประมาณ 7 วันนับจาก Login ไม่เลื่อนออกไปทุกครั้งที่ refresh
-    async function refresh(token) {   
+    async function refresh(token) {
         if (typeof token !== 'string' || token.length === 0) {
             throw new AppError(
                 401,
@@ -707,9 +713,6 @@ export function createAuthService({ prisma, mailer, authConfig, accessTokenServi
 
             const { otp, otpHash } = await createEmailOtp();
 
-            /*eslint-disable-next-line no-console */
-            console.log("DEV RESEND OTP:", otp);
-
             const issuedAt = new Date();
 
             {/* ยกเลิกชุดเก่าที่ยังไม่ถูกใช้หรือยกเลิก */}
@@ -763,6 +766,219 @@ export function createAuthService({ prisma, mailer, authConfig, accessTokenServi
 
         return { message };
     }
+//การเปลี่ยนรหัสผ่าน ใช้ token และยกเลิก session อยู่ใน transaction เดียวกัน หากขั้นใดผิดพลาด ทั้งชุดจะไม่ถูกบันทึกครึ่ง ๆ กลาง ๆ
+    async function forgotPassword({ email }) {
+        const message =
+            'If the account is eligible, a password reset email will be sent.';
+
+        const delivery = await prisma.$transaction(async (tx) => {
+            await tx.$queryRaw`
+                SELECT id FROM users
+                WHERE email = ${email}
+                FOR UPDATE
+            `;
+
+            const user = await tx.users.findUnique({
+                where: { email },
+                select: {
+                    id: true,
+                    email: true,
+                    account_status: true,
+                },
+            });
+
+            // รอบนี้อนุญาตเฉพาะบัญชีที่ยืนยันอีเมลและยังใช้งานได้
+            if (!user || user.account_status !== 'ACTIVE') {
+                return null;
+            }
+
+            const now = new Date();
+
+            const latest = await tx.password_reset_tokens.findFirst({
+                where: { user_id: user.id },
+                orderBy: [
+                    { created_at: 'desc' },
+                    { id: 'desc' },
+                ],
+                select: { created_at: true },
+            });
+
+            if (
+                latest
+                && now.getTime() - latest.created_at.getTime() < 60 * 1000
+            ) {
+                return null;
+            }
+
+            const count = await tx.password_reset_tokens.count({
+                where: {
+                    user_id: user.id,
+                    created_at: {
+                        gte: new Date(now.getTime() - 60 * 60 * 1000),
+                    },
+                },
+            });
+
+            if (count >= 5) {
+                return null;
+            }
+
+            const token = randomBytes(32).toString('hex');
+            const expiresAt = new Date(
+                now.getTime() + PASSWORD_RESET_TTL_MS,
+            );
+
+            // ยกเลิกลิงก์ก่อนหน้าพร้อมกับสร้างชุดใหม่
+            await tx.password_reset_tokens.updateMany({
+                where: {
+                    user_id: user.id,
+                    used_at: null,
+                    invalidated_at: null,
+                },
+                data: { invalidated_at: now },
+            });
+
+            await tx.password_reset_tokens.create({
+                data: {
+                    user_id: user.id,
+                    token_hash: hashPasswordResetToken(token),
+                    expires_at: expiresAt,
+                    created_at: now,
+                },
+            });
+
+            return {
+                userId: user.id.toString(),
+                email: user.email,
+                token,
+                expiresAt,
+            };
+        });
+
+        if (delivery) {
+
+            try {
+                await mailer.sendPasswordReset({
+                    email: delivery.email,
+                    token: delivery.token,
+                    expiresAt: delivery.expiresAt,
+                });
+            } catch {
+                console.error({
+                    event: 'PASSWORD_RESET_EMAIL_SEND_FAILED',
+                    userId: delivery.userId,
+                });
+            }
+        }
+
+        return { message };
+    }
+    async function resetPassword({ token, newPassword }) {
+        const invalidToken = () => new AppError(
+            400,
+            'RESET_TOKEN_INVALID',
+            'Reset link is invalid or has expired',
+        );
+
+        if (
+            typeof token !== 'string'
+            || !/^[a-f0-9]{64}$/.test(token)
+        ) {
+            throw invalidToken();
+        }
+
+        const tokenHash = hashPasswordResetToken(token);
+
+        const initial = await prisma.password_reset_tokens.findUnique({
+            where: { token_hash: tokenHash },
+        });
+
+        if (
+            !initial
+            || initial.used_at !== null
+            || initial.invalidated_at !== null
+            || initial.expires_at.getTime() <= Date.now()
+        ) {
+            throw invalidToken();
+        }
+
+        // ทำ bcrypt นอก transaction เพื่อลดเวลาที่ถือ lock
+        const passwordHash = await hashPassword(newPassword);
+
+        await prisma.$transaction(async (tx) => {
+            // ล็อก user ก่อน เช่นเดียวกับ login และ refresh
+            await tx.$queryRaw`
+                SELECT id FROM users
+                WHERE id = ${initial.user_id}
+                FOR UPDATE
+            `;
+
+            // อ่านใหม่หลังได้ lock เพื่อกัน token ถูกใช้พร้อมกัน
+            const record = await tx.password_reset_tokens.findUnique({
+                where: { token_hash: tokenHash },
+            });
+
+            const now = new Date();
+
+            if (
+                !record
+                || record.user_id !== initial.user_id
+                || record.used_at !== null
+                || record.invalidated_at !== null
+                || record.expires_at <= now
+            ) {
+                throw invalidToken();
+            }
+
+            const user = await tx.users.findUnique({
+                where: { id: record.user_id },
+                select: {
+                    id: true,
+                    account_status: true,
+                },
+            });
+
+            if (!user || user.account_status !== 'ACTIVE') {
+                throw invalidToken();
+            }
+
+            await tx.users.update({
+                where: { id: user.id },
+                data: {
+                    password_hash: passwordHash,
+                    updated_at: now,
+                },
+            });
+
+            await tx.password_reset_tokens.update({
+                where: { id: record.id },
+                data: { used_at: now },
+            });
+
+            // ยกเลิกลิงก์อื่นทั้งหมดที่ยังไม่ถูกใช้
+            await tx.password_reset_tokens.updateMany({
+                where: {
+                    user_id: user.id,
+                    used_at: null,
+                    invalidated_at: null,
+                },
+                data: { invalidated_at: now },
+            });
+
+            // ออกจากระบบทุกอุปกรณ์ของบัญชีนี้
+            await tx.auth_sessions.updateMany({
+                where: {
+                    user_id: user.id,
+                    revoked_at: null,
+                },
+                data: { revoked_at: now },
+            });
+        });
+
+        return {
+            message: 'Password has been reset. Please log in again.',
+        };
+    }
 
     return {
         registerVisitor,
@@ -772,6 +988,8 @@ export function createAuthService({ prisma, mailer, authConfig, accessTokenServi
         refresh,
         logout,
         resendVerificationOtp,
+        forgotPassword,
+        resetPassword,
     };
 }
 {/* //อีเมลซ้ำ: ตรวจล่วงหน้า และจับ unique constraint อีกครั้ง เผื่อคำขอสมัครอีเมลเดียวกันเข้ามาพร้อมกัน
