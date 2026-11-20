@@ -17,6 +17,8 @@ import { createAccessTokenService } from '../src/auth/access-token.js';
 import { loadAuthConfig } from '../src/config/auth.js';
 import { hashPassword } from '../src/auth/password.js';
 
+import {createOrganizerEventsService,} from '../src/events/organizer-events.service.js';
+
 // อ่านเฉพาะ URL สำหรับทดสอบ
 const testEnv = parse(
     readFileSync(new URL('../.env.test', import.meta.url)),
@@ -170,6 +172,23 @@ afterEach(async () => {
             where: { user_id: { in: userIds } },
         });
 
+        // ลบเฉพาะอีเวนต์ของบัญชีที่ชุดทดสอบนี้สร้าง
+        await tx.events.deleteMany({
+            where: {
+                organizer_profile_relation: {
+                    is: {
+                        user_id: { in: userIds },
+                    },
+                },
+            },
+        });
+
+        await tx.organizer_profiles.deleteMany({
+            where: {
+                user_id: { in: userIds },
+            },
+        });
+
         await tx.users.deleteMany({
             where: { id: { in: userIds } },
         });
@@ -243,6 +262,49 @@ async function createVendorInput() {
         shopName: 'Integration Shop',
         categoryIds: [String(category.id)],
     };
+}
+
+async function createOrganizerAccount() {
+    const account = await createActiveAccount();
+
+    const profile = await prisma.$transaction(async (tx) => {
+        await tx.users.update({
+            where: {
+                id: account.userId,
+            },
+            data: {
+                role: 'ORGANIZER',
+            },
+        });
+
+        return tx.organizer_profiles.create({
+            data: {
+                user_id: account.userId,
+                organization_name: `Integration ${randomUUID()}`,
+            },
+        });
+    });
+
+    return {
+        ...account,
+        organizerProfileId: profile.id,
+    };
+}
+//การเปลี่ยน role ตรงนี้เป็น การเตรียมบัญชีทดสอบในฐานข้อมูลทดสอบเท่านั้น ไม่ได้เพิ่มช่องทางสมัคร Organizer ให้ผู้ใช้ทั่วไป ส่วน createActiveAccount() เดิมจะบันทึกอีเมลไว้ในรายการ cleanup ให้อยู่แล้ว
+async function createOrganizerEvent(organizerProfileId, overrides = {}) {
+    const uniqueId = randomUUID();
+
+    return prisma.events.create({
+        data: {
+            organizer_profile_id: organizerProfileId,
+            title: `Integration Event ${uniqueId}`,
+            slug: `integration-event-${uniqueId}`,
+            start_at: new Date('2027-01-10T03:00:00.000Z'),
+            end_at: new Date('2027-01-10T12:00:00.000Z'),
+            status: 'DRAFT',
+            ...overrides,
+        },
+    });
 }
 
 describe('Auth with real PostgreSQL', () => {
@@ -608,6 +670,183 @@ describe('Auth with real PostgreSQL', () => {
             authService.authenticateAccessToken(rotated.data.accessToken),
         ).rejects.toMatchObject({
             code: 'SESSION_EXPIRED',
+        });
+    });
+
+    it('Organizer เห็นเฉพาะงานของตัวเอง และบัญชีที่ไม่มีงานได้รายการว่าง', async () => {
+        const organizerA = await createOrganizerAccount();
+        const organizerB = await createOrganizerAccount();
+        const organizerC = await createOrganizerAccount();
+
+        const eventA = await createOrganizerEvent(
+            organizerA.organizerProfileId,
+        );
+
+        const eventB = await createOrganizerEvent(
+            organizerB.organizerProfileId,
+        );
+
+        const eventsService = createOrganizerEventsService({ prisma });
+
+        // ใช้ตัวตนที่ได้จาก Login และตรวจ access token จริง
+        async function listFor(account) {
+            const login = await authService.login({
+                email: account.email,
+                password: account.password,
+            });
+
+            const authenticated = await authService.authenticateAccessToken(
+                login.data.accessToken,
+            );
+
+            expect(authenticated.user.role).toBe('ORGANIZER');
+
+            return eventsService.listMyEvents({
+                userId: authenticated.user.id,
+                page: 1,
+                limit: 20,
+            });
+        }
+
+        const resultA = await listFor(organizerA);
+        const resultB = await listFor(organizerB);
+        const resultC = await listFor(organizerC);
+
+        expect(resultA.data.map((event) => event.id)).toEqual([
+            String(eventA.id),
+        ]);
+
+        expect(resultB.data.map((event) => event.id)).toEqual([
+            String(eventB.id),
+        ]);
+
+        expect(resultC).toEqual({
+            data: [],
+            pagination: {
+                page: 1,
+                limit: 20,
+                hasNextPage: false,
+            },
+        });
+    });
+
+    it('แบ่งหน้างานของเจ้าของโดยไม่ปนงานคนอื่น และเรียงคงที่เมื่อ created_at เท่ากัน', async () => {
+        const organizerA = await createOrganizerAccount();
+        const organizerB = await createOrganizerAccount();
+
+        const sameCreatedAt = new Date('2026-01-01T00:00:00.000Z');
+
+        const first = await createOrganizerEvent(
+            organizerA.organizerProfileId,
+            { created_at: sameCreatedAt },
+        );
+
+        // แทรกงานของ B ระหว่างงานของ A
+        await createOrganizerEvent(
+            organizerB.organizerProfileId,
+            { created_at: sameCreatedAt },
+        );
+
+        const second = await createOrganizerEvent(
+            organizerA.organizerProfileId,
+            { created_at: sameCreatedAt },
+        );
+
+        const third = await createOrganizerEvent(
+            organizerA.organizerProfileId,
+            { created_at: sameCreatedAt },
+        );
+
+        const eventsService = createOrganizerEventsService({ prisma });
+
+        const page1 = await eventsService.listMyEvents({
+            userId: String(organizerA.userId),
+            page: 1,
+            limit: 2,
+        });
+
+        const page2 = await eventsService.listMyEvents({
+            userId: String(organizerA.userId),
+            page: 2,
+            limit: 2,
+        });
+
+        expect(page1.data.map((event) => event.id)).toEqual([
+            String(third.id),
+            String(second.id),
+        ]);
+
+        expect(page1.pagination).toEqual({
+            page: 1,
+            limit: 2,
+            hasNextPage: true,
+        });
+
+        expect(page2.data.map((event) => event.id)).toEqual([
+            String(first.id),
+        ]);
+
+        expect(page2.pagination).toEqual({
+            page: 2,
+            limit: 2,
+            hasNextPage: false,
+        });
+    });
+
+    it('รายละเอียดงาน: เจ้าของอ่านได้ แต่ Organizer คนอื่นอ่านไม่ได้', async () => {
+        const organizerA = await createOrganizerAccount();
+        const organizerB = await createOrganizerAccount();
+
+        const event = await createOrganizerEvent(
+            organizerA.organizerProfileId,
+            {
+                description: 'Private draft description',
+                latitude: '13.7563000',
+                longitude: '100.5018000',
+            },
+        );
+
+        const eventsService = createOrganizerEventsService({ prisma });
+
+        const result = await eventsService.getMyEvent({
+            userId: String(organizerA.userId),
+            eventId: String(event.id),
+        });
+
+        expect(result).toMatchObject({
+            id: String(event.id),
+            title: event.title,
+            description: 'Private draft description',
+            status: 'DRAFT',
+            latitude: 13.7563,
+            longitude: 100.5018,
+            publishedAt: null,
+            boothBookingStartAt: null,
+        });
+
+        expect(() => JSON.stringify(result)).not.toThrow();
+
+        await expect(eventsService.getMyEvent({
+            userId: String(organizerB.userId),
+            eventId: String(event.id),
+        })).rejects.toMatchObject({
+            status: 404,
+            code: 'EVENT_NOT_FOUND',
+        });
+
+        // ลบงานที่ test นี้สร้าง เพื่อทดสอบกรณีไม่พบจริง
+        await prisma.events.delete({
+            where: {
+                id: event.id,
+            },
+        });
+
+        await expect(eventsService.getMyEvent({
+            userId: String(organizerA.userId),
+            eventId: String(event.id),
+        })).rejects.toMatchObject({
+            status: 404,
+            code: 'EVENT_NOT_FOUND',
         });
     });
 });

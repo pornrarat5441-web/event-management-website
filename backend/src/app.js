@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { AppError } from './utils/app-error.js';
 import { errorHandler } from './middleware/error-handler.js';
 import { createAuthRouter } from './auth/auth.routes.js';
+import { createOrganizerEventsRouter } from './events/organizer-events.routes.js';
 
 export function createApp({
     checkDatabase,
@@ -15,11 +16,12 @@ export function createApp({
     isProduction = false,
     authService,
     authConfig,
+    organizerEventsService,
 }) {
 
     const app = express();
 
-        app.use((req, res, next) => {                 //แต่ละ request จะได้ ID ใหม่ และส่งกลับทั้งใน header และใน JSON เมื่อเกิด error
+    app.use((req, res, next) => {                 //แต่ละ request จะได้ ID ใหม่ และส่งกลับทั้งใน header และใน JSON เมื่อเกิด error
         req.requestId = randomUUID();
         res.setHeader('X-Request-Id', req.requestId);
         next();
@@ -92,6 +94,19 @@ export function createApp({
             authService,
             authConfig,
             frontendUrl,
+        }));
+    }
+
+    if (organizerEventsService) {
+        if (!authService) {
+            throw new Error(
+                'Organizer routes require authService',
+            );
+        }
+
+        app.use('/api/organizer', createOrganizerEventsRouter({
+            authService,
+            organizerEventsService,
         }));
     }
 
