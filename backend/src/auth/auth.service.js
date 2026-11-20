@@ -117,6 +117,151 @@ export function createAuthService({ prisma, mailer, authConfig, accessTokenServi
         };
     }
 
+    async function registerVendor(input) {
+        const existingUser = await prisma.users.findUnique({
+            where: { email: input.email },
+            select: { id: true },
+        });
+
+        if (existingUser) {
+            throw new AppError(
+                409,
+                'EMAIL_ALREADY_EXISTS',
+                'Email is already registered',
+            );
+        }
+
+        const [passwordHash, { otp, otpHash }] = await Promise.all([
+            hashPassword(input.password),
+            createEmailOtp(),
+        ]);
+
+        // Zod ตรวจรูปแบบและจำนวน ID ก่อนเข้า service แล้ว
+        const categoryIds = input.categoryIds
+            .map((id) => BigInt(id))
+            .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+
+        const user = await prisma.$transaction(async (tx) => {
+            // ตรวจและล็อกหมวดหมู่ตามลำดับ ID
+            // ป้องกันการปิดใช้งานหรือลบระหว่างสมัคร
+            for (const categoryId of categoryIds) {
+                const categories = await tx.$queryRaw`
+                    SELECT id, is_active
+                    FROM vendor_categories
+                    WHERE id = ${categoryId}
+                    AND parent_id IS NULL
+                    AND is_active = true
+                    FOR SHARE
+                `;     //รับเฉพาะ หมวดหลักที่มีอยู่จริงและเปิดใช้งาน พร้อมล็อกแถวระหว่าง transaction เพื่อไม่ให้สถานะหมวดเปลี่ยนกลางการสมัคร
+
+                if (
+                    categories.length !== 1
+                    || categories[0].is_active !== true
+                ) {
+                    const error = new AppError(
+                        422,
+                        'VALIDATION_ERROR',
+                        'One or more vendor categories are unavailable',
+                    );
+
+                    error.details = [
+                        {
+                            field: 'categoryIds',
+                            message: 'Categories must exist and be active',
+                        },
+                    ];
+
+                    throw error;
+                }
+            }
+
+            let createdUser;
+
+            try {
+                createdUser = await tx.users.create({
+                    data: {
+                        email: input.email,
+                        password_hash: passwordHash,
+                        first_name: input.firstName,
+                        last_name: input.lastName,
+                        phone: input.phone,
+                        role: 'VENDOR',
+                        account_status: 'PENDING_EMAIL',
+                    },
+                    select: {
+                        id: true,
+                        email: true,
+                        role: true,
+                        account_status: true,
+                    },
+                });
+            } catch (error) {
+                // จับเฉพาะขั้นสร้าง users
+                // ไม่เหมารวม unique error ของตารางอื่น
+                if (error.code === 'P2002') {
+                    throw new AppError(
+                        409,
+                        'EMAIL_ALREADY_EXISTS',
+                        'Email is already registered',
+                    );
+                }
+
+                throw error;
+            }
+
+            const vendorProfile = await tx.vendor_profiles.create({
+                data: {
+                    user_id: createdUser.id,
+                    shop_name: input.shopName,
+                },
+                select: { id: true },
+            });
+
+            await tx.vendor_profile_categories.createMany({
+                data: categoryIds.map((categoryId) => ({
+                    vendor_profile_id: vendorProfile.id,
+                    vendor_category_id: categoryId,
+                })),
+            });
+
+            await tx.email_otps.create({
+                data: {
+                    user_id: createdUser.id,
+                    email: createdUser.email,
+                    otp_hash: otpHash,
+                    purpose: EMAIL_OTP_PURPOSE,
+                    expires_at: new Date(
+                        Date.now() + EMAIL_OTP_TTL_MS,
+                    ),
+                },
+            });
+
+            return createdUser;
+        }, {
+            isolationLevel: 'ReadCommitted',
+        });
+
+        // ส่งหลัง commit และไม่สร้างบัญชีซ้ำเมื่อส่งอีเมลล้มเหลว
+        try {
+            await mailer.sendVerificationOtp({
+                email: user.email,
+                otp,
+            });
+        } catch {
+            console.error({
+                event: 'VERIFICATION_EMAIL_SEND_FAILED',
+                userId: user.id.toString(),
+            });
+        }
+
+        return {
+            userId: user.id.toString(),
+            email: user.email,
+            role: user.role,
+            accountStatus: user.account_status,
+        };
+    }
+
     async function verifyEmail({ email, otp }) {
         const outcome = await prisma.$transaction(async (tx) => {
             await tx.$queryRaw`
@@ -1002,6 +1147,7 @@ export function createAuthService({ prisma, mailer, authConfig, accessTokenServi
 
     return {
         registerVisitor,
+        registerVendor,
         verifyEmail,
         login,
         authenticateAccessToken,

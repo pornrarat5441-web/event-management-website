@@ -3,7 +3,7 @@
 // /api/auth/me ใช้ตรวจข้อมูลผู้ใช้ที่ Login แล้ว
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
-import { registerVisitorSchema, verifyEmailSchema, loginSchema, emptyBodySchema,resendVerificationOtpSchema,forgotPasswordSchema,resetPasswordSchema,} 
+import { registerVisitorSchema,registerVendorSchema, verifyEmailSchema, loginSchema, emptyBodySchema,resendVerificationOtpSchema,forgotPasswordSchema,resetPasswordSchema,} 
     from './auth.schemas.js';
 import { validateBody } from '../middleware/validate-body.js';
 import { AppError } from '../utils/app-error.js';
@@ -42,6 +42,17 @@ export function createAuthRouter({ authService, authConfig, frontendUrl, }) {
     router.post('/register/visitor',registerLimiter,validateBody(registerVisitorSchema),
         async (req, res) => {
             const user = await authService.registerVisitor(req.body);
+
+            res.location('/api/auth/me');
+            res.status(201).json({ data: user });
+        },
+    );
+
+    router.post('/register/vendor',
+        registerLimiter,
+        validateBody(registerVendorSchema),
+        async (req, res) => {
+            const user = await authService.registerVendor(req.body);
 
             res.location('/api/auth/me');
             res.status(201).json({ data: user });
