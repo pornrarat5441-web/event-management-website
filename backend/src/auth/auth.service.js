@@ -88,10 +88,20 @@ export function createAuthService({ prisma, mailer, authConfig, accessTokenServi
         });
 
         try {
-            await mailer.sendVerificationOtp({
+            const emailResult = await mailer.sendVerificationOtp({
                 email: user.email,
                 otp,
             });
+
+            if (
+                process.env.NODE_ENV !== 'production'
+                && emailResult?.previewUrl
+            ) {
+                console.info(
+                    'Verification email preview:',
+                    emailResult.previewUrl,
+                );
+            }
         } catch {
             console.error({
                 event: 'VERIFICATION_EMAIL_SEND_FAILED',
@@ -752,10 +762,20 @@ export function createAuthService({ prisma, mailer, authConfig, accessTokenServi
         {/* // ส่งอีเมลหลัง transaction สำเร็จ */}
         if (delivery) {
             try {
-                await mailer.sendVerificationOtp({
+                const emailResult = await mailer.sendVerificationOtp({
                     email: delivery.email,
                     otp: delivery.otp,
                 });
+
+                if (
+                    process.env.NODE_ENV !== 'production'
+                    && emailResult?.previewUrl
+                ) {
+                    console.info(
+                        'Verification email preview:',
+                        emailResult.previewUrl,
+                    );
+                }
             } catch {
                 console.error({
                     event: 'VERIFICATION_EMAIL_RESEND_FAILED',

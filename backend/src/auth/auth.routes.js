@@ -37,6 +37,8 @@ export function createAuthRouter({ authService, authConfig, frontendUrl, }) {
         },
     });
 
+
+    // เอาไว้ยิง post register สมาชิก
     router.post('/register/visitor',registerLimiter,validateBody(registerVisitorSchema),
         async (req, res) => {
             const user = await authService.registerVisitor(req.body);
