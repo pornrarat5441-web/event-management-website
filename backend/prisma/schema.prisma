@@ -1,0 +1,677 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+// Faithful DBML conversion: 27 models, 14 enums, 48 foreign keys.
+// Names match the database; map API responses to camelCase in the service layer.
+// updated_at keeps DBML default(now()); it is NOT auto-updated.
+// Add payments CHECK from payment-check.sql to the initial migration before applying.
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum user_role {
+  VISITOR
+  VENDOR
+  ORGANIZER
+}
+
+enum account_status {
+  PENDING_EMAIL
+  ACTIVE
+  SUSPENDED
+  DISABLED
+}
+
+enum otp_purpose {
+  REGISTER
+  VERIFY_EMAIL
+  RESET_PASSWORD
+}
+
+enum event_status {
+  DRAFT
+  VENDOR_OPEN
+  PUBLISHED
+  ONGOING
+  COMPLETED
+  CANCELLED
+}
+
+enum booth_status {
+  AVAILABLE
+  PAYMENT_HOLD
+  RESERVED_PENDING_REVIEW
+  RESERVED
+  REFUND_HOLD
+  UNAVAILABLE
+}
+
+enum vendor_application_status {
+  PENDING_PAYMENT
+  PAYMENT_EXPIRED
+  PAID_PENDING_REVIEW
+  CONFIRMED
+  REJECTED
+  CANCELLED
+}
+
+enum ticket_type_status {
+  DRAFT
+  ON_SALE
+  SOLD_OUT
+  CLOSED
+}
+
+enum ticket_order_status {
+  PENDING_PAYMENT
+  CONFIRMED
+  EXPIRED
+  CANCELLED
+  REFUNDED
+}
+
+enum payment_status {
+  PENDING
+  PAID
+  FAILED
+  EXPIRED
+  CANCELLED
+}
+
+enum payment_method {
+  PROMPTPAY_QR
+}
+
+enum refund_status {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum payout_status {
+  PENDING
+  READY
+  PROCESSING
+  PAID
+  FAILED
+}
+
+enum ticket_status {
+  ACTIVE
+  USED
+  CANCELLED
+  EXPIRED
+  REFUNDED
+}
+
+enum notification_type {
+  SYSTEM
+  ACCOUNT
+  EVENT
+  VENDOR_APPLICATION
+  PAYMENT
+  REFUND
+  TICKET
+  PAYOUT
+}
+
+model users {
+  id                BigInt         @id @default(autoincrement())
+  email             String         @unique @db.VarChar(255)
+  password_hash     String         @db.VarChar(255)
+  first_name        String         @db.VarChar(100)
+  last_name         String         @db.VarChar(100)
+  phone             String?        @db.VarChar(30)
+  birth_year        Int?
+  role              user_role
+  account_status    account_status @default(PENDING_EMAIL)
+  email_verified_at DateTime?      @db.Timestamp(6)
+  created_at        DateTime       @default(now()) @db.Timestamp(6)
+  updated_at        DateTime       @default(now()) @db.Timestamp(6)
+
+  email_otps_user_id_back            email_otps[]            @relation("email_otps_user_id")
+  password_reset_tokens_user_id_back password_reset_tokens[] @relation("password_reset_tokens_user_id")
+  vendor_profiles_user_id_back       vendor_profiles?        @relation("vendor_profiles_user_id")
+  organizer_profiles_user_id_back    organizer_profiles?     @relation("organizer_profiles_user_id")
+  ticket_orders_user_id_back         ticket_orders[]         @relation("ticket_orders_user_id")
+  tickets_owner_user_id_back         tickets[]               @relation("tickets_owner_user_id")
+  payments_payer_user_id_back        payments[]              @relation("payments_payer_user_id")
+  favorites_user_id_back             favorites[]             @relation("favorites_user_id")
+  notifications_user_id_back         notifications[]         @relation("notifications_user_id")
+  auth_sessions_user_id_back         auth_sessions[]         @relation("auth_sessions_user_id")
+}
+
+model email_otps {
+  id             BigInt      @id @default(autoincrement())
+  user_id        BigInt?
+  email          String      @db.VarChar(255)
+  otp_hash       String      @db.VarChar(255)
+  purpose        otp_purpose
+  expires_at     DateTime    @db.Timestamp(6)
+  verified_at    DateTime?   @db.Timestamp(6)
+  invalidated_at DateTime?   @db.Timestamp(6)
+  attempt_count  Int         @default(0)
+  created_at     DateTime    @default(now()) @db.Timestamp(6)
+
+  user_relation users? @relation("email_otps_user_id", fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([email])
+  @@index([email, purpose])
+}
+
+model password_reset_tokens {
+  id             BigInt    @id @default(autoincrement())
+  user_id        BigInt
+  token_hash     String    @unique @db.VarChar(255)
+  expires_at     DateTime  @db.Timestamp(6)
+  used_at        DateTime? @db.Timestamp(6)
+  invalidated_at DateTime? @db.Timestamp(6) //ค่า null ใน invalidated_at หมายถึง ยังไม่ถูกยกเลิก แต่ก่อนใช้งาน Backend ยังต้องตรวจวันหมดอายุและว่าเคยใช้แล้วหรือไม่ด้วย
+  created_at     DateTime  @default(now()) @db.Timestamp(6)
+
+  user_relation users @relation("password_reset_tokens_user_id", fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([user_id])
+}
+
+model auth_sessions {
+  id         BigInt    @id @default(autoincrement())
+  user_id    BigInt
+  created_at DateTime  @default(now()) @db.Timestamp(6)
+  expires_at DateTime  @db.Timestamp(6)
+  revoked_at DateTime? @db.Timestamp(6)
+
+  user_relation users @relation("auth_sessions_user_id", fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  refresh_tokens_session_id_back refresh_tokens[] @relation("refresh_tokens_session_id")
+
+  @@index([user_id])
+  @@index([expires_at])
+}
+
+model refresh_tokens {
+  id         BigInt    @id @default(autoincrement())
+  session_id BigInt
+  token_hash String    @unique @db.VarChar(255)
+  created_at DateTime  @default(now()) @db.Timestamp(6)
+  expires_at DateTime  @db.Timestamp(6)
+  used_at    DateTime? @db.Timestamp(6)
+
+  session_relation auth_sessions @relation("refresh_tokens_session_id", fields: [session_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([session_id])
+  @@index([expires_at])
+}
+
+model vendor_profiles {
+  id                       BigInt   @id @default(autoincrement())
+  user_id                  BigInt   @unique
+  shop_name                String   @db.VarChar(200)
+  shop_description         String?  @db.Text
+  business_registration_no String?  @db.VarChar(100)
+  tax_id                   String?  @db.VarChar(30)
+  logo_url                 String?  @db.Text
+  cover_image_url          String?  @db.Text
+  contact_email            String?  @db.VarChar(255)
+  contact_phone            String?  @db.VarChar(30)
+  address_line             String?  @db.Text
+  province                 String?  @db.VarChar(100)
+  created_at               DateTime @default(now()) @db.Timestamp(6)
+  updated_at               DateTime @default(now()) @db.Timestamp(6)
+
+  user_relation                                    users                       @relation("vendor_profiles_user_id", fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  vendor_profile_categories_vendor_profile_id_back vendor_profile_categories[] @relation("vendor_profile_categories_vendor_profile_id")
+  vendor_products_vendor_profile_id_back           vendor_products[]           @relation("vendor_products_vendor_profile_id")
+  vendor_applications_vendor_profile_id_back       vendor_applications[]       @relation("vendor_applications_vendor_profile_id")
+}
+
+model organizer_profiles {
+  id                       BigInt   @id @default(autoincrement())
+  user_id                  BigInt   @unique
+  organization_name        String   @db.VarChar(200)
+  organization_description String?  @db.Text
+  business_registration_no String?  @db.VarChar(100)
+  tax_id                   String?  @db.VarChar(30)
+  logo_url                 String?  @db.Text
+  website_url              String?  @db.Text
+  contact_name             String?  @db.VarChar(150)
+  contact_email            String?  @db.VarChar(255)
+  contact_phone            String?  @db.VarChar(30)
+  payout_bank_name         String?  @db.VarChar(150)
+  payout_account_name      String?  @db.VarChar(200)
+  payout_account_no        String?  @db.VarChar(100)
+  created_at               DateTime @default(now()) @db.Timestamp(6)
+  updated_at               DateTime @default(now()) @db.Timestamp(6)
+
+  user_relation                     users     @relation("organizer_profiles_user_id", fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  events_organizer_profile_id_back  events[]  @relation("events_organizer_profile_id")
+  payouts_organizer_profile_id_back payouts[] @relation("payouts_organizer_profile_id")
+}
+
+model event_categories {
+  id         BigInt   @id @default(autoincrement())
+  name       String   @unique @db.VarChar(100)
+  icon       String?  @db.VarChar(100)
+  created_at DateTime @default(now()) @db.Timestamp(6)
+
+  event_category_mappings_event_category_id_back event_category_mappings[] @relation("event_category_mappings_event_category_id")
+}
+
+model event_category_mappings {
+  event_id          BigInt
+  event_category_id BigInt
+
+  event_relation          events           @relation("event_category_mappings_event_id", fields: [event_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  event_category_relation event_categories @relation("event_category_mappings_event_category_id", fields: [event_category_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([event_id, event_category_id])
+}
+
+model vendor_categories {
+  id         BigInt   @id @default(autoincrement())
+  parent_id  BigInt?
+  name       String   @db.VarChar(120)
+  is_active  Boolean  @default(true)
+  created_at DateTime @default(now()) @db.Timestamp(6)
+
+  parent_relation                                         vendor_categories?                @relation("vendor_categories_parent_id", fields: [parent_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  vendor_categories_parent_id_back                        vendor_categories[]               @relation("vendor_categories_parent_id")
+  vendor_profile_categories_vendor_category_id_back       vendor_profile_categories[]       @relation("vendor_profile_categories_vendor_category_id")
+  event_allowed_vendor_categories_vendor_category_id_back event_allowed_vendor_categories[] @relation("event_allowed_vendor_categories_vendor_category_id")
+}
+
+model vendor_profile_categories {
+  vendor_profile_id  BigInt
+  vendor_category_id BigInt
+
+  vendor_profile_relation  vendor_profiles   @relation("vendor_profile_categories_vendor_profile_id", fields: [vendor_profile_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  vendor_category_relation vendor_categories @relation("vendor_profile_categories_vendor_category_id", fields: [vendor_category_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([vendor_profile_id, vendor_category_id])
+}
+
+model events {
+  id                     BigInt       @id @default(autoincrement())
+  organizer_profile_id   BigInt
+  title                  String       @db.VarChar(255)
+  slug                   String       @unique @db.VarChar(280)
+  short_description      String?      @db.VarChar(500)
+  description            String?      @db.Text
+  cover_image_url        String?      @db.Text
+  floor_plan_image_url   String?      @db.Text
+  venue_name             String?      @db.VarChar(255)
+  address_line           String?      @db.Text
+  district               String?      @db.VarChar(100)
+  province               String?      @db.VarChar(100)
+  postal_code            String?      @db.VarChar(20)
+  latitude               Decimal?     @db.Decimal(10, 7)
+  longitude              Decimal?     @db.Decimal(10, 7)
+  start_at               DateTime     @db.Timestamp(6)
+  end_at                 DateTime     @db.Timestamp(6)
+  max_attendees          Int?
+  booth_booking_start_at DateTime?    @db.Timestamp(6)
+  booth_booking_end_at   DateTime?    @db.Timestamp(6)
+  ticket_sale_start_at   DateTime?    @db.Timestamp(6)
+  ticket_sale_end_at     DateTime?    @db.Timestamp(6)
+  status                 event_status @default(DRAFT)
+  published_at           DateTime?    @db.Timestamp(6)
+  created_at             DateTime     @default(now()) @db.Timestamp(6)
+  updated_at             DateTime     @default(now()) @db.Timestamp(6)
+
+  organizer_profile_relation                    organizer_profiles                @relation("events_organizer_profile_id", fields: [organizer_profile_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  event_category_mappings_event_id_back         event_category_mappings[]         @relation("event_category_mappings_event_id")
+  event_allowed_vendor_categories_event_id_back event_allowed_vendor_categories[] @relation("event_allowed_vendor_categories_event_id")
+  event_images_event_id_back                    event_images[]                    @relation("event_images_event_id")
+  booth_zones_event_id_back                     booth_zones[]                     @relation("booth_zones_event_id")
+  booth_types_event_id_back                     booth_types[]                     @relation("booth_types_event_id")
+  booths_event_id_back                          booths[]                          @relation("booths_event_id")
+  vendor_applications_event_id_back             vendor_applications[]             @relation("vendor_applications_event_id")
+  ticket_types_event_id_back                    ticket_types[]                    @relation("ticket_types_event_id")
+  ticket_orders_event_id_back                   ticket_orders[]                   @relation("ticket_orders_event_id")
+  tickets_event_id_back                         tickets[]                         @relation("tickets_event_id")
+  payouts_event_id_back                         payouts[]                         @relation("payouts_event_id")
+  favorites_event_id_back                       favorites[]                       @relation("favorites_event_id")
+  notifications_related_event_id_back           notifications[]                   @relation("notifications_related_event_id")
+
+  @@index([organizer_profile_id])
+  @@index([status])
+  @@index([start_at])
+}
+
+model event_allowed_vendor_categories {
+  event_id           BigInt
+  vendor_category_id BigInt
+
+  event_relation           events            @relation("event_allowed_vendor_categories_event_id", fields: [event_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  vendor_category_relation vendor_categories @relation("event_allowed_vendor_categories_vendor_category_id", fields: [vendor_category_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([event_id, vendor_category_id])
+}
+
+model event_images {
+  id         BigInt   @id @default(autoincrement())
+  event_id   BigInt
+  image_url  String   @db.Text
+  alt_text   String?  @db.VarChar(255)
+  sort_order Int      @default(0)
+  created_at DateTime @default(now()) @db.Timestamp(6)
+
+  event_relation events @relation("event_images_event_id", fields: [event_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model booth_zones {
+  id          BigInt  @id @default(autoincrement())
+  event_id    BigInt
+  name        String  @db.VarChar(100)
+  description String? @db.Text
+  sort_order  Int     @default(0)
+
+  event_relation      events   @relation("booth_zones_event_id", fields: [event_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  booths_zone_id_back booths[] @relation("booths_zone_id")
+}
+
+model booth_types {
+  id          BigInt   @id @default(autoincrement())
+  event_id    BigInt
+  name        String   @db.VarChar(120)
+  description String?  @db.Text
+  width_m     Decimal? @db.Decimal(6, 2)
+  depth_m     Decimal? @db.Decimal(6, 2)
+  price       Decimal  @db.Decimal(12, 2)
+  created_at  DateTime @default(now()) @db.Timestamp(6)
+
+  event_relation            events   @relation("booth_types_event_id", fields: [event_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  booths_booth_type_id_back booths[] @relation("booths_booth_type_id")
+}
+
+model booths {
+  id                     BigInt       @id @default(autoincrement())
+  event_id               BigInt
+  zone_id                BigInt?
+  booth_type_id          BigInt
+  booth_code             String       @db.VarChar(50)
+  booth_name             String?      @db.VarChar(120)
+  status                 booth_status @default(AVAILABLE)
+  held_by_application_id BigInt?      @unique
+  hold_expires_at        DateTime?    @db.Timestamp(6)
+  created_at             DateTime     @default(now()) @db.Timestamp(6)
+  updated_at             DateTime     @default(now()) @db.Timestamp(6)
+
+  event_relation                    events                @relation("booths_event_id", fields: [event_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  zone_relation                     booth_zones?          @relation("booths_zone_id", fields: [zone_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  booth_type_relation               booth_types           @relation("booths_booth_type_id", fields: [booth_type_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  held_by_application_relation      vendor_applications?  @relation("booths_held_by_application_id", fields: [held_by_application_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  vendor_applications_booth_id_back vendor_applications[] @relation("vendor_applications_booth_id")
+
+  @@unique([event_id, booth_code])
+  @@index([event_id])
+  @@index([status])
+  @@index([held_by_application_id])
+}
+
+model vendor_products {
+  id                BigInt   @id @default(autoincrement())
+  vendor_profile_id BigInt
+  name              String   @db.VarChar(200)
+  description       String?  @db.Text
+  price             Decimal? @db.Decimal(12, 2)
+  image_url         String?  @db.Text
+  is_active         Boolean  @default(true)
+  created_at        DateTime @default(now()) @db.Timestamp(6)
+  updated_at        DateTime @default(now()) @db.Timestamp(6)
+
+  vendor_profile_relation vendor_profiles @relation("vendor_products_vendor_profile_id", fields: [vendor_profile_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model vendor_applications {
+  id                  BigInt                    @id @default(autoincrement())
+  event_id            BigInt
+  vendor_profile_id   BigInt
+  booth_id            BigInt
+  status              vendor_application_status @default(PENDING_PAYMENT)
+  application_message String?                   @db.Text
+  organizer_note      String?                   @db.Text
+  rejection_reason    String?                   @db.Text
+  created_at          DateTime                  @default(now()) @db.Timestamp(6)
+  paid_at             DateTime?                 @db.Timestamp(6)
+  reviewed_at         DateTime?                 @db.Timestamp(6)
+  approved_at         DateTime?                 @db.Timestamp(6)
+  rejected_at         DateTime?                 @db.Timestamp(6)
+  cancelled_at        DateTime?                 @db.Timestamp(6)
+  updated_at          DateTime                  @default(now()) @db.Timestamp(6)
+
+  booths_held_by_application_id_back               booths?         @relation("booths_held_by_application_id")
+  event_relation                                   events          @relation("vendor_applications_event_id", fields: [event_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  vendor_profile_relation                          vendor_profiles @relation("vendor_applications_vendor_profile_id", fields: [vendor_profile_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  booth_relation                                   booths          @relation("vendor_applications_booth_id", fields: [booth_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  payments_vendor_application_id_back              payments[]      @relation("payments_vendor_application_id")
+  notifications_related_vendor_application_id_back notifications[] @relation("notifications_related_vendor_application_id")
+
+  @@index([event_id])
+  @@index([vendor_profile_id])
+  @@index([booth_id])
+  @@index([status])
+  @@index([event_id, vendor_profile_id])
+}
+
+model ticket_types {
+  id             BigInt             @id @default(autoincrement())
+  event_id       BigInt
+  name           String             @db.VarChar(150)
+  description    String?            @db.Text
+  price          Decimal            @default(0) @db.Decimal(12, 2)
+  quantity_total Int
+  max_per_order  Int                @default(10)
+  sale_start_at  DateTime?          @db.Timestamp(6)
+  sale_end_at    DateTime?          @db.Timestamp(6)
+  status         ticket_type_status @default(DRAFT)
+  created_at     DateTime           @default(now()) @db.Timestamp(6)
+  updated_at     DateTime           @default(now()) @db.Timestamp(6)
+
+  event_relation                         events               @relation("ticket_types_event_id", fields: [event_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  ticket_order_items_ticket_type_id_back ticket_order_items[] @relation("ticket_order_items_ticket_type_id")
+}
+
+model ticket_orders {
+  id             BigInt              @id @default(autoincrement())
+  order_no       String              @unique @db.VarChar(50)
+  user_id        BigInt
+  event_id       BigInt
+  status         ticket_order_status @default(PENDING_PAYMENT)
+  subtotal       Decimal             @db.Decimal(12, 2)
+  total_amount   Decimal             @db.Decimal(12, 2)
+  payment_due_at DateTime?           @db.Timestamp(6)
+  created_at     DateTime            @default(now()) @db.Timestamp(6)
+  confirmed_at   DateTime?           @db.Timestamp(6)
+  paid_at        DateTime?           @db.Timestamp(6)
+  cancelled_at   DateTime?           @db.Timestamp(6)
+
+  user_relation                              users                @relation("ticket_orders_user_id", fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  event_relation                             events               @relation("ticket_orders_event_id", fields: [event_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  ticket_order_items_order_id_back           ticket_order_items[] @relation("ticket_order_items_order_id")
+  payments_ticket_order_id_back              payments[]           @relation("payments_ticket_order_id")
+  notifications_related_ticket_order_id_back notifications[]      @relation("notifications_related_ticket_order_id")
+
+  @@index([user_id])
+  @@index([event_id])
+  @@index([status])
+}
+
+model ticket_order_items {
+  id             BigInt  @id @default(autoincrement())
+  order_id       BigInt
+  ticket_type_id BigInt
+  quantity       Int
+  unit_price     Decimal @db.Decimal(12, 2)
+  subtotal       Decimal @db.Decimal(12, 2)
+
+  order_relation             ticket_orders @relation("ticket_order_items_order_id", fields: [order_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  ticket_type_relation       ticket_types  @relation("ticket_order_items_ticket_type_id", fields: [ticket_type_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  tickets_order_item_id_back tickets[]     @relation("tickets_order_item_id")
+
+  @@unique([order_id, ticket_type_id])
+  @@index([ticket_type_id])
+}
+
+model tickets {
+  id             BigInt        @id @default(autoincrement())
+  ticket_code    String        @unique @db.VarChar(80)
+  order_item_id  BigInt
+  event_id       BigInt
+  owner_user_id  BigInt
+  attendee_name  String?       @db.VarChar(200)
+  attendee_email String?       @db.VarChar(255)
+  qr_token       String        @unique @db.VarChar(255)
+  status         ticket_status @default(ACTIVE)
+  issued_at      DateTime      @default(now()) @db.Timestamp(6)
+  checked_in_at  DateTime?     @db.Timestamp(6)
+
+  order_item_relation ticket_order_items @relation("tickets_order_item_id", fields: [order_item_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  event_relation      events             @relation("tickets_event_id", fields: [event_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  owner_user_relation users              @relation("tickets_owner_user_id", fields: [owner_user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([event_id])
+  @@index([owner_user_id])
+  @@index([status])
+}
+
+model payments {
+  id                    BigInt         @id @default(autoincrement())
+  payment_no            String         @unique @db.VarChar(60)
+  vendor_application_id BigInt?
+  ticket_order_id       BigInt?
+  payer_user_id         BigInt
+  amount                Decimal        @db.Decimal(12, 2)
+  method                payment_method @default(PROMPTPAY_QR)
+  status                payment_status @default(PENDING)
+  provider_reference    String?        @db.VarChar(255)
+  qr_payload            String?        @db.Text
+  qr_expires_at         DateTime?      @db.Timestamp(6)
+  paid_at               DateTime?      @db.Timestamp(6)
+  failed_at             DateTime?      @db.Timestamp(6)
+  created_at            DateTime       @default(now()) @db.Timestamp(6)
+  updated_at            DateTime       @default(now()) @db.Timestamp(6)
+
+  vendor_application_relation           vendor_applications? @relation("payments_vendor_application_id", fields: [vendor_application_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  ticket_order_relation                 ticket_orders?       @relation("payments_ticket_order_id", fields: [ticket_order_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  payer_user_relation                   users                @relation("payments_payer_user_id", fields: [payer_user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  refunds_payment_id_back               refunds[]            @relation("refunds_payment_id")
+  payout_items_payment_id_back          payout_items?        @relation("payout_items_payment_id")
+  notifications_related_payment_id_back notifications[]      @relation("notifications_related_payment_id")
+
+  @@index([vendor_application_id])
+  @@index([ticket_order_id])
+  @@index([payer_user_id])
+  @@index([status])
+}
+
+model refunds {
+  id                 BigInt        @id @default(autoincrement())
+  refund_no          String        @unique @db.VarChar(60)
+  payment_id         BigInt
+  amount             Decimal       @db.Decimal(12, 2)
+  reason             String        @db.Text
+  status             refund_status @default(PENDING)
+  provider_reference String?       @db.VarChar(255)
+  requested_at       DateTime      @default(now()) @db.Timestamp(6)
+  processing_at      DateTime?     @db.Timestamp(6)
+  completed_at       DateTime?     @db.Timestamp(6)
+  failed_at          DateTime?     @db.Timestamp(6)
+  created_at         DateTime      @default(now()) @db.Timestamp(6)
+  updated_at         DateTime      @default(now()) @db.Timestamp(6)
+
+  payment_relation                     payments        @relation("refunds_payment_id", fields: [payment_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  notifications_related_refund_id_back notifications[] @relation("notifications_related_refund_id")
+
+  @@index([payment_id])
+  @@index([status])
+}
+
+model payouts {
+  id                   BigInt        @id @default(autoincrement())
+  payout_no            String        @unique @db.VarChar(60)
+  organizer_profile_id BigInt
+  event_id             BigInt
+  gross_amount         Decimal       @db.Decimal(14, 2)
+  refund_amount        Decimal       @default(0) @db.Decimal(14, 2)
+  platform_fee_amount  Decimal       @default(0) @db.Decimal(14, 2)
+  net_amount           Decimal       @db.Decimal(14, 2)
+  status               payout_status @default(PENDING)
+  scheduled_at         DateTime?     @db.Timestamp(6)
+  processing_at        DateTime?     @db.Timestamp(6)
+  paid_at              DateTime?     @db.Timestamp(6)
+  created_at           DateTime      @default(now()) @db.Timestamp(6)
+  updated_at           DateTime      @default(now()) @db.Timestamp(6)
+
+  organizer_profile_relation           organizer_profiles @relation("payouts_organizer_profile_id", fields: [organizer_profile_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  event_relation                       events             @relation("payouts_event_id", fields: [event_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  payout_items_payout_id_back          payout_items[]     @relation("payout_items_payout_id")
+  notifications_related_payout_id_back notifications[]    @relation("notifications_related_payout_id")
+
+  @@index([organizer_profile_id])
+  @@index([event_id])
+  @@index([status])
+}
+
+model payout_items {
+  id         BigInt   @id @default(autoincrement())
+  payout_id  BigInt
+  payment_id BigInt
+  amount     Decimal  @db.Decimal(12, 2)
+  created_at DateTime @default(now()) @db.Timestamp(6)
+
+  payout_relation  payouts  @relation("payout_items_payout_id", fields: [payout_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  payment_relation payments @relation("payout_items_payment_id", fields: [payment_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([payment_id])
+  @@index([payout_id])
+}
+
+model favorites {
+  user_id    BigInt
+  event_id   BigInt
+  created_at DateTime @default(now()) @db.Timestamp(6)
+
+  user_relation  users  @relation("favorites_user_id", fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  event_relation events @relation("favorites_event_id", fields: [event_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([user_id, event_id])
+  @@index([event_id])
+}
+
+model notifications {
+  id                            BigInt            @id @default(autoincrement())
+  user_id                       BigInt
+  type                          notification_type
+  title                         String            @db.VarChar(255)
+  message                       String            @db.Text
+  related_event_id              BigInt?
+  related_vendor_application_id BigInt?
+  related_ticket_order_id       BigInt?
+  related_payment_id            BigInt?
+  related_refund_id             BigInt?
+  related_payout_id             BigInt?
+  is_read                       Boolean           @default(false)
+  read_at                       DateTime?         @db.Timestamp(6)
+  created_at                    DateTime          @default(now()) @db.Timestamp(6)
+
+  user_relation                       users                @relation("notifications_user_id", fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  related_event_relation              events?              @relation("notifications_related_event_id", fields: [related_event_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  related_vendor_application_relation vendor_applications? @relation("notifications_related_vendor_application_id", fields: [related_vendor_application_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  related_ticket_order_relation       ticket_orders?       @relation("notifications_related_ticket_order_id", fields: [related_ticket_order_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  related_payment_relation            payments?            @relation("notifications_related_payment_id", fields: [related_payment_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  related_refund_relation             refunds?             @relation("notifications_related_refund_id", fields: [related_refund_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  related_payout_relation             payouts?             @relation("notifications_related_payout_id", fields: [related_payout_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([user_id])
+  @@index([is_read])
+  @@index([created_at])
+}

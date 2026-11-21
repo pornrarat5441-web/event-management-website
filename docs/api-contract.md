@@ -2,6 +2,24 @@ EVENT-MANAGEMENT-WEBASITE API Contract
 Description
 version 1.0
 
+<!-- 
+Stack: HTML + JavaScript + Tailwind + Vite → Node.js + Express → Prisma → PostgreSQL
+ไม่มี ADMIN role/API ในเว็บหลัก; Organizer และ Event ถูก provision จาก back-office
+Organizer account ที่ระบบเตรียมให้เป็น ACTIVE, ไม่ทำ OTP registration และ contract ล่าสุดถือว่า must_change_password = false
+Auth: access JWT อายุประมาณ 15 นาทีอยู่ใน frontend memory; refresh token เป็น opaque token ใน HttpOnly cookie, มี rotation/session storage
+API base คือ /api, JSON ใช้ camelCase, DB ใช้ snake_case, path ใช้ kebab-case
+ID แบบ bigint ส่งผ่าน API เป็น decimal string
+Vendor: เลือก Booth → จ่ายก่อน → PAID_PENDING_REVIEW → Organizer Approve = CONFIRMED; Reject → REFUND_HOLD → Refund
+Reject Vendor ต้องสร้าง refund + notification แบบ atomic และ Booth จะกลับ AVAILABLE ก็ต่อเมื่อ refund COMPLETED จริง
+Ticket ฟรี: confirm/ออกบัตรได้เลย ไม่ต้องมี payment row
+Ticket เสียเงิน: reserve จำนวนไว้ระหว่าง PENDING_PAYMENT; ออก ticket หลัง payment confirmed
+จำนวน ticket ที่เหลือต้องหักทั้ง confirmed และ pending unpaid ที่ยังไม่หมดอายุ เพื่อกันขายเกิน
+Payment / Refund / Payout แยก responsibility กันชัดเจน
+Payout: gross - refunds - platform fee; MVP กำหนด platform fee = 0 ได้
+Notification ให้ Backend เป็นคนสร้างและ deduplicate
+Socket.IO optional — REST API ต้องใช้งานได้ครบโดยไม่มี Socket.IO
+OpenAPI/API Contract ต้องเป็นข้อตกลงเดียวกัน ไม่ปล่อยให้เอกสารสองชุดขัดกัน -->
+
 ## base URL: /api
 - Frontend: HTML, JavaScript, Tailwind CSS, Vite
 - Backend: Express → Service → Prisma ORM → PostgreSQL; migrations ด้วย Prisma Migrate
@@ -83,6 +101,7 @@ Organizer เจ้าของอีเวนต์ → have API
 - ตรวจ role และความเป็นเจ้าของทุกครั้ง ห้ามเปลี่ยน ID เพื่ออ่านหรือแก้รายการของคนอื่น
 - role ไม่ตรง → 403 FORBIDDEN; resource ไม่มีหรือไม่ใช่ของผู้เรียก → 404 ..._NOT_FOUND
 - Refresh token ส่งผ่าน cookie เท่านั้น ไม่ส่งซ้ำใน JSON, localStorage หรือ sessionStorage
+- เก็บ hash ของ refresh token แต่ละรุ่นพร้อมเวลาที่ใช้แล้ว โดยเก็บประวัติจน session หมดอายุ เพื่อให้ตรวจการใช้ token เก่าซ้ำได้ การใช้ token เดิมและออก token ใหม่ต้องทำแบบ atomic หมายถึงคำขอที่เข้ามาพร้อมกันต้องไม่สามารถใช้ token เดียวกันออก token ใหม่สำเร็จได้ทั้งคู่
 - Frontend กับ API ใช้ same-site deployment ใน v1.0; production ใช้ HTTPS
 - Cookie ชื่อ eventhub_refresh; HttpOnly; Secure; SameSite=Lax; Path=/api/auth; ไม่กำหนด Domain; อายุไม่เกิน session ที่เหลืออยู่
 - เฉพาะ localhost HTTP ตอนพัฒนาให้ปิด Secure ได้; ถ้าเปลี่ยนไป deploy แบบ cross-site ต้องปรับ cookie และ CSRF policy ก่อน
@@ -187,7 +206,7 @@ Status	ความหมาย / ตัวอย่าง error
 Public: Visitor และ Vendor เท่านั้น
 กติกาข้อมูลสมัคร:
 - email ถูกต้อง ไม่ซ้ำใน users ทุก role
-- password 12–128 ตัวอักษร มีตัวพิมพ์ใหญ่ ตัวพิมพ์เล็ก และตัวเลข; อนุญาตอักขระพิเศษ ไม่ตัดช่องว่างของ password
+- password อย่างน้อย 12 ตัวอักษร และขนาด UTF-8 ไม่เกิน 72 bytes มีตัวพิมพ์ใหญ่ ตัวพิมพ์เล็ก และตัวเลข; อนุญาตอักขระพิเศษ ไม่ตัดช่องว่างของ password
 - firstName/lastName อย่างละ 1–100 ตัวอักษร
 - phone optional และ nullable
 - ห้ามส่ง role/accountStatus เอง ใช้ role ตาม endpoint
@@ -283,8 +302,10 @@ Success 200:
 }
 - ตั้ง refresh token ใน Set-Cookie ตาม General Rules; ไม่ใส่ refreshToken ใน JSON
 - user ในตัวอย่างคือรูปแบบ User ที่ใช้ร่วมกับ Get Current User และ Refresh; phone nullable
-- ตรวจ JWT signature, algorithm ที่อนุญาต, issuer, audience, expiresAt และ session ที่ยังไม่ถูกยกเลิกทุกครั้ง
-- Session เก็บ userId, hash ของ refresh token, วันหมดอายุ และข้อมูลเพิกถอนฝั่ง Backend ไม่เก็บ token จริง
+- ตรวจ JWT signature, algorithm ที่อนุญาต, issuer, audience, exp และ session ที่ยังไม่ถูกยกเลิกทุกครั้ง
+- access JWT มี sub เป็น user ID แบบ string และ sid เป็น session ID แบบ string
+- sub ใช้ระบุว่าเป็นใคร ส่วน sid ใช้ตรวจว่า Login ครั้งนี้ถูก Logout หรือเพิกถอนไปหรือยัง
+- Session เก็บ userId, hash ของ refresh token, วันหมดอายุ และข้อมูลเพิกถอนฝั่ง Backend ไม่เก็บ token จริง 
 - จำกัด Login ล้มเหลว 5 ครั้ง/15 นาทีต่อ email และ 30 ครั้ง/15 นาที/IP
 - Errors: 401 INVALID_EMAIL_OR_PASSWORD, 403 ACCOUNT_NOT_ACTIVE, 429 RATE_LIMITED
 
