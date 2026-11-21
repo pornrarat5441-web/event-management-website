@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 
-const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+import { login } from '../api/authApi.js';
+import { useAuth } from '../api/AuthProvider.jsx';   //ให้บันทึกผล Login ก่อนเปลี่ยนหน้า
 
 export default function Login() {
     const navigate = useNavigate();
+    const { startSession } = useAuth();
     const { state } = useLocation();
     const [formData, setFormData] = useState({
         email: '',
@@ -27,25 +29,22 @@ export default function Login() {
         setIsSubmitting(true);
 
         try {
-            const response = await fetch(`${apiUrl}/api/auth/login`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                credentials: 'include',
-                body: JSON.stringify(formData),
+            const session = await login({
+                email: formData.email.trim(),
+                password: formData.password,
             });
-            const result = await response.json();
 
-            if (!response.ok) {
-                setMessage(result.message || result.error || 'เข้าสู่ระบบไม่สำเร็จ');
-                return;
-            }
-
+            startSession(session);
             navigate('/home', {
+                replace: true,
                 state: { message: 'เข้าสู่ระบบสำเร็จ' },
             });
         } catch (error) {
-            console.error('Login request failed:', error);
-            setMessage('เชื่อมต่อ Backend ไม่สำเร็จ');
+            setMessage(
+                error instanceof TypeError
+                    ? 'เชื่อมต่อ Backend ไม่สำเร็จ กรุณาลองอีกครั้ง'
+                    : error.message,
+            );
         } finally {
             setIsSubmitting(false);
         }

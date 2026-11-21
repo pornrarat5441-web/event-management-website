@@ -1,4 +1,4 @@
-//requireAuth ตรวจตัวตนแล้วเก็บผู้ใช้ไว้ใน req.auth.user 
+//requireAuth ตรวจตัวตนแล้วเก็บผู้ใช้ไว้ใน req.auth.user
 //เพิ่ม requireRole เพื่อตรวจว่าบทบาทของผู้ใช้นั้นได้รับอนุญาตหรือไม่ โดยใช้ข้อมูลที่ service ตรวจแล้ว
 import { AppError } from '../utils/app-error.js';
 

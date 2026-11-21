@@ -9,6 +9,7 @@ import {
 import './style.css';
 import VisitorRegister from './src/pages/register.jsx';
 import Login from './src/pages/login.jsx';
+import { AuthProvider } from "./src/api/AuthProvider.jsx";
 import Home from './src/pages/home.jsx';
 
 const statusElement = document.querySelector('#api-status');
@@ -19,41 +20,24 @@ if (!rootElement) {
     throw new Error('React root element was not found');
 }
 
+const routes = createElement(
+    Routes,
+    null,
+    createElement(Route, { path: '/', element: createElement(VisitorRegister) }),
+    createElement(Route, { path: '/register', element: createElement(VisitorRegister) }),
+    createElement(Route, { path: '/login', element: createElement(Login) }),
+    createElement(Route, { path: '/home', element: createElement(Home) }),
+    createElement(Route, {
+        path: '*',
+        element: createElement(Navigate, { to: '/', replace: true }),
+    }),
+);
+
 createRoot(rootElement).render(
     createElement(
         StrictMode,
         null,
-        createElement(
-            BrowserRouter,
-            null,
-            createElement(
-                Routes,
-                null,
-                createElement(Route, {
-                    path: '/',
-                    element: createElement(VisitorRegister),
-                }),
-                createElement(Route, {
-                    path: '/register',
-                    element: createElement(VisitorRegister),
-                }),
-                createElement(Route, {
-                    path: '/login',
-                    element: createElement(Login),
-                }),
-                createElement(Route, {
-                    path: '/home',
-                    element: createElement(Home),
-                }),
-                createElement(Route, {
-                    path: '*',
-                    element: createElement(Navigate, {
-                        to: '/',
-                        replace: true,
-                    }),
-                }),
-            ),
-        ),
+        createElement(BrowserRouter, null, createElement(AuthProvider, null, routes)),
     ),
 );
 
