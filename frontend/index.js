@@ -6,15 +6,25 @@ import {
     Route,
     Routes,
 } from 'react-router-dom';
+
 import './style.css';
-import VisitorRegister from './src/pages/register.jsx';
-import Login from './src/pages/login.jsx';
-import { AuthProvider } from "./src/api/AuthProvider.jsx";
+
 import Home from './src/pages/home.jsx';
+import Login from './src/pages/login.jsx';
+import VisitorRegister from './src/pages/register.jsx';
+import VendorRegister from './src/pages/register-vendor.jsx';
+import VerifyEmail from './src/pages/verify-email.jsx';
+import Profile from './src/pages/profile.jsx';
+
+import { AuthProvider } from './src/api/AuthProvider.jsx';
+import ProtectedRoute from './src/routes/ProtectedRoute.jsx';
 
 const statusElement = document.querySelector('#api-status');
 const rootElement = document.querySelector('#root');
-const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+
+const apiUrl =
+    import.meta.env.VITE_API_URL ||
+    'http://localhost:3000';
 
 if (!rootElement) {
     throw new Error('React root element was not found');
@@ -23,13 +33,65 @@ if (!rootElement) {
 const routes = createElement(
     Routes,
     null,
-    createElement(Route, { path: '/', element: createElement(VisitorRegister) }),
-    createElement(Route, { path: '/register', element: createElement(VisitorRegister) }),
-    createElement(Route, { path: '/login', element: createElement(Login) }),
-    createElement(Route, { path: '/home', element: createElement(Home) }),
+
+    // หน้า Home สาธารณะ
+    createElement(Route, {
+        path: '/',
+        element: createElement(Home),
+    }),
+
+    // สมัคร Visitor
+    createElement(Route, {
+        path: '/register',
+        element: createElement(VisitorRegister),
+    }),
+
+    // สมัคร Vendor
+    createElement(Route, {
+        path: '/register/vendor',
+        element: createElement(VendorRegister),
+    }),
+
+    // Login
+    createElement(Route, {
+        path: '/login',
+        element: createElement(Login),
+    }),
+
+    // Verify Email
+    createElement(Route, {
+        path: '/verify-email',
+        element: createElement(VerifyEmail),
+    }),
+
+    // URL เก่า /home ให้กลับหน้า Home ใหม่
+    createElement(Route, {
+        path: '/home',
+        element: createElement(Navigate, {
+            to: '/',
+            replace: true,
+        }),
+    }),
+
+    // Visitor Profile
+    createElement(Route, {
+        path: '/profile',
+        element: createElement(
+            ProtectedRoute,
+            {
+                role: 'VISITOR',
+            },
+            createElement(Profile),
+        ),
+    }),
+
+    // Route ที่ไม่มีอยู่ → Home
     createElement(Route, {
         path: '*',
-        element: createElement(Navigate, { to: '/', replace: true }),
+        element: createElement(Navigate, {
+            to: '/',
+            replace: true,
+        }),
     }),
 );
 
@@ -37,27 +99,44 @@ createRoot(rootElement).render(
     createElement(
         StrictMode,
         null,
-        createElement(BrowserRouter, null, createElement(AuthProvider, null, routes)),
+        createElement(
+            BrowserRouter,
+            null,
+            createElement(
+                AuthProvider,
+                null,
+                routes,
+            ),
+        ),
     ),
 );
 
 async function checkBackend() {
     try {
-        const response = await fetch(`${apiUrl}/api/health`);
+        const response = await fetch(
+            `${apiUrl}/api/health`,
+        );
 
         if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
+            throw new Error(`HTTP ${response.status}`);
         }
 
         const data = await response.json();
+
         if (statusElement) {
-            statusElement.textContent = `เชื่อมต่อสำเร็จ: ${data.message}`;
+            statusElement.textContent =
+                `เชื่อมต่อสำเร็จ: ${data.message}`;
         }
     } catch (error) {
         if (statusElement) {
-            statusElement.textContent = 'เชื่อมต่อ Backend ไม่สำเร็จ';
+            statusElement.textContent =
+                'เชื่อมต่อ Backend ไม่สำเร็จ';
         }
-        console.error('Backend connection failed:', error);
+
+        console.error(
+            'Backend connection failed:',
+            error,
+        );
     }
 }
 

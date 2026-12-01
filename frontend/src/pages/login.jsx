@@ -1,22 +1,30 @@
 import { useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import {
+    useLocation,
+    useNavigate,
+} from 'react-router-dom';
 
 import { login } from '../api/authApi.js';
-import { useAuth } from '../api/AuthProvider.jsx';   //ให้บันทึกผล Login ก่อนเปลี่ยนหน้า
+import { useAuth } from '../api/AuthProvider.jsx';
 
 export default function Login() {
     const navigate = useNavigate();
-    const { startSession } = useAuth();
     const { state } = useLocation();
+
+    const { startSession } = useAuth();
+
     const [formData, setFormData] = useState({
         email: '',
         password: '',
     });
+
     const [message, setMessage] = useState('');
-    const [isSubmitting, setIsSubmitting] = useState(false);
+    const [isSubmitting, setIsSubmitting] =
+        useState(false);
 
     function handleChange(event) {
         const { name, value } = event.target;
+
         setFormData((currentFormData) => ({
             ...currentFormData,
             [name]: value,
@@ -25,19 +33,35 @@ export default function Login() {
 
     async function handleSubmit(event) {
         event.preventDefault();
+
+        if (isSubmitting) return;
+
         setMessage('');
         setIsSubmitting(true);
 
         try {
             const session = await login({
-                email: formData.email.trim(),
+                email: formData.email
+                    .trim()
+                    .toLowerCase(),
                 password: formData.password,
             });
 
             startSession(session);
-            navigate('/home', {
+
+            const returnTo = state?.returnTo;
+
+            const destination =
+                typeof returnTo === 'string' &&
+                /^\/(?![\/\\])/.test(returnTo)
+                    ? returnTo
+                    : '/';
+
+            navigate(destination, {
                 replace: true,
-                state: { message: 'เข้าสู่ระบบสำเร็จ' },
+                state: {
+                    message: 'เข้าสู่ระบบสำเร็จ',
+                },
             });
         } catch (error) {
             setMessage(
@@ -57,9 +81,15 @@ export default function Login() {
                 onSubmit={handleSubmit}
             >
                 <header className="text-center">
-                    <h1 className="text-2xl font-bold text-slate-900">เข้าสู่ระบบ</h1>
+                    <h1 className="text-2xl font-bold text-slate-900">
+                        เข้าสู่ระบบ
+                    </h1>
+
                     {state?.message && (
-                        <p className="mt-3 text-sm text-indigo-700" role="status">
+                        <p
+                            className="mt-3 text-sm text-indigo-700"
+                            role="status"
+                        >
                             {state.message}
                         </p>
                     )}
@@ -67,6 +97,7 @@ export default function Login() {
 
                 <label className="block text-sm font-medium text-slate-700">
                     อีเมล
+
                     <input
                         autoComplete="email"
                         className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"
@@ -80,6 +111,7 @@ export default function Login() {
 
                 <label className="block text-sm font-medium text-slate-700">
                     รหัสผ่าน
+
                     <input
                         autoComplete="current-password"
                         className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"
@@ -92,7 +124,10 @@ export default function Login() {
                 </label>
 
                 {message && (
-                    <p className="text-sm text-red-600" role="alert">
+                    <p
+                        className="text-sm text-red-600"
+                        role="alert"
+                    >
                         {message}
                     </p>
                 )}
@@ -102,7 +137,9 @@ export default function Login() {
                     disabled={isSubmitting}
                     type="submit"
                 >
-                    {isSubmitting ? 'กำลังเข้าสู่ระบบ...' : 'เข้าสู่ระบบ'}
+                    {isSubmitting
+                        ? 'กำลังเข้าสู่ระบบ...'
+                        : 'เข้าสู่ระบบ'}
                 </button>
             </form>
         </main>
