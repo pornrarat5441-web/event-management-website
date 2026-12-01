@@ -16,6 +16,10 @@ import VendorRegister from './src/pages/register-vendor.jsx';
 import VerifyEmail from './src/pages/verify-email.jsx';
 import Profile from './src/pages/profile.jsx';
 
+//vendor section
+import vendorEvent from './src/pages/vendorPage/vendorEvent.jsx';
+import VendorSearch from './src/pages/vendorPage/vendorSearch.jsx'
+
 import { AuthProvider } from './src/api/AuthProvider.jsx';
 import ProtectedRoute from './src/routes/ProtectedRoute.jsx';
 
@@ -62,6 +66,18 @@ const routes = createElement(
     createElement(Route, {
         path: '/verify-email',
         element: createElement(VerifyEmail),
+    }),
+
+    //event page
+    createElement(Route, {
+        path: '/vendor-event',
+        element: createElement(vendorEvent),
+    }),
+
+    //vendor search event page
+    createElement(Route, {
+        path: '/vendor-search-event',
+        element: createElement(VendorSearch)
     }),
 
     // URL เก่า /home ให้กลับหน้า Home ใหม่
