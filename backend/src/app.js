@@ -17,6 +17,7 @@ export function createApp({
     authService,
     authConfig,
     organizerEventsService,
+    vendorCategoriesService,
 }) {
 
     const app = express();
@@ -88,6 +89,17 @@ export function createApp({
             });
         }
     });
+
+    if (vendorCategoriesService) {
+        app.get('/api/vendor-categories', async (req, res, next) => {
+            try {
+                const data = await vendorCategoriesService.listActive();
+                res.status(200).json({ data, meta: { total: data.length } });
+            } catch (error) {
+                next(error);
+            }
+        });
+    }
 
     if (authService) {
         app.use('/api/auth', createAuthRouter({

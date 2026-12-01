@@ -31,6 +31,17 @@ export default function Login() {
         }));
     }
 
+    function handleBack() {
+        if (window.history.state?.idx > 0) {
+            navigate(-1);
+            return;
+        }
+
+        navigate('/', {
+            replace: true,
+        });
+    }
+
     async function handleSubmit(event) {
         event.preventDefault();
 
@@ -80,6 +91,15 @@ export default function Login() {
                 className="w-full max-w-md space-y-5 rounded-2xl bg-white p-8 shadow-lg"
                 onSubmit={handleSubmit}
             >
+                <button
+                    type="button"
+                    onClick={handleBack}
+                    className="inline-flex items-center gap-2 rounded px-2 py-1 text-sm font-medium text-slate-600 hover:text-indigo-700 focus-visible:outline-2 focus-visible:outline-indigo-600"
+                >
+                    <span aria-hidden="true">←</span>
+                    ย้อนกลับ
+                </button>
+
                 <header className="text-center">
                     <h1 className="text-2xl font-bold text-slate-900">
                         เข้าสู่ระบบ
