@@ -1,4 +1,4 @@
-export function createVendorCategoriesService(prisma) {
+export function createVendorCategoriesService({ prisma }) {
     async function listActive() {
         const categories = await prisma.vendor_categories.findMany({
             where: { is_active: true },

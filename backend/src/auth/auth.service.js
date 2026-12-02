@@ -242,15 +242,30 @@ export function createAuthService({ prisma, mailer, authConfig, accessTokenServi
         });
 
         // ส่งหลัง commit และไม่สร้างบัญชีซ้ำเมื่อส่งอีเมลล้มเหลว
+        // ส่งหลัง commit และไม่สร้างบัญชีซ้ำเมื่อส่งอีเมลล้มเหลว
         try {
-            await mailer.sendVerificationOtp({
+            const emailResult = await mailer.sendVerificationOtp({
                 email: user.email,
                 otp,
             });
-        } catch {
+
+            if (
+                process.env.NODE_ENV !== 'production'
+                && emailResult?.previewUrl
+            ) {
+                console.info(
+                    'Verification email preview:',
+                    emailResult.previewUrl,
+                );
+            }
+        } catch (error) {
             console.error({
                 event: 'VERIFICATION_EMAIL_SEND_FAILED',
                 userId: user.id.toString(),
+                errorCode: error.code,
+                ...(process.env.NODE_ENV !== 'production'
+                    ? { errorMessage: error.message }
+                    : {}),
             });
         }
 

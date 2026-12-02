@@ -1,8 +1,5 @@
-import { useState } from 'react';
-import {
-    Link,
-    useNavigate,
-} from 'react-router-dom';
+import { useState, useEffect } from 'react';
+import {Link,useNavigate,} from 'react-router-dom';
 
 const apiUrl =
     import.meta.env.VITE_API_URL ||
@@ -19,12 +16,61 @@ export default function VendorRegister() {
         lastName: '',
         phone: '',
         shopName: '',
-        categoryIds: '',
+        categoryIds: [],
     });
 
     const [error, setError] = useState('');
     const [isSubmitting, setIsSubmitting] =
         useState(false);
+
+    const [categories, setCategories] = useState([]);
+    const [isLoadingCategories, setIsLoadingCategories] = useState(true);
+    const [categoryLoadError, setCategoryLoadError] = useState('');
+
+    useEffect(() => {
+        const controller = new AbortController();
+
+        async function loadCategories() {
+            const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+
+            try {
+                const response = await fetch(`${apiUrl}/api/vendor-categories`, {
+                    signal: controller.signal,
+                });
+
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}`);
+                }
+
+                const { data } = await response.json();
+                setCategories(data);
+            } catch {
+                if (!controller.signal.aborted) {
+                    setCategoryLoadError('โหลดหมวดหมู่ไม่สำเร็จ กรุณารีเฟรชหน้าเพื่อลองอีกครั้ง');
+                }
+            } finally {
+                if (!controller.signal.aborted) {
+                    setIsLoadingCategories(false);
+                }
+            }
+        }
+
+        loadCategories();
+        return () => controller.abort();
+    }, []);
+
+    function toggleCategory(id) {
+        setFormData((current) => {
+            const selected = current.categoryIds;
+
+            return {
+                ...current,
+                categoryIds: selected.includes(id)
+                    ? selected.filter((selectedId) => selectedId !== id)
+                    : [...selected, id],
+            };
+        });
+    }
 
     function handleChange(event) {
         const { name, value } = event.target;
@@ -53,15 +99,10 @@ export default function VendorRegister() {
             return;
         }
 
-        const categoryIds = formData.categoryIds
-            .split(',')
-            .map((id) => id.trim())
-            .filter(Boolean);
+        const categoryIds = formData.categoryIds;
 
-        if (categoryIds.length === 0) {
-            setError(
-                'กรุณาเลือกหรือกรอกหมวดหมู่ร้านค้าอย่างน้อย 1 หมวดหมู่',
-            );
+        if (categoryIds.length < 1 || categoryIds.length > 20) {
+            setError('กรุณาเลือกหมวดหมู่ร้านค้า 1–20 หมวด');
             return;
         }
 
@@ -282,23 +323,45 @@ export default function VendorRegister() {
                     />
                 </label>
 
-                <label className="block text-sm font-medium text-slate-700">
-                    หมวดหมู่ร้านค้า
+                <fieldset>
+                    <legend className="text-sm font-medium text-slate-700">
+                        หมวดหมู่ร้านค้า (เลือกอย่างน้อย 1 หมวด)
+                    </legend>
 
-                    <input
-                        type="text"
-                        name="categoryIds"
-                        value={formData.categoryIds}
-                        onChange={handleChange}
-                        required
-                        placeholder="เช่น 1, 6"
-                        className="mt-1 w-full rounded-lg border border-slate-300 p-2"
-                    />
+                    {isLoadingCategories && <p role="status">กำลังโหลดหมวดหมู่…</p>}
 
-                    <span className="mt-1 block text-xs text-slate-500">
-                        ตอนนี้กรอก ID หมวดหมู่คั่นด้วยเครื่องหมาย comma
-                    </span>
-                </label>
+                    {categoryLoadError && (
+                        <p className="text-sm text-red-600" role="alert">
+                            {categoryLoadError}
+                        </p>
+                    )}
+
+                    {!isLoadingCategories && !categoryLoadError && categories.length === 0 && (
+                        <p role="status">ยังไม่มีหมวดหมู่ร้านค้าที่เปิดให้เลือก</p>
+                    )}
+
+                    <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                        {categories.map(({ id, name }) => {
+                            const checked = formData.categoryIds.includes(id);
+
+                            return (
+                                <label
+                                    key={id}
+                                    className="flex items-center gap-2 rounded-lg border border-slate-300 px-3 py-2"
+                                >
+                                    <input
+                                        type="checkbox"
+                                        checked={checked}
+                                        onChange={() => toggleCategory(id)}
+                                        disabled={isSubmitting || (!checked && formData.categoryIds.length >= 20)}
+                                        className="accent-indigo-600"
+                                    />
+                                    {name}
+                                </label>
+                            );
+                        })}
+                    </div>
+                </fieldset>
 
                 {error && (
                     <p
