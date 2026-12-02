@@ -5,7 +5,6 @@ import {
     Navigate,
     Route,
     Routes,
-    Link,
 } from 'react-router-dom';
 
 import './style.css';
@@ -17,6 +16,9 @@ import VisitorRegister from './src/pages/register.jsx';
 import VendorRegister from './src/pages/register-vendor.jsx';
 import VerifyEmail from './src/pages/verify-email.jsx';
 import Profile from './src/pages/profile.jsx';
+import VisitorLayout from './src/components/VisitorLayout.jsx';
+import EventDetail from './src/pages/event-detail.jsx';
+import Events from './src/pages/events.jsx';
 
 //vendor section
 import vendorEvent from './src/pages/vendorPage/vendorEvent.jsx';
@@ -24,7 +26,6 @@ import VendorSearch from './src/pages/vendorPage/vendorSearch.jsx';
 import VendorProducts from './src/pages/vendorPage/vendorProduct.jsx';
 import VendorShopEdit from './src/pages/vendorPage/vendorShopEdit.jsx';
 import VendorReserve from './src/pages/vendorPage/vendorReserve.jsx';
-import SiteNavbar from './src/components/SiteNavbar.jsx';
 import VendorNavbar from './src/components/VendorNavbar.jsx';
 import SiteFooter from './src/components/SiteFooter.jsx';
 
@@ -132,17 +133,21 @@ const routes = createElement(
         }),
     }),
 
-    // Visitor Profile
-    createElement(Route, {
-        path: '/profile',
-        element: createElement(
-            ProtectedRoute,
-            {
-                role: 'VISITOR',
-            },
-            createElement(Profile),
-        ),
-    }),
+    // หน้าส่วนตัวของ Visitor ใช้ Navbar, Footer และการตรวจสิทธิ์ร่วมกัน
+    createElement(
+        Route,
+        {
+            element: createElement(
+                ProtectedRoute,
+                { role: 'VISITOR' },
+                createElement(VisitorLayout),
+            ),
+        },
+        createElement(Route, {
+            path: '/profile',
+            element: createElement(Profile),
+        }),
+    ),
 
     createElement(Route, {
         path: '/about',
@@ -152,6 +157,17 @@ const routes = createElement(
             createElement(About),
         ),
     }),
+
+    createElement(Route, {
+        path: '/events/:slug',
+        element: createElement(Home, null, createElement(EventDetail)),
+    }),
+
+    createElement(Route, {
+        path: '/events',
+        element: createElement(Home, null, createElement(Events)),
+    }),
+
 );
 
 createRoot(rootElement).render(

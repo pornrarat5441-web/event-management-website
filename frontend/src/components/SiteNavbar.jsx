@@ -145,7 +145,7 @@ export default function SiteNavbar({ children, headerRef }) {
                         authStatus === 'authenticated' &&
                         user && (
                             <>
-                                {user.role === 'VENDOR' ? (
+                                {(user.role === 'VENDOR' || user.role === 'VISITOR') ? (
 
                                     /* Vendor Account Dropdown */
                                     <div
@@ -232,10 +232,20 @@ export default function SiteNavbar({ children, headerRef }) {
                                                     </strong>
 
                                                     <span>
-                                                        บัญชีร้านค้า
+                                                        {user.role === 'VENDOR' ? 'บัญชีร้านค้า' : 'บัญชีผู้เข้าชม'}
                                                     </span>
 
                                                 </div>
+
+                                                {user.role === 'VISITOR' && (
+                                                    <Link
+                                                        to="/profile"
+                                                        className="block rounded-lg px-3 py-2 text-sm hover:bg-slate-100 focus-visible:bg-slate-100"
+                                                        onClick={() => setIsAccountOpen(false)}
+                                                    >
+                                                        โปรไฟล์ของฉัน
+                                                    </Link>
+                                                )}
 
                                                 <button
                                                     type="button"

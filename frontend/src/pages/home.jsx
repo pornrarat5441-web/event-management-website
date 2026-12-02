@@ -11,6 +11,7 @@ import { useAuth } from '../api/AuthProvider.jsx';
 
 import SiteNavbar from '../components/SiteNavbar.jsx';
 import SiteFooter from '../components/SiteFooter.jsx';
+import EventCard from '../components/EventCard.jsx';
 
 import { mockEvents } from '../../../backend/src/mocks/vendorMock.js';
 
@@ -444,6 +445,9 @@ export default function Home({ children }) {
                                         ? `ผลการค้นหา “${query}”`
                                         : 'อีเวนต์ที่กำลังจะถึง'}
                                 </h2>
+                                <Link to="/events" className="font-medium text-indigo-700 hover:underline">
+                                    ดูทั้งหมด →
+                                </Link>
 
                                 {query && (
                                     <button
@@ -461,49 +465,9 @@ export default function Home({ children }) {
                                 <ul className="eh-event-list">
 
                                     {visibleEvents.map((event) => (
-
                                         <li key={event.id}>
-
-                                            <article className="eh-event-card">
-
-                                                <img
-                                                    src={event.coverImageUrl}
-                                                    alt=""
-                                                    loading="lazy"
-                                                    className="eh-event-cover block w-full object-cover"
-                                                />
-
-                                                <div className="p-5">
-
-                                                    <p className="text-sm text-indigo-700">
-                                                        {event.province}
-                                                    </p>
-
-                                                    <h3 className="mt-1 text-xl font-semibold">
-                                                        {event.title}
-                                                    </h3>
-
-                                                    <p className="mt-2 text-sm text-slate-600">
-                                                        {event.shortDescription}
-                                                    </p>
-
-                                                    <p className="mt-4 text-sm">
-                                                        {eventDateFormatter.formatRange(
-                                                            new Date(event.startAt),
-                                                            new Date(event.endAt),
-                                                        )}
-                                                    </p>
-
-                                                    <p className="mt-1 text-sm text-slate-600">
-                                                        {event.venueName}
-                                                    </p>
-
-                                                </div>
-
-                                            </article>
-
+                                            <EventCard event={event} />
                                         </li>
-
                                     ))}
 
                                 </ul>
