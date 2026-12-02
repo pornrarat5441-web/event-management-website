@@ -1,8 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 
 import { logout } from '../api/authApi.js';
 import { useAuth } from '../api/AuthProvider.jsx';
+
+import './SiteNavbar.css';
 
 export default function SiteNavbar({ children, headerRef }) {
     const navigate = useNavigate();
@@ -18,6 +20,54 @@ export default function SiteNavbar({ children, headerRef }) {
     const [isLoggingOut, setIsLoggingOut] = useState(false);
     const [logoutError, setLogoutError] = useState('');
 
+    const [isAccountOpen, setIsAccountOpen] = useState(false);
+
+    const accountRef = useRef(null);
+    const accountButtonRef = useRef(null);
+
+    // ปิด Dropdown เมื่อกดพื้นที่ด้านนอกหรือกด Escape
+    useEffect(() => {
+        if (!isAccountOpen) return;
+
+        function handleOutsideClick(event) {
+            if (
+                accountRef.current &&
+                !accountRef.current.contains(event.target)
+            ) {
+                setIsAccountOpen(false);
+            }
+        }
+
+        function handleKeyDown(event) {
+            if (event.key === 'Escape') {
+                setIsAccountOpen(false);
+                accountButtonRef.current?.focus();
+            }
+        }
+
+        document.addEventListener(
+            'pointerdown',
+            handleOutsideClick
+        );
+
+        document.addEventListener(
+            'keydown',
+            handleKeyDown
+        );
+
+        return () => {
+            document.removeEventListener(
+                'pointerdown',
+                handleOutsideClick
+            );
+
+            document.removeEventListener(
+                'keydown',
+                handleKeyDown
+            );
+        };
+    }, [isAccountOpen]);
+
     async function handleLogout() {
         if (isLoggingOut) return;
 
@@ -28,6 +78,7 @@ export default function SiteNavbar({ children, headerRef }) {
             await logout();
 
             clearSession();
+            setIsAccountOpen(false);
 
             navigate('/', {
                 replace: true,
@@ -70,6 +121,7 @@ export default function SiteNavbar({ children, headerRef }) {
                         </span>
                     )}
 
+                    {/* ยังไม่ได้เข้าสู่ระบบ */}
                     {!isCheckingSession &&
                         !sessionError &&
                         authStatus === 'unauthenticated' && (
@@ -87,33 +139,164 @@ export default function SiteNavbar({ children, headerRef }) {
                             </>
                         )}
 
+                    {/* เข้าสู่ระบบแล้ว */}
                     {!isCheckingSession &&
                         !sessionError &&
                         authStatus === 'authenticated' &&
                         user && (
                             <>
-                                {user.role === 'VISITOR' ? (
-                                    <Link
-                                        to="/profile"
-                                        aria-label={`โปรไฟล์ของ ${user.firstName}`}
-                                    >
-                                        {user.firstName}
-                                    </Link>
-                                ) : (
-                                    <span>
-                                        {user.firstName}
-                                    </span>
-                                )}
+                                {user.role === 'VENDOR' ? (
 
-                                <button
-                                    type="button"
-                                    onClick={handleLogout}
-                                    disabled={isLoggingOut}
-                                >
-                                    {isLoggingOut
-                                        ? 'กำลังออก…'
-                                        : 'ออกจากระบบ'}
-                                </button>
+                                    /* Vendor Account Dropdown */
+                                    <div
+                                        ref={accountRef}
+                                        className="eh-account-dropdown"
+                                        onBlur={(event) => {
+                                            if (!event.currentTarget.contains(
+                                                event.relatedTarget
+                                            )) {
+                                                setIsAccountOpen(false);
+                                            }
+                                        }}
+                                    >
+
+                                        <button
+                                            ref={accountButtonRef}
+                                            type="button"
+                                            className="eh-account-trigger"
+                                            aria-expanded={isAccountOpen}
+                                            onClick={() =>
+                                                setIsAccountOpen(
+                                                    (previous) => !previous
+                                                )
+                                            }
+                                        >
+
+                                            {/* ไอคอนผู้ใช้ */}
+                                            <span className="eh-account-avatar">
+                                                <svg
+                                                    viewBox="0 0 24 24"
+                                                    fill="none"
+                                                    stroke="currentColor"
+                                                    strokeWidth="1.7"
+                                                    strokeLinecap="round"
+                                                    strokeLinejoin="round"
+                                                    aria-hidden="true"
+                                                >
+                                                    <circle
+                                                        cx="12"
+                                                        cy="8"
+                                                        r="4"
+                                                    />
+
+                                                    <path
+                                                        d="M4 21v-2a8 8 0 0 1 16 0v2"
+                                                    />
+                                                </svg>
+                                            </span>
+
+                                            {/* ชื่อผู้ใช้จริง */}
+                                            <span>
+                                                {user.firstName}
+                                            </span>
+
+                                            {/* ลูกศร Dropdown */}
+                                            <svg
+                                                className={`eh-account-chevron ${
+                                                    isAccountOpen
+                                                        ? 'is-open'
+                                                        : ''
+                                                }`}
+                                                viewBox="0 0 24 24"
+                                                fill="none"
+                                                stroke="currentColor"
+                                                strokeWidth="1.8"
+                                                strokeLinecap="round"
+                                                strokeLinejoin="round"
+                                                aria-hidden="true"
+                                            >
+                                                <path d="m6 9 6 6 6-6" />
+                                            </svg>
+
+                                        </button>
+
+                                        {/* Dropdown Panel */}
+                                        {isAccountOpen && (
+                                            <div className="eh-account-menu">
+
+                                                <div className="eh-account-info">
+
+                                                    <strong>
+                                                        {user.firstName}{' '}
+                                                        {user.lastName}
+                                                    </strong>
+
+                                                    <span>
+                                                        บัญชีร้านค้า
+                                                    </span>
+
+                                                </div>
+
+                                                <button
+                                                    type="button"
+                                                    className="eh-account-logout"
+                                                    onClick={handleLogout}
+                                                    disabled={isLoggingOut}
+                                                >
+                                                    <svg
+                                                        viewBox="0 0 24 24"
+                                                        fill="none"
+                                                        stroke="currentColor"
+                                                        strokeWidth="1.8"
+                                                        strokeLinecap="round"
+                                                        strokeLinejoin="round"
+                                                        aria-hidden="true"
+                                                    >
+                                                        <path d="M10 17l5-5-5-5" />
+                                                        <path d="M15 12H3" />
+                                                        <path d="M12 3h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7" />
+                                                    </svg>
+
+                                                    {isLoggingOut
+                                                        ? 'กำลังออก…'
+                                                        : 'ออกจากระบบ'}
+
+                                                </button>
+
+                                            </div>
+                                        )}
+
+                                    </div>
+
+                                ) : (
+
+                                    /* Visitor และ Role อื่น ใช้แบบเดิม */
+                                    <>
+                                        {user.role === 'VISITOR' ? (
+                                            <Link
+                                                to="/profile"
+                                                aria-label={`โปรไฟล์ของ ${user.firstName}`}
+                                            >
+                                                {user.firstName}
+                                            </Link>
+                                        ) : (
+                                            <span>
+                                                {user.firstName}
+                                            </span>
+                                        )}
+
+                                        <button
+                                            type="button"
+                                            onClick={handleLogout}
+                                            disabled={isLoggingOut}
+                                        >
+                                            {isLoggingOut
+                                                ? 'กำลังออก…'
+                                                : 'ออกจากระบบ'}
+                                        </button>
+                                    </>
+
+                                )}
                             </>
                         )}
 

@@ -566,3 +566,60 @@
         padding-inline: 1rem;
     }
 }
+
+/* Shared Navbar on Vendor Search */
+
+.eh-vendor-shell {
+    --nav-height: 4rem;
+}
+
+.eh-vendor-shell .eh-nav {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    background: rgb(250 249 255 / 80%);
+    backdrop-filter: blur(24px) saturate(150%);
+    -webkit-backdrop-filter: blur(24px) saturate(150%);
+    border-bottom: 1px solid rgb(255 255 255 / 50%);
+}
+
+.eh-vendor-shell .eh-nav-inner {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    min-height: var(--nav-height);
+    padding-block: 0;
+}
+
+.eh-vendor-shell .eh-nav-links {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 2.5rem;
+}
+
+.eh-vendor-shell .eh-account {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 1rem;
+}
+
+@media (max-width: 46rem) {
+    .eh-vendor-shell .eh-nav-inner {
+        grid-template-columns: 1fr auto;
+    }
+
+    .eh-vendor-shell .eh-nav-links {
+        grid-column: 1 / -1;
+        grid-row: 2;
+        flex-wrap: wrap;
+        gap: 1rem;
+        padding-block: .75rem;
+    }
+
+    .eh-vendor-shell .eh-account {
+        grid-column: 2;
+        grid-row: 1;
+    }
+}

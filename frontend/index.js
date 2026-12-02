@@ -5,6 +5,7 @@ import {
     Navigate,
     Route,
     Routes,
+    Link,
 } from 'react-router-dom';
 
 import './style.css';
@@ -23,6 +24,9 @@ import VendorSearch from './src/pages/vendorPage/vendorSearch.jsx';
 import VendorProducts from './src/pages/vendorPage/vendorProduct.jsx';
 import VendorShopEdit from './src/pages/vendorPage/vendorShopEdit.jsx';
 import VendorReserve from './src/pages/vendorPage/vendorReserve.jsx';
+import SiteNavbar from './src/components/SiteNavbar.jsx';
+import VendorNavbar from './src/components/VendorNavbar.jsx';
+import SiteFooter from './src/components/SiteFooter.jsx';
 
 import { AuthProvider } from './src/api/AuthProvider.jsx';
 import ProtectedRoute from './src/routes/ProtectedRoute.jsx';
@@ -81,7 +85,24 @@ const routes = createElement(
     //vendor search event page
     createElement(Route, {
         path: '/vendor-search-event',
-        element: createElement(VendorSearch)
+        element: createElement(
+            'div',
+            {
+                className: 'eh-vendor-shell min-h-screen flex flex-col',
+            },
+
+            createElement(VendorNavbar),
+
+            createElement(
+                'div',
+                { className: 'flex-1' },
+                createElement(VendorSearch),
+            ),
+
+            createElement(SiteFooter, {
+                showContact: false,
+            }),
+        ),
     }),
 
     // Vendor profile and products

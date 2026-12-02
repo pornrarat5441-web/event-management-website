@@ -1,0 +1,199 @@
+/* ========================================
+   Account Dropdown — EventHub
+======================================== */
+
+.eh-account-dropdown {
+    position: relative;
+}
+
+/* ปุ่มบัญชีทรงแคปซูล */
+
+.eh-account .eh-account-trigger {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.65rem;
+
+    min-height: 44px;
+    padding: 0.35rem 0.9rem 0.35rem 0.4rem;
+
+    border: 1px solid rgb(72 66 148 / 22%);
+    border-radius: 999px;
+
+    background: rgb(255 255 255 / 55%);
+    backdrop-filter: blur(20px) saturate(150%);
+    -webkit-backdrop-filter: blur(20px) saturate(150%);
+
+    color: #25243e;
+    font-size: 0.9rem;
+    font-weight: 500;
+
+    cursor: pointer;
+
+    transition:
+        background 180ms ease,
+        box-shadow 180ms ease,
+        border-color 180ms ease;
+}
+
+.eh-account .eh-account-trigger:hover {
+    background: rgb(255 255 255 / 90%);
+    border-color: rgb(72 66 148 / 40%);
+    box-shadow: 0 3px 12px rgb(72 66 148 / 8%);
+}
+
+
+/* ไอคอนโปรไฟล์ */
+
+.eh-account-avatar {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    width: 32px;
+    height: 32px;
+    flex-shrink: 0;
+
+    border-radius: 50%;
+    background: #eae7f3;
+    color: #77718e;
+}
+
+.eh-account-avatar svg {
+    width: 19px;
+    height: 19px;
+}
+
+
+/* ลูกศร */
+
+.eh-account-chevron {
+    width: 15px;
+    height: 15px;
+    flex-shrink: 0;
+
+    color: #77718e;
+    transition: transform 200ms ease;
+}
+
+.eh-account-chevron.is-open {
+    transform: rotate(180deg);
+}
+
+
+/* Liquid Glass Dropdown */
+
+.eh-account-menu {
+    position: absolute;
+    top: calc(100% + 0.7rem);
+    right: 0;
+    z-index: 100;
+
+    width: min(240px, calc(100vw - 2rem));
+    padding: 0.5rem;
+
+    border: 1px solid rgb(255 255 255 / 85%);
+    border-radius: 1.25rem;
+
+    background: rgb(250 249 255 / 94%);
+
+    backdrop-filter: blur(28px) saturate(160%);
+    -webkit-backdrop-filter: blur(28px) saturate(160%);
+
+    box-shadow:
+        0 10px 35px rgb(35 29 75 / 12%),
+        inset 0 1px 0 rgb(255 255 255 / 90%);
+
+    animation: eh-account-menu-enter 180ms ease-out;
+}
+
+
+/* ข้อมูลผู้ใช้ */
+
+.eh-account-info {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+
+    padding: 0.75rem;
+    margin-bottom: 0.35rem;
+
+    border-bottom: 1px solid rgb(72 66 148 / 10%);
+}
+
+.eh-account-info strong {
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: #25243e;
+    overflow-wrap: anywhere;
+}
+
+.eh-account-info span {
+    font-size: 0.8rem;
+    color: #77718e;
+}
+
+
+/* ปุ่มออกจากระบบ */
+
+.eh-account .eh-account-logout {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+
+    width: 100%;
+    padding: 0.75rem;
+
+    border: 0;
+    border-radius: 0.8rem;
+
+    background: transparent;
+    color: #b34b4b;
+
+    font-size: 0.9rem;
+    text-align: left;
+    cursor: pointer;
+
+    transition: background 150ms ease;
+}
+
+.eh-account .eh-account-logout:hover {
+    background: rgb(179 75 75 / 8%);
+}
+
+.eh-account .eh-account-logout:disabled {
+    opacity: 0.5;
+    cursor: wait;
+}
+
+.eh-account-logout svg {
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+}
+
+
+/* Animation */
+
+@keyframes eh-account-menu-enter {
+    from {
+        opacity: 0;
+        transform: translateY(-6px) scale(0.97);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .eh-account-menu {
+        animation: none;
+    }
+
+    .eh-account-trigger,
+    .eh-account-chevron {
+        transition: none;
+    }
+}
