@@ -143,6 +143,10 @@ export default function Login() {
                     />
                 </label>
 
+                <p className="mt-2 text-right text-sm text-slate-500">
+                    ลืมรหัสผ่าน?
+                </p>
+
                 {message && (
                     <p
                         className="text-sm text-red-600"

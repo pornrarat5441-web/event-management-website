@@ -10,6 +10,7 @@ import {
 import './style.css';
 
 import Home from './src/pages/home.jsx';
+import About from './src/pages/about.jsx';
 import Login from './src/pages/login.jsx';
 import VisitorRegister from './src/pages/register.jsx';
 import VendorRegister from './src/pages/register-vendor.jsx';
@@ -85,13 +86,18 @@ const routes = createElement(
         ),
     }),
 
-    // Route ที่ไม่มีอยู่ → Home
     createElement(Route, {
-        path: '*',
-        element: createElement(Navigate, {
-            to: '/',
-            replace: true,
-        }),
+        path: '/about',
+        element: createElement(
+            Home,
+            null,
+            createElement(About),
+        ),
+    }),
+
+    createElement(Route, {
+        path: '/about',
+        element: createElement(About),
     }),
 );
 
