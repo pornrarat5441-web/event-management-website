@@ -28,6 +28,9 @@ import SiteNavbar from './src/components/SiteNavbar.jsx';
 import VendorNavbar from './src/components/VendorNavbar.jsx';
 import SiteFooter from './src/components/SiteFooter.jsx';
 
+//organizer section
+import OrganizerMyEvents from './src/pages/organizerPage/organizerMyEvents.jsx';
+
 import { AuthProvider } from './src/api/AuthProvider.jsx';
 import ProtectedRoute from './src/routes/ProtectedRoute.jsx';
 
@@ -142,6 +145,13 @@ const routes = createElement(
             },
             createElement(Profile),
         ),
+    }),
+
+    //organizer part
+    //organizer: my events
+    createElement(Route, {
+        path: '/organizer/events/:id',
+        element: createElement(OrganizerMyEvents),
     }),
 
     createElement(Route, {
