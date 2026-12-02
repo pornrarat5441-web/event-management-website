@@ -1,5 +1,5 @@
 import { useState } from "react";
-import CategorySelect from "../../../dist/src/components/categorySelect";
+import CategorySelect from "../../components/categorySelect";
 import SidebarLayout from "../../components/sidebarLayout";
 
 export default function VendorShopEdit() {
