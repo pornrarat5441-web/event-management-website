@@ -131,11 +131,6 @@ const routes = createElement(
             createElement(About),
         ),
     }),
-
-    createElement(Route, {
-        path: '/about',
-        element: createElement(About),
-    }),
 );
 
 createRoot(rootElement).render(

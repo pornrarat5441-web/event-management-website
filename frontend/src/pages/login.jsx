@@ -60,6 +60,14 @@ export default function Login() {
 
             startSession(session);
 
+            if (session.user.role === 'VENDOR') {
+                navigate('/vendor-search-event', {
+                    replace: true,
+                    state: { message: 'เข้าสู่ระบบสำเร็จ' },
+                });
+                return;
+            }
+
             const returnTo = state?.returnTo;
 
             const destination =

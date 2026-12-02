@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+
 import {
     Link,
     useLocation,
@@ -6,59 +7,33 @@ import {
     useSearchParams,
 } from 'react-router-dom';
 
-import { logout } from '../api/authApi.js';
 import { useAuth } from '../api/AuthProvider.jsx';
 
-const upcomingEvents = [
-    {
-        id: 'demo-market',
-        title: 'Creative Market',
-        category: 'ศิลปะและงานคราฟต์',
-        date: '12–14 ธันวาคม 2569',
-        venue: 'กรุงเทพฯ',
-        coverClass: 'event-cover-market',
-    },
-    {
-        id: 'demo-music',
-        title: 'Sunday Sound',
-        category: 'ดนตรี',
-        date: '20 ธันวาคม 2569',
-        venue: 'เชียงใหม่',
-        coverClass: 'event-cover-music',
-    },
-    {
-        id: 'demo-food',
-        title: 'Local Food Weekend',
-        category: 'อาหาร',
-        date: '26–27 ธันวาคม 2569',
-        venue: 'กรุงเทพฯ',
-        coverClass: 'event-cover-food',
-    },
-];
+import SiteNavbar from '../components/SiteNavbar.jsx';
+import SiteFooter from '../components/SiteFooter.jsx';
+
+import { mockEvents } from '../../../backend/src/mocks/vendorMock.js';
+
+const eventDateFormatter = new Intl.DateTimeFormat('th-TH', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'Asia/Bangkok',
+});
 
 export default function Home({ children }) {
+
     const { state } = useLocation();
     const navigate = useNavigate();
 
-    const {
-        user,
-        authStatus,
-        isCheckingSession,
-        sessionError,
-        clearSession,
-    } = useAuth();
-
-    const [isLoggingOut, setIsLoggingOut] =
-        useState(false);
-
-    const [logoutError, setLogoutError] =
-        useState('');
+    const { user } = useAuth();
 
     const [searchText, setSearchText] = useState('');
     const [query, setQuery] = useState('');
 
     // รองรับการค้นหาจากหน้า About
     const [searchParams] = useSearchParams();
+
     const isAboutPage = Boolean(children);
     const requestedQuery = searchParams.get('q');
     const showEventList = searchParams.get('view') === 'events';
@@ -89,7 +64,9 @@ export default function Home({ children }) {
     const dialogRef = useRef(null);
     const panelInputRef = useRef(null);
 
+    // Search Animation
     useEffect(() => {
+
         const header = headerRef.current;
         const slot = searchSlotRef.current;
         const form = heroFormRef.current;
@@ -103,21 +80,25 @@ export default function Home({ children }) {
         let observer;
 
         function observeCollision() {
+
             observer?.disconnect();
 
             const headerHeight =
                 header.getBoundingClientRect().height;
 
             observer = new IntersectionObserver(([entry]) => {
+
                 const nextDocked =
                     entry.boundingClientRect.top <= headerHeight;
 
                 if (nextDocked === docked) return;
 
                 docked = nextDocked;
+
                 animation?.cancel();
 
                 if (nextDocked) {
+
                     const source = form.getBoundingClientRect();
                     const target = button.getBoundingClientRect();
 
@@ -126,6 +107,7 @@ export default function Home({ children }) {
                     ).matches;
 
                     if (!reduceMotion && source.width > 0) {
+
                         animation = form.animate([
                             {
                                 transform: 'none',
@@ -145,6 +127,7 @@ export default function Home({ children }) {
                             duration: 260,
                             easing: 'cubic-bezier(.22,.8,.24,1)',
                         });
+
                     }
 
                     if (form.contains(document.activeElement)) {
@@ -182,11 +165,13 @@ export default function Home({ children }) {
 
     // ค้นหาจาก Navbar ทั้งหน้า Home และ About
     function searchFromPanel(value) {
+
         const term = value.trim();
 
         dialogRef.current.close();
 
         if (isAboutPage) {
+
             navigate(
                 term
                     ? `/?q=${encodeURIComponent(term)}`
@@ -213,15 +198,36 @@ export default function Home({ children }) {
         searchFromPanel(term);
     }
 
-    const visibleEvents = upcomingEvents.filter((event) => {
-        const searchableText = [
-            event.title,
-            event.category,
-            event.venue,
-        ].join(' ').toLowerCase();
+    // ค้นหาและกรองอีเวนต์จาก Mock Data
+    const searchTerm = query.trim().toLowerCase();
+    const now = Date.now();
 
-        return searchableText.includes(query.toLowerCase());
-    });
+    const visibleEvents = mockEvents
+
+        .filter((event) => {
+
+            if (
+                event.status !== 'PUBLISHED' ||
+                Date.parse(event.endAt) < now
+            ) {
+                return false;
+            }
+
+            const searchableText = [
+                event.title,
+                event.shortDescription,
+                event.description,
+                event.venueName,
+                event.district,
+                event.province,
+            ].join(' ').toLowerCase();
+
+            return searchableText.includes(searchTerm);
+        })
+
+        .sort((a, b) =>
+            Date.parse(a.startAt) - Date.parse(b.startAt)
+        );
 
     function handleSearch(event) {
         event.preventDefault();
@@ -238,155 +244,38 @@ export default function Home({ children }) {
         setQuery('');
     }
 
-    const contactRecipient =
-        import.meta.env.VITE_ORGANIZER_CONTACT_EMAIL?.trim();
-
-    function handleOrganizerContact(event) {
-        event.preventDefault();
-
-        if (!contactRecipient) return;
-
-        const form = new FormData(event.currentTarget);
-        const email = String(form.get('email')).trim();
-
-        const subject = encodeURIComponent(
-            'สนใจจัดอีเวนต์กับ EventHub'
-        );
-
-        const body = encodeURIComponent(
-            `สนใจจัดอีเวนต์กับ EventHub\nอีเมลสำหรับติดต่อกลับ: ${email}\n\nรายละเอียดงาน:\n`
-        );
-
-        window.location.href =
-            `mailto:${contactRecipient}?subject=${subject}&body=${body}`;
-    }
-
-    async function handleLogout() {
-        if (isLoggingOut) return;
-
-        setIsLoggingOut(true);
-        setLogoutError('');
-
-        try {
-            await logout();
-
-            clearSession();
-
-            navigate('/', {
-                replace: true,
-            });
-
-        } catch {
-            setLogoutError(
-                'ออกจากระบบไม่สำเร็จ กรุณาลองอีกครั้ง',
-            );
-
-        } finally {
-            setIsLoggingOut(false);
-        }
-    }
-
     return (
         <div className="eh-home">
 
-            {/* Navbar ใช้ร่วมกันทั้ง Home และ About */}
-            <header ref={headerRef} className="eh-nav">
-                <div className="eh-nav-inner">
+            {/* Shared Navbar */}
+            <SiteNavbar headerRef={headerRef}>
 
-                    <Link to="/" className="eh-brand">
-                        EventHub
-                    </Link>
+                <Link to="/">
+                    หน้าหลัก
+                </Link>
 
-                    <nav
-                        aria-label="เมนูหลัก"
-                        className="eh-nav-links"
-                    >
-                        <Link to="/">
-                            หน้าหลัก
-                        </Link>
+                <button
+                    ref={searchButtonRef}
+                    type="button"
+                    className="eh-nav-search"
+                    data-docked={isAboutPage || isDocked}
+                    aria-haspopup="dialog"
+                    aria-controls="nav-search-panel"
+                    onClick={openNavSearch}
+                >
+                    ค้นหางาน
 
-                        <button
-                            ref={searchButtonRef}
-                            type="button"
-                            className="eh-nav-search"
-                            data-docked={isAboutPage || isDocked}
-                            aria-haspopup="dialog"
-                            aria-controls="nav-search-panel"
-                            onClick={openNavSearch}
-                        >
-                            ค้นหางาน
+                    <span
+                        className="eh-magnifier"
+                        aria-hidden="true"
+                    />
+                </button>
 
-                            <span
-                                className="eh-magnifier"
-                                aria-hidden="true"
-                            />
-                        </button>
+                <Link to="/about">
+                    เกี่ยวกับ
+                </Link>
 
-                        <Link to="/about">
-                            เกี่ยวกับ
-                        </Link>
-                    </nav>
-
-                    <div className="eh-account">
-
-                        {isCheckingSession && (
-                            <span
-                                role="status"
-                                className="text-sm"
-                            >
-                                กำลังตรวจสอบบัญชี…
-                            </span>
-                        )}
-
-                        {!isCheckingSession &&
-                            !sessionError &&
-                            authStatus === 'unauthenticated' && (
-                                <>
-                                    <Link to="/login">
-                                        เข้าสู่ระบบ
-                                    </Link>
-
-                                    <Link
-                                        to="/register"
-                                        className="eh-primary"
-                                    >
-                                        สมัครสมาชิก
-                                    </Link>
-                                </>
-                            )}
-
-                        {!isCheckingSession &&
-                            !sessionError &&
-                            authStatus === 'authenticated' &&
-                            user && (
-                                <>
-                                    {user.role === 'VISITOR' ? (
-                                        <Link
-                                            to="/profile"
-                                            aria-label={`โปรไฟล์ของ ${user.firstName}`}
-                                        >
-                                            {user.firstName}
-                                        </Link>
-                                    ) : (
-                                        <span>
-                                            {user.firstName}
-                                        </span>
-                                    )}
-
-                                    <button
-                                        type="button"
-                                        onClick={handleLogout}
-                                        disabled={isLoggingOut}
-                                    >
-                                        {isLoggingOut
-                                            ? 'กำลังออก…'
-                                            : 'ออกจากระบบ'}
-                                    </button>
-                                </>
-                            )}
-                    </div>
-                </div>
-            </header>
+            </SiteNavbar>
 
             {/* Search Panel */}
             <dialog
@@ -403,6 +292,7 @@ export default function Home({ children }) {
                 <div className="eh-panel-content">
 
                     <div className="eh-panel-heading">
+
                         <label htmlFor="nav-event-query">
                             ค้นหาใน EventHub
                         </label>
@@ -413,6 +303,7 @@ export default function Home({ children }) {
                         >
                             ปิด
                         </button>
+
                     </div>
 
                     <form
@@ -437,6 +328,7 @@ export default function Home({ children }) {
                         >
                             ค้นหา
                         </button>
+
                     </form>
 
                     <p className="mt-6 mb-2 text-sm text-slate-600">
@@ -444,8 +336,11 @@ export default function Home({ children }) {
                     </p>
 
                     <ul className="grid gap-2">
+
                         {['ดนตรี', 'อาหาร', 'เชียงใหม่'].map((term) => (
+
                             <li key={term}>
+
                                 <button
                                     type="button"
                                     onClick={() => chooseSuggestion(term)}
@@ -455,26 +350,25 @@ export default function Home({ children }) {
                                     </span>
 
                                     {term}
+
                                 </button>
+
                             </li>
+
                         ))}
+
                     </ul>
+
                 </div>
+
             </dialog>
 
             {/* เนื้อหาตรงกลางของ Home หรือ About */}
             <main id="top">
 
-                {isAboutPage && sessionError && (
-                    <p role="alert">{sessionError}</p>
-                )}
-
-                {isAboutPage && logoutError && (
-                    <p role="alert">{logoutError}</p>
-                )}
-
                 {children ?? (
                     <>
+
                         {/* Banner */}
                         <section
                             className="eh-hero"
@@ -483,6 +377,7 @@ export default function Home({ children }) {
                             <h1 id="home-title">
                                 ค้นหาอีเวนต์ที่คุณสนใจ
                             </h1>
+
                         </section>
 
                         {/* ช่องค้นหาบน Banner */}
@@ -522,6 +417,7 @@ export default function Home({ children }) {
                                 >
                                     ค้นหา
                                 </button>
+
                             </form>
                         </div>
 
@@ -531,14 +427,6 @@ export default function Home({ children }) {
                             className="eh-content"
                             aria-labelledby="events-title"
                         >
-
-                            {sessionError && (
-                                <p role="alert">{sessionError}</p>
-                            )}
-
-                            {logoutError && (
-                                <p role="alert">{logoutError}</p>
-                            )}
 
                             {user && state?.message && (
                                 <p
@@ -565,70 +453,103 @@ export default function Home({ children }) {
                                         ล้างการค้นหา
                                     </button>
                                 )}
+
                             </div>
 
                             {visibleEvents.length > 0 ? (
+
                                 <ul className="eh-event-list">
 
                                     {visibleEvents.map((event) => (
+
                                         <li key={event.id}>
 
                                             <article className="eh-event-card">
 
-                                                <div
-                                                    aria-hidden="true"
-                                                    className={`eh-event-cover ${event.coverClass}`}
+                                                <img
+                                                    src={event.coverImageUrl}
+                                                    alt=""
+                                                    loading="lazy"
+                                                    className="eh-event-cover block w-full object-cover"
                                                 />
 
                                                 <div className="p-5">
 
                                                     <p className="text-sm text-indigo-700">
-                                                        {event.category}
+                                                        {event.province}
                                                     </p>
 
                                                     <h3 className="mt-1 text-xl font-semibold">
                                                         {event.title}
                                                     </h3>
 
-                                                    <p className="mt-3 text-sm">
-                                                        {event.date}
+                                                    <p className="mt-2 text-sm text-slate-600">
+                                                        {event.shortDescription}
+                                                    </p>
+
+                                                    <p className="mt-4 text-sm">
+                                                        {eventDateFormatter.formatRange(
+                                                            new Date(event.startAt),
+                                                            new Date(event.endAt),
+                                                        )}
                                                     </p>
 
                                                     <p className="mt-1 text-sm text-slate-600">
-                                                        {event.venue}
+                                                        {event.venueName}
                                                     </p>
+
                                                 </div>
 
                                             </article>
+
                                         </li>
+
                                     ))}
 
                                 </ul>
+
                             ) : (
+
                                 <p
                                     role="status"
                                     className="py-10 text-slate-600"
                                 >
                                     ไม่พบอีเวนต์ ลองค้นหาด้วยชื่อหมวดหรือสถานที่อื่น
                                 </p>
+
                             )}
+
                         </section>
 
                         {/* ส่วน Vendor */}
                         <section className="eh-vendor">
+
                             <div className="eh-content">
 
                                 <h2>
                                     ค้นหาพื้นที่ขายของสำหรับงานต่อไปของคุณ
                                 </h2>
 
-                                <Link
-                                    to="/register/vendor"
-                                    className="eh-primary mt-5"
-                                >
-                                    สมัครร้านค้า
-                                </Link>
+                                <div className="mt-5 flex flex-wrap items-center gap-3">
+
+                                    <Link
+                                        to="/vendor-search-event"
+                                        className="eh-primary"
+                                    >
+                                        ดูพื้นที่บูธ
+                                    </Link>
+
+                                    <Link
+                                        to="/register/vendor"
+                                        className="rounded-full border border-indigo-300 px-5 py-2 font-medium text-indigo-800 hover:bg-white"
+                                    >
+                                        สมัครร้านค้า
+                                    </Link>
+
+                                </div>
+
                             </div>
+
                         </section>
 
                         {/* ส่วน Organizer */}
@@ -636,6 +557,7 @@ export default function Home({ children }) {
                             className="eh-content"
                             aria-labelledby="organizer-title"
                         >
+
                             <h2 id="organizer-title">
                                 จัดอีเวนต์กับ EventHub
                             </h2>
@@ -650,78 +572,17 @@ export default function Home({ children }) {
                             >
                                 สนใจจัดอีเวนต์
                             </a>
+
                         </section>
+
                     </>
                 )}
+
             </main>
 
-            {/* Footer ใช้ร่วมกันทั้ง Home และ About */}
-            <footer
-                id="organizer-contact"
-                className="eh-contact"
-            >
-                <div className="eh-footer-inner">
+            {/* Shared Footer */}
+            <SiteFooter />
 
-                    <div>
-                        <h2>Contact Us</h2>
-
-                        <p className="mt-2">
-                            สนใจจัดงานกับเรา? ใส่อีเมลที่สะดวกให้ทีมงานติดต่อกลับ
-                        </p>
-
-                        <form
-                            className="eh-contact-form"
-                            onSubmit={handleOrganizerContact}
-                        >
-                            <label
-                                htmlFor="organizer-email"
-                                className="sr-only"
-                            >
-                                อีเมลสำหรับติดต่อกลับ
-                            </label>
-
-                            <input
-                                id="organizer-email"
-                                type="email"
-                                name="email"
-                                autoComplete="email"
-                                placeholder="อีเมลของคุณ"
-                                required
-                                disabled={!contactRecipient}
-                            />
-
-                            <button
-                                type="submit"
-                                className="eh-primary"
-                                disabled={!contactRecipient}
-                            >
-                                {contactRecipient
-                                    ? 'เปิดอีเมลเพื่อติดต่อ'
-                                    : 'ส่งเลย'}
-                            </button>
-                        </form>
-                    </div>
-
-                    <nav
-                        aria-label="เมนูท้ายหน้า"
-                        className="eh-footer-links"
-                    >
-                        <h3>EventHub</h3>
-
-                        <Link to="/">
-                            หน้าหลัก
-                        </Link>
-
-                        <Link to="/?view=events">
-                            อีเวนต์ที่กำลังจะถึง
-                        </Link>
-
-                        <Link to="/register/vendor">
-                            สมัครร้านค้า
-                        </Link>
-                    </nav>
-                </div>
-            </footer>
         </div>
     );
 }
