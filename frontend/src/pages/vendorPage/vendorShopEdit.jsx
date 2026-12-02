@@ -20,6 +20,14 @@ const [categoryId, setCategoryId] = useState("");
 
   return (
     <SidebarLayout>
+    <div className="mx-auto max-w-6xl pt-6">
+      <div className="mb-7">
+        <h1 className="text-4xl font-bold text-gray-900">
+          My Profile
+        </h1>
+        <p className="text-sm text-gray-600">ข้อมูลร้านค้าของฉัน</p>
+      </div>
+    </div>
     <main class="flex min-h-screen bg-slate-100 px-6">
         <form action="#" className="w-full max-w-4xl space-y-5 rounded-2xl bg-white p-8 shadow-lg">
             <div className="flex items-center gap-4">

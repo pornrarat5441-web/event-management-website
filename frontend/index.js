@@ -21,6 +21,7 @@ import vendorEvent from './src/pages/vendorPage/vendorEvent.jsx';
 import VendorSearch from './src/pages/vendorPage/vendorSearch.jsx';
 import VendorProducts from './src/pages/vendorPage/vendorProduct.jsx';
 import VendorShopEdit from './src/pages/vendorPage/vendorShopEdit.jsx';
+import VendorReserve from './src/pages/vendorPage/vendorReserve.jsx';
 
 import { AuthProvider } from './src/api/AuthProvider.jsx';
 import ProtectedRoute from './src/routes/ProtectedRoute.jsx';
@@ -92,6 +93,12 @@ const routes = createElement(
     createElement(Route, {
     path: '/vendors/:id/edit',
     element: createElement(VendorShopEdit),
+    }),
+
+    // Vendor's reservations
+    createElement(Route, {
+        path: '/vendors/:id/reservation',
+        element: createElement(VendorReserve),
     }),
 
     // URL เก่า /home ให้กลับหน้า Home ใหม่
