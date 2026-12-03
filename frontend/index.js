@@ -19,6 +19,10 @@ import Profile from './src/pages/profile.jsx';
 import VisitorLayout from './src/components/VisitorLayout.jsx';
 import EventDetail from './src/pages/event-detail.jsx';
 import Events from './src/pages/events.jsx';
+import MyTickets from './src/pages/my-tickets.jsx';
+import Orders from './src/pages/orders.jsx';
+import ErrorPage from './src/pages/error-page.jsx';
+
 
 //vendor section
 import vendorEvent from './src/pages/vendorPage/vendorEvent.jsx';
@@ -83,26 +87,35 @@ const routes = createElement(
         element: createElement(vendorEvent),
     }),
 
-    //vendor search event page
+    // Vendor Search — สำหรับบัญชี Vendor เท่านั้น
     createElement(Route, {
         path: '/vendor-search-event',
-        element: createElement(
-            'div',
-            {
-                className: 'eh-vendor-shell min-h-screen flex flex-col',
-            },
 
-            createElement(VendorNavbar),
+        element: createElement(
+            ProtectedRoute,
+            {
+                role: 'VENDOR',
+            },
 
             createElement(
                 'div',
-                { className: 'flex-1' },
-                createElement(VendorSearch),
-            ),
+                {
+                    className:
+                        'eh-vendor-shell min-h-screen flex flex-col',
+                },
 
-            createElement(SiteFooter, {
-                showContact: false,
-            }),
+                createElement(VendorNavbar),
+
+                createElement(
+                    'div',
+                    { className: 'flex-1' },
+                    createElement(VendorSearch),
+                ),
+
+                createElement(SiteFooter, {
+                    showContact: false,
+                }),
+            ),
         ),
     }),
 
@@ -147,6 +160,14 @@ const routes = createElement(
             path: '/profile',
             element: createElement(Profile),
         }),
+        createElement(Route, {
+            path: '/my-tickets',
+            element: createElement(MyTickets),
+        }),
+        createElement(Route, {
+            path: '/orders',
+            element: createElement(Orders),
+        }),
     ),
 
     createElement(Route, {
@@ -166,6 +187,22 @@ const routes = createElement(
     createElement(Route, {
         path: '/events',
         element: createElement(Home, null, createElement(Events)),
+    }),
+
+    // ไม่มีสิทธิ์เข้าถึง
+    createElement(Route, {
+        path: '/403',
+        element: createElement(ErrorPage, {
+            code: 403,
+        }),
+    }),
+
+    // URL ที่ไม่มีอยู่ในเว็บไซต์
+    createElement(Route, {
+        path: '*',
+        element: createElement(ErrorPage, {
+            code: 404,
+        }),
     }),
 
 );

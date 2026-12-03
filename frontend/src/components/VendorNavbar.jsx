@@ -1,29 +1,14 @@
-import { Link, NavLink } from 'react-router-dom';
+import { NavLink } from 'react-router-dom';
 
 import SiteNavbar from './SiteNavbar.jsx';
-import { useAuth } from '../api/AuthProvider.jsx';
 
-export default function VendorNavbar({ vendorProfileId }) {
-
-    const { user } = useAuth();
-
-    // ผู้ที่ยังไม่ได้เข้าสู่ระบบเป็น Vendor
-    if (user?.role !== 'VENDOR') {
-        return (
-            <SiteNavbar>
-                <Link to="/">หน้าหลัก</Link>
-
-                <Link to="/vendor-search-event">
-                    ค้นหางาน
-                </Link>
-
-                <Link to="/about">เกี่ยวกับ</Link>
-            </SiteNavbar>
-        );
-    }
-
+export default function VendorNavbar({
+    vendorProfileId,
+    headerRef,
+    searchButton,
+}) {
     return (
-        <SiteNavbar>
+        <SiteNavbar headerRef={headerRef}>
 
             <NavLink to="/vendor-search-event">
                 ค้นหางาน
@@ -50,6 +35,8 @@ export default function VendorNavbar({ vendorProfileId }) {
                     ร้านของฉัน
                 </button>
             )}
+
+            {searchButton}
 
         </SiteNavbar>
     );

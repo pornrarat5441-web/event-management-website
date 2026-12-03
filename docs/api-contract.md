@@ -2,7 +2,7 @@ EVENT-MANAGEMENT-WEBASITE API Contract
 Description
 version 1.0
 
-<!-- 
+<!--
 Stack: HTML + JavaScript + Tailwind + Vite → Node.js + Express → Prisma → PostgreSQL
 ไม่มี ADMIN role/API ในเว็บหลัก; Organizer และ Event ถูก provision จาก back-office
 Organizer account ที่ระบบเตรียมให้เป็น ACTIVE, ไม่ทำ OTP registration และ contract ล่าสุดถือว่า must_change_password = false
@@ -305,7 +305,7 @@ Success 200:
 - ตรวจ JWT signature, algorithm ที่อนุญาต, issuer, audience, exp และ session ที่ยังไม่ถูกยกเลิกทุกครั้ง
 - access JWT มี sub เป็น user ID แบบ string และ sid เป็น session ID แบบ string
 - sub ใช้ระบุว่าเป็นใคร ส่วน sid ใช้ตรวจว่า Login ครั้งนี้ถูก Logout หรือเพิกถอนไปหรือยัง
-- Session เก็บ userId, hash ของ refresh token, วันหมดอายุ และข้อมูลเพิกถอนฝั่ง Backend ไม่เก็บ token จริง 
+- Session เก็บ userId, hash ของ refresh token, วันหมดอายุ และข้อมูลเพิกถอนฝั่ง Backend ไม่เก็บ token จริง
 - จำกัด Login ล้มเหลว 5 ครั้ง/15 นาทีต่อ email และ 30 ครั้ง/15 นาที/IP
 - Errors: 401 INVALID_EMAIL_OR_PASSWORD, 403 ACCOUNT_NOT_ACTIVE, 429 RATE_LIMITED
 
@@ -1055,6 +1055,15 @@ Payout:
 - Errors ของ endpoint กลุ่มนี้: 404 EVENT_NOT_FOUND, 404 PAYOUT_NOT_FOUND สำหรับ payout detail
 
 ## Favorites
+# Get my favorite events
+GET /api/me/favorites
+- Authentication: ทุก role ที่ ACTIVE
+- แสดงเฉพาะอีเวนต์ที่ผู้ใช้บันทึกไว้และยังมองเห็นแบบ Public
+- Backend ใช้ userId จาก token
+- เรียงตามวันที่บันทึกล่าสุดก่อน แล้ว eventId จากมากไปน้อย
+- Success 200: data เป็นรายการอีเวนต์รูปแบบเดียวกับ
+  GET /api/events พร้อม meta
+- หากยังไม่มีรายการ ให้คืน data เป็น []
 # Save event
 PUT /api/me/favorites/{eventId}
 Authentication: ทุก role ที่ ACTIVE

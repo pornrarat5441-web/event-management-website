@@ -33,6 +33,7 @@ export default function Profile() {
             >
                 กลับหน้าหลัก
             </Link>
+
         </section>
     );
 }

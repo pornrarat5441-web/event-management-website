@@ -9,9 +9,9 @@ import {
 
 import { useAuth } from '../api/AuthProvider.jsx';
 
-import SiteNavbar from '../components/SiteNavbar.jsx';
 import SiteFooter from '../components/SiteFooter.jsx';
 import EventCard from '../components/EventCard.jsx';
+import RoleNavbar from '../components/RoleNavbar.jsx';
 
 import { mockEvents } from '../../../backend/src/mocks/vendorMock.js';
 
@@ -24,11 +24,27 @@ const eventDateFormatter = new Intl.DateTimeFormat('th-TH', {
 
 export default function Home({ children }) {
 
-    const { state } = useLocation();
+    const { state, pathname } = useLocation();
+
+    const isHomePage = pathname === '/';
     const navigate = useNavigate();
 
-    const { user } = useAuth();
+    const {
+        user,
+        authStatus,
+        isCheckingSession,
+        sessionError,
+    } = useAuth();
 
+    const role = user?.role;
+
+    const isVisitor = role === 'VISITOR';
+    const isVendor = role === 'VENDOR';
+
+    const isNavbarReady =
+        !isCheckingSession &&
+        authStatus !== 'checking' &&
+        !sessionError;
     const [searchText, setSearchText] = useState('');
     const [query, setQuery] = useState('');
 
@@ -157,7 +173,7 @@ export default function Home({ children }) {
             animation?.cancel();
         };
 
-    }, [isAboutPage]);
+    }, [isAboutPage, role, isNavbarReady]);
 
     function openNavSearch() {
         dialogRef.current.showModal();
@@ -245,38 +261,35 @@ export default function Home({ children }) {
         setQuery('');
     }
 
+    const searchButton = (
+        <button
+            ref={searchButtonRef}
+            type="button"
+            className="eh-nav-search"
+            data-docked={isAboutPage || isDocked}
+            aria-haspopup="dialog"
+            aria-controls="nav-search-panel"
+            onClick={openNavSearch}
+        >
+            {isVendor
+                ? 'ค้นหาอีเวนต์ทั่วไป': isVisitor ? 'ค้นหาอีเวนต์': 'ค้นหางาน'}
+
+            <span
+                className="eh-magnifier"
+                aria-hidden="true"
+            />
+        </button>
+    );
+
     return (
         <div className="eh-home">
 
-            {/* Shared Navbar */}
-            <SiteNavbar headerRef={headerRef}>
+        {/* Navbar ตาม Role ของผู้ใช้งาน */}
+        <RoleNavbar
+            headerRef={headerRef}
+            searchButton={searchButton}
+        />
 
-                <Link to="/">
-                    หน้าหลัก
-                </Link>
-
-                <button
-                    ref={searchButtonRef}
-                    type="button"
-                    className="eh-nav-search"
-                    data-docked={isAboutPage || isDocked}
-                    aria-haspopup="dialog"
-                    aria-controls="nav-search-panel"
-                    onClick={openNavSearch}
-                >
-                    ค้นหางาน
-
-                    <span
-                        className="eh-magnifier"
-                        aria-hidden="true"
-                    />
-                </button>
-
-                <Link to="/about">
-                    เกี่ยวกับ
-                </Link>
-
-            </SiteNavbar>
 
             {/* Search Panel */}
             <dialog
@@ -322,14 +335,12 @@ export default function Home({ children }) {
                             }
                             placeholder="ชื่องาน หมวดหมู่ หรือสถานที่"
                         />
-
                         <button
                             type="submit"
                             className="eh-primary"
                         >
                             ค้นหา
                         </button>
-
                     </form>
 
                     <p className="mt-6 mb-2 text-sm text-slate-600">
@@ -545,7 +556,7 @@ export default function Home({ children }) {
             </main>
 
             {/* Shared Footer */}
-            <SiteFooter />
+            <SiteFooter showContact={isHomePage} />
 
         </div>
     );

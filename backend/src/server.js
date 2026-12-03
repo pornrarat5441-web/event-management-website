@@ -15,6 +15,7 @@ import { createAccessTokenService } from './auth/access-token.js';
 
 import { createOrganizerEventsService } from './events/organizer-events.service.js';
 import { createVendorCategoriesService } from './categories/vendor-categories.service.js';
+import { createPublicEventsService } from './events/public-events.service.js';
 
 const port = Number(process.env.PORT || 3000);
 
@@ -47,6 +48,11 @@ const vendorCategoriesService =
         prisma,
     });
 
+const publicEventsService =
+    createPublicEventsService({
+        prisma,
+    });
+
 const app = createApp({
     checkDatabase: () =>
         prisma.$queryRaw`SELECT 1`,
@@ -62,9 +68,15 @@ const app = createApp({
     authConfig,
     organizerEventsService,
     vendorCategoriesService,
+    publicEventsService,
 });
 
-app.listen(port, 'localhost', () => {
+app.listen(port, 'localhost', (error) => {
+    if (error) {
+        console.error('Failed to start EventHub API:', error);
+        process.exit(1);
+    }
+
     console.log(
         `EventHub API: http://localhost:${port}`,
     );

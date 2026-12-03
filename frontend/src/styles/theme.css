@@ -1,0 +1,35 @@
+@theme {
+    /* EventHub Brand Colors */
+    --color-eh-primary: #3c5da0;
+    --color-eh-primary-hover: #304b83;
+
+    --color-eh-secondary: #a99dd0;
+    --color-eh-secondary-hover: #9789c2;
+
+    --color-eh-navy: #10143f;
+    --color-eh-sky: #dae8ff;
+    --color-eh-aqua: #75cbd0;
+
+    /* Background */
+    --color-eh-background: #fafaff;
+    --color-eh-surface: #ffffff;
+
+    /* Text */
+    --color-eh-text: #222544;
+    --color-eh-muted: #64748b;
+
+    /* Border */
+    --color-eh-border: #dce0ee;
+
+    /* Border Radius */
+    --radius-eh-button: 0.75rem;
+    --radius-eh-input: 0.75rem;
+    --radius-eh-card: 1.25rem;
+
+    /* Shadow */
+    --shadow-eh-card:
+        0 4px 20px rgb(34 37 68 / 7%);
+
+    --shadow-eh-glass:
+        0 8px 32px rgb(34 37 68 / 12%);
+}

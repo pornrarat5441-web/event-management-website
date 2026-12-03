@@ -44,9 +44,10 @@ export default function ProtectedRoute({ children, role }) {
 
     if (role && user?.role !== role) {
         return (
-            <p role="alert">
-                บัญชีนี้ไม่มีสิทธิ์เข้าถึงหน้านี้
-            </p>
+            <Navigate
+                to="/403"
+                replace
+            />
         );
     }
 

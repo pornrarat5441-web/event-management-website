@@ -8,6 +8,7 @@ import { AppError } from './utils/app-error.js';
 import { errorHandler } from './middleware/error-handler.js';
 import { createAuthRouter } from './auth/auth.routes.js';
 import { createOrganizerEventsRouter } from './events/organizer-events.routes.js';
+import { createPublicEventsRouter } from './events/public-events.routes.js';
 
 export function createApp({
     checkDatabase,
@@ -18,6 +19,7 @@ export function createApp({
     authConfig,
     organizerEventsService,
     vendorCategoriesService,
+    publicEventsService,
 }) {
 
     const app = express();
@@ -99,6 +101,14 @@ export function createApp({
                 next(error);
             }
         });
+    }
+
+    // Public Events
+    if (publicEventsService) {
+        app.use('/api/events', createPublicEventsRouter({
+            authService,
+            publicEventsService,
+        }));
     }
 
     if (authService) {
