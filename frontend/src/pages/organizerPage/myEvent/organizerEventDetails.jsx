@@ -139,7 +139,14 @@ export default function OrganizerEventDetails() {
       <section className='max-w-6xl px-6 pt-8'>
         <div className='flex justify-between '>
           <div className='flex text-base bg-black text-white rounded-4xl px-5 py-2'>ภาพรวม</div>
-          <div className='flex text-base bg-indigo-700 text-white rounded-4xl px-5 py-2'>จัดการบูธ</div>
+          {event && (
+            <Link
+              to={`/organizer/event/details/booths/${event.id}`}
+              className='flex text-base bg-indigo-700 text-white rounded-4xl px-5 py-2'
+            >
+              จัดการบูธ
+            </Link>
+          )}
           <div className='flex text-base bg-indigo-700 text-white rounded-4xl px-5 py-2'>ร้านที่สมัคร</div>
           {event && (
             <Link
