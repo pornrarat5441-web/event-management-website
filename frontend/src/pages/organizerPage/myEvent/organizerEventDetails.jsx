@@ -147,7 +147,14 @@ export default function OrganizerEventDetails() {
               จัดการบูธ
             </Link>
           )}
-          <div className='flex text-base bg-indigo-700 text-white rounded-4xl px-5 py-2'>ร้านที่สมัคร</div>
+          {event && (
+            <Link
+              to={`/organizer/event/details/vendors/${event.id}`}
+              className='flex text-base bg-indigo-700 text-white rounded-4xl px-5 py-2'
+            >
+              ร้านที่สมัคร
+            </Link>
+          )}
           {event && (
             <Link
               to={`/organizer/event/details/tickets/${event.id}`}

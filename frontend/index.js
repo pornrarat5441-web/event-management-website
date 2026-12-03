@@ -33,6 +33,7 @@ import OrganizerMyEvents from './src/pages/organizerPage/organizerMyEvents.jsx';
 
 import OrganizerEventDetails from './src/pages/organizerPage/myEvent/organizerEventDetails.jsx';
 import OrganizerEventBoothManagement from './src/pages/organizerPage/myEvent/organizerEventBoothManagement.jsx';
+import OrganizerEventVendorManagement from './src/pages/organizerPage/myEvent/organizerEventVendorManagement.jsx';
 import OrganizerEventTicket from './src/pages/organizerPage/myEvent/organizerEventTicket.jsx';
 import OrganizerEventMap from './src/pages/organizerPage/myEvent/organizerEventMap.jsx';
 import OrganizerEventAnalytics from './src/pages/organizerPage/myEvent/organizerEventAnalytics.jsx';
@@ -169,6 +170,11 @@ const routes = createElement(
     createElement(Route, {
         path: '/organizer/event/details/booths/:id',
         element: createElement(OrganizerEventBoothManagement),
+    }),
+
+    createElement(Route, {
+        path: '/organizer/event/details/vendors/:id',
+        element: createElement(OrganizerEventVendorManagement),
     }),
 
     createElement(Route, {
