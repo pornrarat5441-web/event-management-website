@@ -30,7 +30,13 @@ import SiteFooter from './src/components/SiteFooter.jsx';
 
 //organizer section
 import OrganizerMyEvents from './src/pages/organizerPage/organizerMyEvents.jsx';
-import OrganizerEventDetails from './src/pages/organizerPage/organizerEventDetails.jsx';
+
+import OrganizerEventDetails from './src/pages/organizerPage/myEvent/organizerEventDetails.jsx';
+import OrganizerEventBoothManagement from './src/pages/organizerPage/myEvent/organizerEventBoothManagement.jsx';
+import OrganizerEventTicket from './src/pages/organizerPage/myEvent/organizerEventTicket.jsx';
+import OrganizerEventMap from './src/pages/organizerPage/myEvent/organizerEventMap.jsx';
+import OrganizerEventAnalytics from './src/pages/organizerPage/myEvent/organizerEventAnalytics.jsx';
+
 
 import { AuthProvider } from './src/api/AuthProvider.jsx';
 import ProtectedRoute from './src/routes/ProtectedRoute.jsx';
@@ -158,6 +164,26 @@ const routes = createElement(
     createElement(Route, {
         path: '/organizer/event/details/:id',
         element: createElement(OrganizerEventDetails),
+    }),
+
+    createElement(Route, {
+        path: '/organizer/event/details/booths/:id',
+        element: createElement(OrganizerEventBoothManagement),
+    }),
+
+    createElement(Route, {
+        path: '/organizer/event/details/tickets/:id',
+        element: createElement(OrganizerEventTicket),
+    }),
+
+    createElement(Route, {
+        path: '/organizer/event/details/map/:id',
+        element: createElement(OrganizerEventMap),
+    }),
+
+    createElement(Route, {
+        path: '/organizer/event/details/analytics/:id',
+        element: createElement(OrganizerEventAnalytics),
     }),
 
     createElement(Route, {

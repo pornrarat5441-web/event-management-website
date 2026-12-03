@@ -1,4 +1,4 @@
-import StatusBadge from "../../components/vendorApplicationBadge";
+import StatusBadge from "../../components/badges/vendorApplicationBadge";
 import SidebarLayout from "../../components/sidebarLayout";
 import { mockVendorApplications } from "../../../../backend/src/mocks/vendorMock";
 

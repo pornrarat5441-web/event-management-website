@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { Link, useParams } from "react-router-dom";
 
-import OgSidebarLayout from "../../components/ogSidebarLayout.jsx";
+import OgSidebarLayout from "../../../components/ogSidebarLayout.jsx";
 import {
   mockEvents,
   mockVendorApplications,
-} from "../../../../backend/src/mocks/vendorMock.js";
+} from "../../../../../backend/src/mocks/vendorMock.js";
 
 export default function OrganizerEventDetails() {
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
@@ -136,15 +136,36 @@ export default function OrganizerEventDetails() {
         </div>
       )}
 
-      <section className='max-w-4xl px-6 pt-8'>
+      <section className='max-w-6xl px-6 pt-8'>
         <div className='flex justify-between '>
           <div className='flex text-base bg-black text-white rounded-4xl px-5 py-2'>ภาพรวม</div>
           <div className='flex text-base bg-indigo-700 text-white rounded-4xl px-5 py-2'>จัดการบูธ</div>
           <div className='flex text-base bg-indigo-700 text-white rounded-4xl px-5 py-2'>ร้านที่สมัคร</div>
-          <div className='flex text-base bg-indigo-700 text-white rounded-4xl px-5 py-2'>บัตรเข้างาน</div>
+          {event && (
+            <Link
+              to={`/organizer/event/details/tickets/${event.id}`}
+              className='flex text-base bg-indigo-700 text-white rounded-4xl px-5 py-2'
+            >
+              บัตรเข้าชม
+            </Link>
+          )}
           <div className='flex text-base bg-indigo-700 text-white rounded-4xl px-5 py-2'>การชำระเงิน</div>
-          <div className='flex text-base bg-indigo-700 text-white rounded-4xl px-5 py-2'>แผนผัง</div>
-          <div className='flex text-base bg-indigo-700 text-white rounded-4xl px-5 py-2'>Analytics</div>
+          {event && (
+            <Link
+              to={`/organizer/event/details/map/${event.id}`}
+              className='flex text-base bg-indigo-700 text-white rounded-4xl px-5 py-2'
+            >
+              แผนผัง
+            </Link>
+          )}
+          {event && (
+            <Link
+              to={`/organizer/event/details/analytics/${event.id}`}
+              className='flex text-base bg-indigo-700 text-white rounded-4xl px-5 py-2'
+            >
+              Analytics
+            </Link>
+          )}
         </div>
       </section>
 

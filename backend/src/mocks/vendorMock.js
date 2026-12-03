@@ -1,3 +1,6 @@
+// ==========================================
+// 1. ORGANIZER PROFILES
+// ==========================================
 export const mockOrganizerProfiles = [
   {
     id: "1",
@@ -12,6 +15,9 @@ export const mockOrganizerProfiles = [
   },
 ];
 
+// ==========================================
+// 2. EVENTS
+// ==========================================
 export const mockEvents = [
   {
     id: "101",
@@ -39,10 +45,9 @@ export const mockEvents = [
     ticketSaleEndAt: "2026-12-17T20:00:00.000Z",
     status: "PUBLISHED", // อิงตาม enum event_status
     publishedAt: "2026-11-01T09:00:00.000Z",
-    // Embed ข้อมูล Organizer ไว้ใช้แสดงผลในการ์ดอีเวนต์ได้ทันที
     organizerProfile: mockOrganizerProfiles[0],
   },
-{
+  {
     id: "102",
     organizerProfileId: "1",
     title: "Bangkok Art & Illustration Market 2026",
@@ -66,9 +71,8 @@ export const mockEvents = [
     boothBookingEndAt: "2026-12-10T23:59:59.000Z",
     ticketSaleStartAt: "2026-11-15T00:00:00.000Z",
     ticketSaleEndAt: "2026-12-22T19:00:00.000Z",
-    status: "PUBLISHED", // อิงตาม enum event_status
+    status: "PUBLISHED",
     publishedAt: "2026-11-05T09:00:00.000Z",
-    // Embed ข้อมูล Organizer ไว้ใช้แสดงผลในการ์ดอีเวนต์ได้ทันที
     organizerProfile: mockOrganizerProfiles[0],
   },
   {
@@ -95,7 +99,7 @@ export const mockEvents = [
     boothBookingEndAt: "2026-12-15T23:59:59.000Z",
     ticketSaleStartAt: "2026-11-20T00:00:00.000Z",
     ticketSaleEndAt: "2026-12-27T22:00:00.000Z",
-    status: "VENDOR_OPEN", // ตัวอย่างสถานะกำลังเปิดรับสมัครร้านค้า
+    status: "VENDOR_OPEN",
     publishedAt: "2026-11-10T10:00:00.000Z",
     organizerProfile: mockOrganizerProfiles[0],
   },
@@ -126,9 +130,339 @@ export const mockEvents = [
     status: "PUBLISHED",
     publishedAt: "2026-11-25T12:00:00.000Z",
     organizerProfile: mockOrganizerProfiles[0],
-  }
+  },
 ];
 
+// ==========================================
+// 3. TICKET TYPES (ประเภทบัตรเข้างาน)
+// ==========================================
+export const mockTicketTypes = [
+  // งาน 101: Craft & Coffee Fest 2026
+  {
+    id: "801",
+    eventId: "101",
+    name: "Early Bird 1-Day Pass",
+    description: "บัตรเข้างาน 1 วัน ราคาพิเศษ พร้อมคูปองส่วนลดเครื่องดื่มในงาน 50 บาท",
+    price: 150.0,
+    quantityTotal: 500,
+    maxPerOrder: 4,
+    saleStartAt: "2026-11-10T00:00:00.000Z",
+    saleEndAt: "2026-11-30T23:59:59.000Z",
+    status: "SOLD_OUT", // อิงตาม enum ticket_type_status
+  },
+  {
+    id: "802",
+    eventId: "101",
+    name: "General Admission (1-Day Pass)",
+    description: "บัตรเข้างานทั่วไป 1 วัน เลือกเข้าวันใดก็ได้ตลอด 3 วันจัดงาน",
+    price: 250.0,
+    quantityTotal: 3000,
+    maxPerOrder: 10,
+    saleStartAt: "2026-11-10T00:00:00.000Z",
+    saleEndAt: "2026-12-17T20:00:00.000Z",
+    status: "ON_SALE",
+  },
+  {
+    id: "803",
+    eventId: "101",
+    name: "Coffee Lover VIP 3-Day Pass",
+    description: "บัตรเข้างานได้ทั้ง 3 วัน พร้อมแก้วชิมกาแฟ Limited Edition และสิทธิ์เข้า Workshop ฟรี 1 รอบ",
+    price: 690.0,
+    quantityTotal: 200,
+    maxPerOrder: 2,
+    saleStartAt: "2026-11-10T00:00:00.000Z",
+    saleEndAt: "2026-12-15T10:00:00.000Z",
+    status: "ON_SALE",
+  },
+  // งาน 102: Bangkok Art & Illustration Market 2026
+  {
+    id: "804",
+    eventId: "102",
+    name: "Free Entry Ticket (ลงทะเบียนล่วงหน้า)",
+    description: "บัตรเข้าชมงานฟรี สำหรับผู้ลงทะเบียนล่วงหน้าผ่านระบบ",
+    price: 0.0,
+    quantityTotal: 3500,
+    maxPerOrder: 5,
+    saleStartAt: "2026-11-15T00:00:00.000Z",
+    saleEndAt: "2026-12-22T19:00:00.000Z",
+    status: "ON_SALE",
+  },
+  {
+    id: "805",
+    eventId: "102",
+    name: "Art Collector Fast Track + Goodie Bag",
+    description: "สิทธิ์เข้างานก่อนเวลาเปิด 1 ชั่วโมง พร้อมถุงผ้าและสติ๊กเกอร์จากศิลปินรับเชิญ",
+    price: 450.0,
+    quantityTotal: 300,
+    maxPerOrder: 2,
+    saleStartAt: "2026-11-15T00:00:00.000Z",
+    saleEndAt: "2026-12-19T23:59:59.000Z",
+    status: "ON_SALE",
+  },
+  // งาน 103: Siam Street Food & Night Market 2026
+  {
+    id: "806",
+    eventId: "103",
+    name: "Walk-in Free Pass",
+    description: "เข้างานฟรี ไม่ต้องใช้บัตร (เปิดให้กดรับ E-Ticket สะสมแต้มในงานเร็วๆ นี้)",
+    price: 0.0,
+    quantityTotal: 8000,
+    maxPerOrder: 10,
+    saleStartAt: "2026-11-20T00:00:00.000Z",
+    saleEndAt: "2026-12-27T22:00:00.000Z",
+    status: "DRAFT",
+  },
+  // งาน 104: Chiang Mai Indie Craft & Vinyl Fair 2027
+  {
+    id: "807",
+    eventId: "104",
+    name: "Weekend Chill Pass (3 Days)",
+    description: "บัตรเข้างานและชมมินิคอนเสิร์ตได้ตลอดทั้ง 3 วัน",
+    price: 199.0,
+    quantityTotal: 2500,
+    maxPerOrder: 6,
+    saleStartAt: "2026-12-01T00:00:00.000Z",
+    saleEndAt: "2027-01-17T20:00:00.000Z",
+    status: "ON_SALE",
+  },
+];
+
+// ==========================================
+// 4. BOOTH ZONES, TYPES & BOOTHS
+// ==========================================
+export const mockBoothZones = [
+  {
+    id: "601",
+    eventId: "101",
+    name: "Zone A - Coffee & Roastery",
+    description: "โซนโรงคั่วกาแฟพิเศษและเครื่องดื่ม บริเวณโถงทางเข้าหลัก (รองรับกำลังไฟสูง)",
+    sortOrder: 1,
+  },
+  {
+    id: "602",
+    eventId: "101",
+    name: "Zone B - Handmade & Craft",
+    description: "โซนสินค้าทำมือ เซรามิก เครื่องหนัง และของตกแต่งบ้าน",
+    sortOrder: 2,
+  },
+  {
+    id: "603",
+    eventId: "102",
+    name: "Zone A - Artist Alley",
+    description: "โซนนักวาดภาพประกอบ สติ๊กเกอร์ และโปสการ์ด",
+    sortOrder: 1,
+  },
+  {
+    id: "604",
+    eventId: "102",
+    name: "Zone B - Art Toy & Sculpture",
+    description: "โซนอาร์ตทอยและงานปั้น",
+    sortOrder: 2,
+  },
+  {
+    id: "605",
+    eventId: "103",
+    name: "Zone A - Main Street Food",
+    description: "โซนอาหารจานหลัก ปรุงสด (มีจุดต่อน้ำและถังดักไขมัน)",
+    sortOrder: 1,
+  },
+  {
+    id: "606",
+    eventId: "103",
+    name: "Zone B - Dessert & Beverage",
+    description: "โซนขนมหวาน ไอศกรีม และเครื่องดื่ม",
+    sortOrder: 2,
+  },
+];
+
+export const mockBoothTypes = [
+  {
+    id: "701",
+    eventId: "101",
+    name: "Standard Booth (2x2m)",
+    description: "บูธมาตรฐาน พร้อมโต๊ะ 1 ตัว เก้าอี้ 2 ตัว และปลั๊กไฟ 5A",
+    widthM: 2.0,
+    depthM: 2.0,
+    price: 3500.0,
+  },
+  {
+    id: "702",
+    eventId: "101",
+    name: "Premium Corner Booth (3x2m)",
+    description: "บูธหัวมุมเปิดโล่ง 2 ด้าน พร้อมปลั๊กไฟ 15A สำหรับเครื่องชงกาแฟ",
+    widthM: 3.0,
+    depthM: 2.0,
+    price: 5500.0,
+  },
+  {
+    id: "703",
+    eventId: "102",
+    name: "Mini Creator Table (1.5x1.5m)",
+    description: "โต๊ะสำหรับนักวาด พร้อมเก้าอี้ 2 ตัว และป้ายชื่อร้าน",
+    widthM: 1.5,
+    depthM: 1.5,
+    price: 2000.0,
+  },
+  {
+    id: "704",
+    eventId: "103",
+    name: "Food Stall Tent (2.5x2.5m)",
+    description: "เต็นท์ขายอาหารกลางแจ้ง พร้อมไฟส่องสว่างและปลั๊กไฟ 15A",
+    widthM: 2.5,
+    depthM: 2.5,
+    price: 4500.0,
+  },
+];
+
+export const mockBooths = [
+  {
+    id: "501",
+    eventId: "101",
+    zoneId: "601",
+    boothTypeId: "702",
+    boothCode: "A-01",
+    boothName: "หัวมุมทางเข้าหลัก 1",
+    status: "RESERVED", // อิงตาม enum booth_status
+    heldByApplicationId: "401",
+    holdExpiresAt: null,
+    zone: mockBoothZones[0],
+    boothType: mockBoothTypes[1],
+  },
+  {
+    id: "502",
+    eventId: "101",
+    zoneId: "602",
+    boothTypeId: "701",
+    boothCode: "B-12",
+    boothName: "ล็อกกลางโซนคราฟต์",
+    status: "RESERVED",
+    heldByApplicationId: "402",
+    holdExpiresAt: null,
+    zone: mockBoothZones[1],
+    boothType: mockBoothTypes[0],
+  },
+  {
+    id: "503",
+    eventId: "101",
+    zoneId: "601",
+    boothTypeId: "702",
+    boothCode: "A-02",
+    boothName: "หัวมุมทางเข้าหลัก 2",
+    status: "AVAILABLE",
+    heldByApplicationId: null,
+    holdExpiresAt: null,
+    zone: mockBoothZones[0],
+    boothType: mockBoothTypes[1],
+  },
+  {
+    id: "504",
+    eventId: "101",
+    zoneId: "601",
+    boothTypeId: "701",
+    boothCode: "A-03",
+    boothName: null,
+    status: "PAYMENT_HOLD",
+    heldByApplicationId: null,
+    holdExpiresAt: "2026-12-03T15:30:00.000Z",
+    zone: mockBoothZones[0],
+    boothType: mockBoothTypes[0],
+  },
+  {
+    id: "505",
+    eventId: "101",
+    zoneId: "602",
+    boothTypeId: "701",
+    boothCode: "B-01",
+    boothName: null,
+    status: "AVAILABLE",
+    heldByApplicationId: null,
+    holdExpiresAt: null,
+    zone: mockBoothZones[1],
+    boothType: mockBoothTypes[0],
+  },
+  {
+    id: "506",
+    eventId: "101",
+    zoneId: "602",
+    boothTypeId: "701",
+    boothCode: "B-02",
+    boothName: "พื้นที่เสาโครงสร้าง",
+    status: "UNAVAILABLE",
+    heldByApplicationId: null,
+    holdExpiresAt: null,
+    zone: mockBoothZones[1],
+    boothType: mockBoothTypes[0],
+  },
+  {
+    id: "507",
+    eventId: "102",
+    zoneId: "603",
+    boothTypeId: "703",
+    boothCode: "ART-01",
+    boothName: "โซนหน้าเวทีนิทรรศการ",
+    status: "AVAILABLE",
+    heldByApplicationId: null,
+    holdExpiresAt: null,
+    zone: mockBoothZones[2],
+    boothType: mockBoothTypes[2],
+  },
+  {
+    id: "508",
+    eventId: "102",
+    zoneId: "604",
+    boothTypeId: "703",
+    boothCode: "TOY-01",
+    boothName: null,
+    status: "RESERVED_PENDING_REVIEW",
+    heldByApplicationId: null,
+    holdExpiresAt: null,
+    zone: mockBoothZones[3],
+    boothType: mockBoothTypes[2],
+  },
+  {
+    id: "509",
+    eventId: "103",
+    zoneId: "605",
+    boothTypeId: "704",
+    boothCode: "SF-01",
+    boothName: "ล็อกหน้าทางเชื่อม BTS",
+    status: "AVAILABLE",
+    heldByApplicationId: null,
+    holdExpiresAt: null,
+    zone: mockBoothZones[4],
+    boothType: mockBoothTypes[3],
+  },
+  {
+    id: "510",
+    eventId: "103",
+    zoneId: "605",
+    boothTypeId: "704",
+    boothCode: "SF-02",
+    boothName: null,
+    status: "AVAILABLE",
+    heldByApplicationId: null,
+    holdExpiresAt: null,
+    zone: mockBoothZones[4],
+    boothType: mockBoothTypes[3],
+  },
+  {
+    id: "511",
+    eventId: "103",
+    zoneId: "606",
+    boothTypeId: "704",
+    boothCode: "DS-01",
+    boothName: "โซนลานน้ำพุ",
+    status: "AVAILABLE",
+    heldByApplicationId: null,
+    holdExpiresAt: null,
+    zone: mockBoothZones[5],
+    boothType: mockBoothTypes[3],
+  },
+];
+
+// ==========================================
+// 5. VENDOR PROFILES, PRODUCTS & APPLICATIONS
+// ==========================================
 export const mockVendorProfiles = [
   {
     id: "201",
@@ -156,14 +490,13 @@ export const mockVendorProfiles = [
   },
 ];
 
-
 export const mockVendorProducts = [
   {
     id: "301",
     vendorProfileId: "201",
     name: "Doi Chang Single Origin (250g)",
     description: "เมล็ดกาแฟคั่วกลาง กลิ่นหอมคาราเมลและถั่ว",
-    price: 450.00,
+    price: 450.0,
     imageUrl: "https://placehold.co/300x300?text=Coffee+Beans",
     isActive: true,
   },
@@ -172,7 +505,7 @@ export const mockVendorProducts = [
     vendorProfileId: "201",
     name: "Yuzu Espresso Cold Brew",
     description: "กาแฟสกัดเย็นผสมน้ำส้มยูซุแท้",
-    price: 120.00,
+    price: 120.0,
     imageUrl: "https://placehold.co/300x300?text=Yuzu+Coffee",
     isActive: true,
   },
@@ -181,7 +514,7 @@ export const mockVendorProducts = [
     vendorProfileId: "202",
     name: "แก้วมัคเซรามิกทำมือ",
     description: "ขนาด 300 ml เข้าไมโครเวฟได้",
-    price: 390.00,
+    price: 390.0,
     imageUrl: "https://placehold.co/300x300?text=Ceramic+Mug",
     isActive: true,
   },
@@ -192,7 +525,7 @@ export const mockVendorApplications = [
     id: "401",
     eventId: "101",
     vendorProfileId: "201",
-    boothId: "501", // จำลองรหัสบูธ
+    boothId: "501",
     status: "CONFIRMED", // อิงตาม enum vendor_application_status
     applicationMessage: "ขอจองบูธโซนใกล้ประตูทางเข้า มีอุปกรณ์ชงกาแฟไฟฟ้า 2,000W",
     organizerNote: "อนุมัติแล้ว เตรียมปลั๊กไฟ 15A ให้",
@@ -201,7 +534,6 @@ export const mockVendorApplications = [
     paidAt: "2026-11-02T11:00:00.000Z",
     reviewedAt: "2026-11-03T14:00:00.000Z",
     approvedAt: "2026-11-03T14:00:00.000Z",
-    // ข้อมูลเสริมสำหรับแสดงผลในหน้า Dashboard ของ Organizer หรือหน้ารายชื่อร้านค้าในงาน
     boothCode: "A-01",
     vendorProfile: mockVendorProfiles[0],
     event: mockEvents[0],
