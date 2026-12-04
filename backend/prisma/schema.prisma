@@ -148,6 +148,7 @@ model users {
   favorites_user_id_back             favorites[]             @relation("favorites_user_id")
   notifications_user_id_back         notifications[]         @relation("notifications_user_id")
   auth_sessions_user_id_back         auth_sessions[]         @relation("auth_sessions_user_id")
+  idempotency_keys_user_id_back      idempotency_keys[]      @relation("idempotency_keys_user_id")
 }
 
 model email_otps {
@@ -674,4 +675,23 @@ model notifications {
   @@index([user_id])
   @@index([is_read])
   @@index([created_at])
+}
+
+model idempotency_keys {
+  id              BigInt   @id @default(autoincrement())
+  user_id         BigInt
+  http_method     String   @db.VarChar(10)
+  request_path    String   @db.VarChar(500)
+  idempotency_key String   @db.Uuid
+  request_hash    String   @db.VarChar(64)
+  response_status Int
+  response_body   Json
+  location        String?  @db.VarChar(500)
+  created_at      DateTime @default(now()) @db.Timestamp(6)
+  expires_at      DateTime @db.Timestamp(6)
+
+  user_relation users @relation("idempotency_keys_user_id", fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([user_id, http_method, request_path, idempotency_key])
+  @@index([expires_at])
 }
