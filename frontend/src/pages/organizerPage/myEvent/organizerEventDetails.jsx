@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useParams } from "react-router-dom";
 
 import OgSidebarLayout from "../../../components/ogSidebarLayout.jsx";
+import OrganizerNavbar from "../../../components/OrganizerNavbar.jsx";
 import {
   mockEvents,
   mockVendorApplications,
@@ -60,7 +61,9 @@ export default function OrganizerEventDetails() {
   };
 
   return (
-    <OgSidebarLayout>
+    <>
+      <OrganizerNavbar organizerProfileId={event?.organizerProfileId} />
+      <OgSidebarLayout organizerProfileId={event?.organizerProfileId}>
       <main className="max-w-4xl px-6 pt-8">
         {event ? (
           <>
@@ -304,6 +307,7 @@ export default function OrganizerEventDetails() {
           </div>
         </section>
       )}
-    </OgSidebarLayout>
+      </OgSidebarLayout>
+    </>
   );
 }

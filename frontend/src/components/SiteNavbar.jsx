@@ -6,7 +6,7 @@ import { useAuth } from '../api/AuthProvider.jsx';
 
 import './SiteNavbar.css';
 
-export default function SiteNavbar({ children, headerRef }) {
+export default function SiteNavbar({ children, headerRef, className = '' }) {
     const navigate = useNavigate();
 
     const {
@@ -95,7 +95,7 @@ export default function SiteNavbar({ children, headerRef }) {
     }
 
     return (
-        <header ref={headerRef} className="eh-nav">
+        <header ref={headerRef} className={`eh-nav ${className}`}>
 
             <div className="eh-nav-inner">
 

@@ -1,5 +1,6 @@
 import { Link, useParams } from "react-router-dom";
 import OgSidebarLayout from "../../components/ogSidebarLayout.jsx";
+import OrganizerNavbar from "../../components/OrganizerNavbar.jsx";
 
 import {
   mockEvents,
@@ -27,33 +28,15 @@ export default function OrganizerMyEvents() {
   );
 
   return (
-    <OgSidebarLayout>
-    <main className="mx-auto max-w-6xl px-6 py-8">
+    <>
+      <OrganizerNavbar organizerProfileId={organizer.id} />
+      <OgSidebarLayout organizerProfileId={organizer.id}>
+      <main className="mx-auto max-w-6xl px-6 py-8">
       <div className="mb-7 flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-4xl font-bold text-gray-900">My Events</h1>
           <p className="text-sm text-gray-600">จัดการงานทั้งหมดของคุณ</p>
         </div>
-        <button
-          type="button"
-          className="flex items-center gap-2 rounded-full border bg-blue-800 px-5 py-2 text-sm font-medium text-white transition hover:bg-blue-900 active:scale-[0.99]"
-        >
-          <svg
-            aria-hidden="true"
-            className="h-4 w-4"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-            strokeWidth="2"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M12 5v14m-7-7h14"
-            />
-          </svg>
-          สร้างอีเวนต์ใหม่
-        </button>
       </div>
 
       {events.length === 0 ? (
@@ -91,7 +74,8 @@ export default function OrganizerMyEvents() {
           ))}
         </div>
       )}
-    </main>
-    </OgSidebarLayout>
+      </main>
+      </OgSidebarLayout>
+    </>
   );
 }

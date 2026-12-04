@@ -1,6 +1,7 @@
 import { Link, useParams } from "react-router-dom";
 
 import OgSidebarLayout from "../../../components/ogSidebarLayout.jsx";
+import OrganizerNavbar from "../../../components/OrganizerNavbar.jsx";
 import TicketBadge from "../../../components/badges/ticketStatusBadge.jsx";
 import {
   mockBooths,
@@ -94,13 +95,16 @@ export default function OrganizerEventAnalytics() {
 
   if (!event) {
     return (
-      <OgSidebarLayout>
-        <main className="mx-auto max-w-6xl px-6 py-8">
-          <p role="alert" className="text-red-700">
-            ไม่พบอีเวนต์รหัส {id}
-          </p>
-        </main>
-      </OgSidebarLayout>
+      <>
+        <OrganizerNavbar />
+        <OgSidebarLayout>
+          <main className="mx-auto max-w-6xl px-6 py-8">
+            <p role="alert" className="text-red-700">
+              ไม่พบอีเวนต์รหัส {id}
+            </p>
+          </main>
+        </OgSidebarLayout>
+      </>
     );
   }
 
@@ -167,7 +171,9 @@ export default function OrganizerEventAnalytics() {
   ];
 
   return (
-    <OgSidebarLayout>
+    <>
+      <OrganizerNavbar organizerProfileId={event.organizerProfileId} />
+      <OgSidebarLayout organizerProfileId={event.organizerProfileId}>
       <main className="mx-auto max-w-6xl px-6 py-8">
         <Link
           to={`/organizer/event/details/${event.id}`}
@@ -267,6 +273,7 @@ export default function OrganizerEventAnalytics() {
           ข้อมูลยอดขายและรายได้ยังไม่แสดง เพราะ mock ปัจจุบันไม่มีรายการคำสั่งซื้อบัตร
         </p>
       </main>
-    </OgSidebarLayout>
+      </OgSidebarLayout>
+    </>
   );
 }

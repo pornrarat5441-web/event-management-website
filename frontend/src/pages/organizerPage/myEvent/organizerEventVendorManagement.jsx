@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import OgSidebarLayout from "../../../components/ogSidebarLayout.jsx";
+import OrganizerNavbar from "../../../components/OrganizerNavbar.jsx";
 import VendorApplicationBadge from "../../../components/badges/vendorApplicationBadge.jsx";
 import {
   mockBooths,
@@ -115,18 +116,23 @@ export default function OrganizerEventVendorManagement() {
 
   if (!event) {
     return (
-      <OgSidebarLayout>
-        <main className="mx-auto max-w-6xl px-6 py-8">
-          <p role="alert" className="text-red-700">
-            ไม่พบอีเวนต์รหัส {id}
-          </p>
-        </main>
-      </OgSidebarLayout>
+      <>
+        <OrganizerNavbar />
+        <OgSidebarLayout>
+          <main className="mx-auto max-w-6xl px-6 py-8">
+            <p role="alert" className="text-red-700">
+              ไม่พบอีเวนต์รหัส {id}
+            </p>
+          </main>
+        </OgSidebarLayout>
+      </>
     );
   }
 
   return (
-    <OgSidebarLayout>
+    <>
+      <OrganizerNavbar organizerProfileId={event.organizerProfileId} />
+      <OgSidebarLayout organizerProfileId={event.organizerProfileId}>
       <main className="mx-auto max-w-6xl px-6 py-8">
         <Link
           to={`/organizer/event/details/${event.id}`}
@@ -314,6 +320,7 @@ export default function OrganizerEventVendorManagement() {
           )}
         </section>
       </main>
-    </OgSidebarLayout>
+      </OgSidebarLayout>
+    </>
   );
 }

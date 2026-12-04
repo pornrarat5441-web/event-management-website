@@ -1,6 +1,7 @@
 import { useParams } from "react-router-dom";
 
 import OgSidebarLayout from "../../../components/ogSidebarLayout.jsx";
+import OrganizerNavbar from "../../../components/OrganizerNavbar.jsx";
 import {
   mockEvents,
   mockTicketTypes,
@@ -19,7 +20,9 @@ export default function OrganizerEventTicket() {
 
 
   return (
-    <OgSidebarLayout>
+    <>
+      <OrganizerNavbar organizerProfileId={event?.organizerProfileId} />
+      <OgSidebarLayout organizerProfileId={event?.organizerProfileId}>
       <main className="mx-auto max-w-6xl px-6 py-8">
         <div className="mb-7 flex flex-wrap items-center justify-between gap-4">
           <div>
@@ -130,6 +133,7 @@ export default function OrganizerEventTicket() {
         </div>
 
       </main>
-    </OgSidebarLayout>
+      </OgSidebarLayout>
+    </>
   )
 }
