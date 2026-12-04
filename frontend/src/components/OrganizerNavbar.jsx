@@ -48,7 +48,7 @@ export default function OrganizerNavbar({ organizerProfileId }) {
             )}
 
             {organizerProfileId ? (
-                <NavLink to={`/home`}>
+                <NavLink to={`/organizer/dashboard/${organizerProfileId}`}>
                     Dashboard รวม
                 </NavLink>
             ) : (

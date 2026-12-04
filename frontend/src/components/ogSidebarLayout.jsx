@@ -20,7 +20,10 @@ const organizerMenus = [
   },
   {
     name: "Dashboard รวม",
-    path: "/vendor/products",
+    path: (organizerProfileId) =>
+      organizerProfileId
+        ? `/organizer/dashboard/${organizerProfileId}`
+        : null,
     icon: (
       <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
         <path strokeLinecap="round" strokeLinejoin="round" d="M3 3h8v8H3zM13 3h8v5h-8zM13 10h8v11h-8zM3 13h8v8H3z" />

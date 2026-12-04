@@ -13,6 +13,14 @@ export default function OrganizerHistory() {
     (profile) => profile.id === id,
   );
 
+  const formatDate = (date) =>
+    new Intl.DateTimeFormat("th-TH", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      timeZone: "Asia/Bangkok",
+    }).format(new Date(date));
+
   if (!organizer) {
     return (
       <main className="mx-auto max-w-6xl px-6 py-8">
@@ -26,6 +34,7 @@ export default function OrganizerHistory() {
   const events = mockEvents.filter(
     (event) => event.organizerProfileId === organizer.id,
   );
+  const now = Date.now();
 
   return (
     <>
@@ -46,35 +55,67 @@ export default function OrganizerHistory() {
       ) : (
         <div className="grid auto-rows-fr grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
           {events
-            .filter((event) => event.status === 'COMPLETED' &&
-            event.endAt &&
-            new Date(event.endAt).toDateString() !== new Date().toDateString())
+            .filter((event) => {
+              const endAt = Date.parse(event.endAt);
+              return (
+                event.status === "COMPLETED" &&
+                Number.isFinite(endAt) &&
+                endAt < now
+              );
+            })
             .map((event) => (
-            <Link
-              key={event.id}
-              to={`/organizer/event/details/${event.id}`}
-              className="block h-full"
-            >
-              <article
-                className="flex h-full flex-col overflow-hidden rounded-xl border border-gray-100 bg-white shadow-lg transition hover:-translate-y-1 hover:shadow-xl"
-              >
-                <div className="mx-auto w-full max-w-72 px-6 py-7">
-                  <div className="mb-4 aspect-square w-full overflow-hidden rounded-lg bg-gray-300">
-                    <img
-                      src={event.coverImageUrl}
-                      alt={event.title}
-                      className="h-full w-full object-cover"
-                    />
-                  </div>
-                  <h2 className="mb-2 text-center text-xl font-bold text-gray-900">
-                    {event.title}
-                  </h2>
-                  <p className="text-base text-gray-700">
-                    {event.shortDescription}
-                  </p>
-                </div>
-              </article>
-            </Link>
+              <div key={event.id}>
+                <p className="mb-3 text-xl font-bold text-gray-600 flex">
+                  {formatDate(event.startAt)} - {formatDate(event.endAt)}
+                </p>
+                <Link
+                  to={`/organizer/event/details/${event.id}`}
+                  className="block h-full"
+                >
+                  <article
+                    className="flex flex-col overflow-hidden rounded-xl border border-gray-100 bg-white shadow-lg transition hover:-translate-y-1 hover:shadow-xl"
+                  >
+                    <div className="mx-auto w-full max-w-72 px-6 py-7">
+                      <div className="mb-4 aspect-square w-full overflow-hidden rounded-lg bg-gray-300">
+                        <img
+                          src={event.coverImageUrl}
+                          alt={event.title}
+                          className="h-full w-full object-cover"
+                        />
+                      </div>
+                      <h2 className="mb-2 text-center text-xl font-bold text-gray-900">
+                        {event.title}
+                      </h2>
+                      <p className="mb-7 text-base text-gray-700">
+                        {event.shortDescription}
+                      </p>
+                      <hr className="mb-7 border-t border-gray-300" />
+                      <div
+                        aria-hidden="true"
+                        className="mx-auto flex w-fit items-center justify-center rounded-4xl bg-violet-800 p-2 text-white my-3"
+                      >
+                        <svg
+                          className="h-4 w-4"
+                          fill="none"
+                          viewBox="0 0 24 24"
+                          stroke="currentColor"
+                          strokeWidth={2}
+                        >
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"
+                          />
+                          <circle cx="12" cy="10" r="2.5" />
+                        </svg>
+                      </div>
+                      <div className="text-base text-gray-700 text-center">
+                        {event.venueName}
+                      </div>
+                    </div>
+                  </article>
+                </Link>
+              </div>
           ))}
         </div>
       )}

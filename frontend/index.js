@@ -30,6 +30,7 @@ import SiteFooter from './src/components/SiteFooter.jsx';
 
 //organizer section
 import OrganizerMyEvents from './src/pages/organizerPage/organizerMyEvents.jsx';
+import OrganizerDashboard from './src/pages/organizerPage/organizerDashboard.jsx';
 
 import OrganizerEventDetails from './src/pages/organizerPage/myEvent/organizerEventDetails.jsx';
 import OrganizerEventBoothManagement from './src/pages/organizerPage/myEvent/organizerEventBoothManagement.jsx';
@@ -159,6 +160,11 @@ const routes = createElement(
 
     //organizer part
     //organizer: my events
+    createElement(Route, {
+        path: '/organizer/dashboard/:id',
+        element: createElement(OrganizerDashboard),
+    }),
+
     createElement(Route, {
         path: '/organizer/events/:id',
         element: createElement(OrganizerMyEvents),
