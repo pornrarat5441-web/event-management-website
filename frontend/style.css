@@ -72,6 +72,10 @@
     justify-self: end;
 }
 
+.eh-organizer-profile-summary {
+    margin-bottom: 2rem;
+}
+
 @media (max-width: 46rem) {
     .eh-organizer-nav .eh-nav-inner {
         grid-template-columns: 1fr auto;

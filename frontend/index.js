@@ -37,6 +37,8 @@ import OrganizerEventVendorManagement from './src/pages/organizerPage/myEvent/or
 import OrganizerEventTicket from './src/pages/organizerPage/myEvent/organizerEventTicket.jsx';
 import OrganizerEventMap from './src/pages/organizerPage/myEvent/organizerEventMap.jsx';
 import OrganizerEventAnalytics from './src/pages/organizerPage/myEvent/organizerEventAnalytics.jsx';
+import OrganizerHistory from './src/pages/organizerPage/organizerHistory.jsx';
+import OrganizerProfile from './src/pages/organizerPage/organizerProfile.jsx';
 
 
 import { AuthProvider } from './src/api/AuthProvider.jsx';
@@ -160,6 +162,16 @@ const routes = createElement(
     createElement(Route, {
         path: '/organizer/events/:id',
         element: createElement(OrganizerMyEvents),
+    }),
+
+    createElement(Route, {
+        path: '/organizer/history/:id',
+        element: createElement(OrganizerHistory),
+    }),
+
+    createElement(Route, {
+        path: '/organizer/profile/:id',
+        element: createElement(OrganizerProfile),
     }),
 
     createElement(Route, {
