@@ -65,13 +65,9 @@ export default function OrganizerHistory() {
             })
             .map((event) => (
               <div key={event.id}>
-                <p className="mb-3 text-xl font-bold text-gray-600 flex">
+                <p className="mb-5 text-xl font-bold text-gray-600 flex">
                   {formatDate(event.startAt)} - {formatDate(event.endAt)}
                 </p>
-                <Link
-                  to={`/organizer/event/details/${event.id}`}
-                  className="block h-full"
-                >
                   <article
                     className="flex flex-col overflow-hidden rounded-xl border border-gray-100 bg-white shadow-lg transition hover:-translate-y-1 hover:shadow-xl"
                   >
@@ -114,7 +110,6 @@ export default function OrganizerHistory() {
                       </div>
                     </div>
                   </article>
-                </Link>
               </div>
           ))}
         </div>
