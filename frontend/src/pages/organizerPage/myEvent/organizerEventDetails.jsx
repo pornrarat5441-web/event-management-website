@@ -166,7 +166,14 @@ export default function OrganizerEventDetails() {
               บัตรเข้าชม
             </Link>
           )}
-          <div className='flex text-base bg-indigo-700 text-white rounded-4xl px-5 py-2'>การชำระเงิน</div>
+          {event && (
+            <Link
+              to={`/organizer/event/details/payments/${event.id}`}
+              className='flex text-base bg-indigo-700 text-white rounded-4xl px-5 py-2'
+            >
+              การชำระเงิน
+            </Link>
+          )}
           {event && (
             <Link
               to={`/organizer/event/details/map/${event.id}`}

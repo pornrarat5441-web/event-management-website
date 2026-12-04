@@ -7,6 +7,9 @@ import {
   mockBooths,
   mockEvents,
   mockTicketTypes,
+  mockTicketOrders,
+  mockPayments,
+  mockRefunds,
   mockVendorApplications,
 } from "../../../../../backend/src/mocks/vendorMock.js";
 
@@ -92,6 +95,25 @@ export default function OrganizerEventAnalytics() {
   const ticketTypes = event
     ? mockTicketTypes.filter((ticket) => ticket.eventId === event.id)
     : [];
+  const ticketOrders = event
+    ? mockTicketOrders.filter((order) => order.eventId === event.id)
+    : [];
+  const ticketOrderIds = new Set(ticketOrders.map((order) => order.id));
+  const ticketPayments = mockPayments.filter(
+    (payment) =>
+      payment.ticketOrderId && ticketOrderIds.has(payment.ticketOrderId),
+  );
+  const paidTicketPayments = ticketPayments.filter(
+    (payment) => payment.status === "PAID",
+  );
+  const paidTicketPaymentIds = new Set(
+    paidTicketPayments.map((payment) => payment.id),
+  );
+  const completedTicketRefunds = mockRefunds.filter(
+    (refund) =>
+      paidTicketPaymentIds.has(refund.paymentId) &&
+      refund.status === "COMPLETED",
+  );
 
   if (!event) {
     return (
@@ -123,6 +145,35 @@ export default function OrganizerEventAnalytics() {
     (total, ticket) => total + ticket.quantityTotal,
     0,
   );
+  const soldTicketOrders = ticketOrders.filter(
+    (order) =>
+      order.status === "CONFIRMED" &&
+      paidTicketPayments.some((payment) => payment.ticketOrderId === order.id),
+  );
+  const ticketSalesByType = ticketTypes.map((ticket) => {
+    const items = soldTicketOrders.flatMap((order) =>
+      order.items.filter((item) => item.ticketTypeId === ticket.id),
+    );
+
+    return {
+      ticket,
+      soldQuantity: items.reduce((total, item) => total + item.quantity, 0),
+      revenue: items.reduce((total, item) => total + item.subtotal, 0),
+    };
+  });
+  const soldTicketCount = ticketSalesByType.reduce(
+    (total, row) => total + row.soldQuantity,
+    0,
+  );
+  const grossTicketRevenue = paidTicketPayments.reduce(
+    (total, payment) => total + payment.amount,
+    0,
+  );
+  const completedTicketRefundAmount = completedTicketRefunds.reduce(
+    (total, refund) => total + refund.amount,
+    0,
+  );
+  const netTicketRevenue = grossTicketRevenue - completedTicketRefundAmount;
   const applicationRows = applicationStatusConfig.map((status) => ({
     ...status,
     count: applications.filter(
@@ -133,10 +184,6 @@ export default function OrganizerEventAnalytics() {
     ...status,
     count: booths.filter((booth) => booth.status === status.value).length,
   }));
-  const maxTicketQuantity = Math.max(
-    ...ticketTypes.map((ticket) => ticket.quantityTotal),
-    0,
-  );
   const formatDate = (value) =>
     new Intl.DateTimeFormat("th-TH", {
       dateStyle: "medium",
@@ -165,8 +212,20 @@ export default function OrganizerEventAnalytics() {
     {
       label: "จำนวนบัตรที่กำหนดขาย",
       value: totalTicketAllocation.toLocaleString("th-TH"),
-      detail: `${ticketTypes.length} ประเภทบัตร · ไม่ใช่ยอดขาย`,
+      detail: `${ticketTypes.length} ประเภทบัตรที่จัดสรรไว้`,
       color: "text-indigo-600",
+    },
+    {
+      label: "ขายบัตรแล้ว",
+      value: soldTicketCount.toLocaleString("th-TH"),
+      detail: `จาก ${soldTicketOrders.length} คำสั่งซื้อที่ยืนยันและชำระแล้ว`,
+      color: "text-amber-600",
+    },
+    {
+      label: "รายได้สุทธิจากบัตร",
+      value: `฿${netTicketRevenue.toLocaleString("th-TH")}`,
+      detail: `รับชำระ ฿${grossTicketRevenue.toLocaleString("th-TH")} · คืนสำเร็จ ฿${completedTicketRefundAmount.toLocaleString("th-TH")}`,
+      color: "text-emerald-600",
     },
   ];
 
@@ -220,20 +279,21 @@ export default function OrganizerEventAnalytics() {
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="font-semibold text-slate-900">
-                จำนวนบัตรที่กำหนดขายแยกตามประเภท
+                ยอดขายและรายได้บัตรแยกตามประเภท
               </h2>
               <p className="mt-1 text-sm text-slate-500">
-                แสดงจำนวนที่จัดสรรไว้ ไม่ใช่จำนวนบัตรที่ขายได้
+                นับเฉพาะคำสั่งซื้อที่ชำระแล้วและยืนยันแล้ว
               </p>
             </div>
             <span className="text-sm font-medium text-slate-600">
-              รวม {totalTicketAllocation.toLocaleString("th-TH")} ใบ
+              ขายแล้ว {soldTicketCount.toLocaleString("th-TH")} /{" "}
+              {totalTicketAllocation.toLocaleString("th-TH")} ใบ
             </span>
           </div>
 
           {ticketTypes.length > 0 ? (
             <div className="mt-5 space-y-5">
-              {ticketTypes.map((ticket) => (
+              {ticketSalesByType.map(({ ticket, soldQuantity, revenue }) => (
                 <div key={ticket.id}>
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
                     <div className="min-w-0">
@@ -241,8 +301,9 @@ export default function OrganizerEventAnalytics() {
                         {ticket.name}
                       </p>
                       <p className="mt-1 text-xs text-slate-500">
-                        {ticket.quantityTotal.toLocaleString("th-TH")} ใบ · ฿
-                        {ticket.price.toLocaleString("th-TH")}
+                        ขายแล้ว {soldQuantity.toLocaleString("th-TH")} /{" "}
+                        {ticket.quantityTotal.toLocaleString("th-TH")} ใบ ·
+                        รายได้ ฿{revenue.toLocaleString("th-TH")}
                       </p>
                     </div>
                     <TicketBadge status={ticket.status} />
@@ -252,8 +313,11 @@ export default function OrganizerEventAnalytics() {
                       className="h-full rounded-full bg-indigo-500"
                       style={{
                         width: `${
-                          maxTicketQuantity > 0
-                            ? (ticket.quantityTotal / maxTicketQuantity) * 100
+                          ticket.quantityTotal > 0
+                            ? Math.min(
+                                (soldQuantity / ticket.quantityTotal) * 100,
+                                100,
+                              )
                             : 0
                         }%`,
                       }}
@@ -268,10 +332,6 @@ export default function OrganizerEventAnalytics() {
             </p>
           )}
         </section>
-
-        <p className="mt-5 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
-          ข้อมูลยอดขายและรายได้ยังไม่แสดง เพราะ mock ปัจจุบันไม่มีรายการคำสั่งซื้อบัตร
-        </p>
       </main>
       </OgSidebarLayout>
     </>

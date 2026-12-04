@@ -36,14 +36,23 @@ import OrganizerEventDetails from './src/pages/organizerPage/myEvent/organizerEv
 import OrganizerEventBoothManagement from './src/pages/organizerPage/myEvent/organizerEventBoothManagement.jsx';
 import OrganizerEventVendorManagement from './src/pages/organizerPage/myEvent/organizerEventVendorManagement.jsx';
 import OrganizerEventTicket from './src/pages/organizerPage/myEvent/organizerEventTicket.jsx';
+import OrganizerEventPayment from './src/pages/organizerPage/myEvent/organizerEventPayment.jsx';
 import OrganizerEventMap from './src/pages/organizerPage/myEvent/organizerEventMap.jsx';
 import OrganizerEventAnalytics from './src/pages/organizerPage/myEvent/organizerEventAnalytics.jsx';
 import OrganizerHistory from './src/pages/organizerPage/organizerHistory.jsx';
 import OrganizerProfile from './src/pages/organizerPage/organizerProfile.jsx';
 
+import organizerPayments from './src/pages/organizerPage/myEvent/payments/organizerPayments.jsx';
+import organizerPayouts from './src/pages/organizerPage/myEvent/payments/organizerPayments.jsx';
+import organizerRefunds from './src/pages/organizerPage/myEvent/payments/organizerPayments.jsx';
+
+
 
 import { AuthProvider } from './src/api/AuthProvider.jsx';
 import ProtectedRoute from './src/routes/ProtectedRoute.jsx';
+import OrganizerPayments from './src/pages/organizerPage/myEvent/payments/organizerPayments.jsx';
+import OrganizerPayouts from './src/pages/organizerPage/myEvent/payments/organizerPayouts.jsx';
+import OrganizerRefunds from './src/pages/organizerPage/myEvent/payments/organizerRefunds.jsx';
 
 const statusElement = document.querySelector('#api-status');
 const rootElement = document.querySelector('#root');
@@ -199,6 +208,30 @@ const routes = createElement(
         path: '/organizer/event/details/tickets/:id',
         element: createElement(OrganizerEventTicket),
     }),
+
+    
+    createElement(Route, {
+        path: '/organizer/event/details/payments/:id',
+        element: createElement(OrganizerEventPayment),
+    }),
+
+    //organizer: payment:
+    createElement(Route, {
+        path: '/organizer/event/details/payments/payments/:id',
+        element: createElement(OrganizerPayments),
+    }),
+
+    createElement(Route, {
+        path: '/organizer/event/details/payments/payouts/:id',
+        element: createElement(OrganizerPayouts),
+    }),
+
+    createElement(Route, {
+        path: '/organizer/event/details/payments/refunds/:id',
+        element: createElement(OrganizerRefunds),
+    }),
+
+    ////
 
     createElement(Route, {
         path: '/organizer/event/details/map/:id',
