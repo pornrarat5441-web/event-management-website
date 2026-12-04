@@ -9,6 +9,7 @@ import { errorHandler } from './middleware/error-handler.js';
 import { createAuthRouter } from './auth/auth.routes.js';
 import { createOrganizerEventsRouter } from './events/organizer-events.routes.js';
 import { createPublicEventsRouter } from './events/public-events.routes.js';
+import { createFavoritesRouter } from './favorites/favorites.routes.js';
 
 export function createApp({
     checkDatabase,
@@ -20,6 +21,7 @@ export function createApp({
     organizerEventsService,
     vendorCategoriesService,
     publicEventsService,
+    favoritesService,
 }) {
 
     const app = express();
@@ -108,6 +110,21 @@ export function createApp({
         app.use('/api/events', createPublicEventsRouter({
             authService,
             publicEventsService,
+        }));
+    }
+
+    // Favorites — เฉพาะ Visitor
+    if (favoritesService) {
+
+        if (!authService) {
+            throw new Error(
+                'Favorites routes require authService',
+            );
+        }
+
+        app.use('/api/me/favorites', createFavoritesRouter({
+            authService,
+            favoritesService,
         }));
     }
 

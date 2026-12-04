@@ -9,7 +9,9 @@
     "dev": "node --watch src/server.js",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "seed:organizer": "node prisma/seeds/organizer.js",
+    "seed:events": "node prisma/seeds/events.js"
   },
   "keywords": [],
   "author": "",

@@ -1,4 +1,6 @@
-//รับ Request จาก Frontend ตรวจ Query ตรวจสิทธิ์ผู้ใช้ในกรณีที่จำเป็น และเรียก Service ที่เพิ่งสร้าง
+// รับ Request จาก Frontend ตรวจ Query ตรวจสิทธิ์ผู้ใช้
+// ในกรณีที่จำเป็น และเรียก Service
+
 import { Router } from 'express';
 
 import { requireAuth } from '../middleware/require-auth.js';
@@ -8,6 +10,10 @@ import { AppError } from '../utils/app-error.js';
 import {
     listPublicEventsQuerySchema,
 } from './public-events.schemas.js';
+
+import {
+    registerDetailRoutes,
+} from './public-event-detail.js';
 
 export function createPublicEventsRouter({
     authService,
@@ -20,12 +26,14 @@ export function createPublicEventsRouter({
 
     // ตรวจสอบ Query ก่อนนำไปค้นหาอีเวนต์
     function validateQuery(req, res, next) {
+
         res.setHeader('Cache-Control', 'no-store');
 
         const parsed =
             listPublicEventsQuerySchema.safeParse(req.query);
 
         if (!parsed.success) {
+
             const details = parsed.error.issues.map(
                 (issue) => ({
                     field: issue.path.join('.') || 'query',
@@ -49,6 +57,7 @@ export function createPublicEventsRouter({
     // Guest สามารถดูอีเวนต์ได้
     // หากส่ง Authorization มาต้องตรวจสอบว่าถูกต้อง
     function checkAccount(req, res, next) {
+
         if (
             req.get('Authorization') !== undefined ||
             res.locals.filters.bookableForMe
@@ -61,8 +70,22 @@ export function createPublicEventsRouter({
 
     // ตัวกรอง bookableForMe ใช้ได้เฉพาะ Vendor
     function checkBookingRole(req, res, next) {
+
         if (res.locals.filters.bookableForMe) {
             return requireVendor(req, res, next);
+        }
+
+        next();
+    }
+
+    // ตรวจสอบบัญชีสำหรับหน้า Event Detail
+    // Guest สามารถเข้าถึงได้โดยไม่ต้อง Login
+    function checkDetailAccount(req, res, next) {
+
+        res.setHeader('Cache-Control', 'no-store');
+
+        if (req.get('Authorization') !== undefined) {
+            return authenticate(req, res, next);
         }
 
         next();
@@ -76,6 +99,7 @@ export function createPublicEventsRouter({
         checkBookingRole,
 
         async (req, res) => {
+
             const result =
                 await publicEventsService.listEvents(
                     res.locals.filters,
@@ -84,6 +108,15 @@ export function createPublicEventsRouter({
 
             res.status(200).json(result);
         },
+    );
+
+    // GET /api/events/by-slug/:slug
+    // GET /api/events/:eventId
+    registerDetailRoutes(
+        router,
+        publicEventsService,
+        '',
+        [checkDetailAccount],
     );
 
     return router;

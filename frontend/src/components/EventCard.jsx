@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import FavoriteButton from './FavoriteButton.jsx';
 
 const dateFormatter = new Intl.DateTimeFormat('th-TH', {
     day: 'numeric',
@@ -9,12 +10,12 @@ const dateFormatter = new Intl.DateTimeFormat('th-TH', {
 
 export default function EventCard({ event }) {
     return (
-        <article className="eh-event-card">
+        <article className="eh-event-card relative">
             <Link
                 to={`/events/${encodeURIComponent(event.slug)}`}
                 aria-label={`ดูรายละเอียด ${event.title}`}
                 className="block h-full rounded-[inherit] focus-visible:outline-2
-                           focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+                        focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
             >
                 {event.coverImageUrl && (
                     <img
@@ -46,6 +47,11 @@ export default function EventCard({ event }) {
                     )}
                 </div>
             </Link>
+
+            <FavoriteButton
+                event={event}
+                className="absolute right-3 top-3 z-10"
+            />
         </article>
     );
 }

@@ -40,6 +40,14 @@ export default function VisitorNavbar({
                 ตั๋วของฉัน
             </NavLink>
 
+            {/* อีเวนต์โปรด */}
+            <NavLink
+                to="/favorites"
+                className={getNavClass}
+            >
+                อีเวนต์โปรด
+            </NavLink>
+
             {/* ประวัติการสั่งซื้อ */}
             <NavLink
                 to="/orders"

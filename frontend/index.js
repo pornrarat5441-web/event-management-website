@@ -22,9 +22,9 @@ import Events from './src/pages/events.jsx';
 import MyTickets from './src/pages/my-tickets.jsx';
 import Orders from './src/pages/orders.jsx';
 import ErrorPage from './src/pages/error-page.jsx';
+import Favorites from './src/pages/favorites.jsx';
 
-
-//vendor section
+// Vendor section
 import vendorEvent from './src/pages/vendorPage/vendorEvent.jsx';
 import VendorSearch from './src/pages/vendorPage/vendorSearch.jsx';
 import VendorProducts from './src/pages/vendorPage/vendorProduct.jsx';
@@ -33,7 +33,9 @@ import VendorReserve from './src/pages/vendorPage/vendorReserve.jsx';
 import VendorNavbar from './src/components/VendorNavbar.jsx';
 import SiteFooter from './src/components/SiteFooter.jsx';
 
+// Providers และ Protected Route
 import { AuthProvider } from './src/api/AuthProvider.jsx';
+import { FavoritesProvider } from './src/api/FavoritesProvider.jsx';
 import ProtectedRoute from './src/routes/ProtectedRoute.jsx';
 
 const statusElement = document.querySelector('#api-status');
@@ -81,7 +83,7 @@ const routes = createElement(
         element: createElement(VerifyEmail),
     }),
 
-    //event page
+    // Vendor event page
     createElement(Route, {
         path: '/vendor-event',
         element: createElement(vendorEvent),
@@ -125,10 +127,10 @@ const routes = createElement(
         element: createElement(VendorProducts),
     }),
 
-    // vendor shop edit
+    // Vendor shop edit
     createElement(Route, {
-    path: '/vendors/:id/edit',
-    element: createElement(VendorShopEdit),
+        path: '/vendors/:id/edit',
+        element: createElement(VendorShopEdit),
     }),
 
     // Vendor's reservations
@@ -146,7 +148,8 @@ const routes = createElement(
         }),
     }),
 
-    // หน้าส่วนตัวของ Visitor ใช้ Navbar, Footer และการตรวจสิทธิ์ร่วมกัน
+    // หน้าส่วนตัวของ Visitor
+    // ใช้ Navbar, Footer และการตรวจสิทธิ์ร่วมกัน
     createElement(
         Route,
         {
@@ -156,20 +159,29 @@ const routes = createElement(
                 createElement(VisitorLayout),
             ),
         },
+
         createElement(Route, {
             path: '/profile',
             element: createElement(Profile),
         }),
+
         createElement(Route, {
             path: '/my-tickets',
             element: createElement(MyTickets),
         }),
+
         createElement(Route, {
             path: '/orders',
             element: createElement(Orders),
         }),
+
+        createElement(Route, {
+            path: '/favorites',
+            element: createElement(Favorites),
+        }),
     ),
 
+    // About
     createElement(Route, {
         path: '/about',
         element: createElement(
@@ -179,14 +191,24 @@ const routes = createElement(
         ),
     }),
 
+    // Event Detail
     createElement(Route, {
         path: '/events/:slug',
-        element: createElement(Home, null, createElement(EventDetail)),
+        element: createElement(
+            Home,
+            null,
+            createElement(EventDetail),
+        ),
     }),
 
+    // Events
     createElement(Route, {
         path: '/events',
-        element: createElement(Home, null, createElement(Events)),
+        element: createElement(
+            Home,
+            null,
+            createElement(Events),
+        ),
     }),
 
     // ไม่มีสิทธิ์เข้าถึง
@@ -204,25 +226,33 @@ const routes = createElement(
             code: 404,
         }),
     }),
-
 );
 
+// React Application
 createRoot(rootElement).render(
     createElement(
         StrictMode,
         null,
+
         createElement(
             BrowserRouter,
             null,
+
             createElement(
                 AuthProvider,
                 null,
-                routes,
+
+                createElement(
+                    FavoritesProvider,
+                    null,
+                    routes,
+                ),
             ),
         ),
     ),
 );
 
+// ตรวจสอบการเชื่อมต่อ Backend
 async function checkBackend() {
     try {
         const response = await fetch(

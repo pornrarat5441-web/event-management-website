@@ -10,23 +10,15 @@ import {
 import { useAuth } from '../api/AuthProvider.jsx';
 
 import SiteFooter from '../components/SiteFooter.jsx';
-import EventCard from '../components/EventCard.jsx';
+import EventResults from '../components/EventResults.jsx';
 import RoleNavbar from '../components/RoleNavbar.jsx';
-
-import { mockEvents } from '../../../backend/src/mocks/vendorMock.js';
-
-const eventDateFormatter = new Intl.DateTimeFormat('th-TH', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    timeZone: 'Asia/Bangkok',
-});
 
 export default function Home({ children }) {
 
     const { state, pathname } = useLocation();
 
     const isHomePage = pathname === '/';
+
     const navigate = useNavigate();
 
     const {
@@ -45,32 +37,29 @@ export default function Home({ children }) {
         !isCheckingSession &&
         authStatus !== 'checking' &&
         !sessionError;
-    const [searchText, setSearchText] = useState('');
-    const [query, setQuery] = useState('');
 
-    // รองรับการค้นหาจากหน้า About
-    const [searchParams] = useSearchParams();
+    const [searchParams, setSearchParams] = useSearchParams();
+
+    const query = (searchParams.get('q') ?? '').trim();
+
+    const showEventList =
+        searchParams.get('view') === 'events';
 
     const isAboutPage = Boolean(children);
-    const requestedQuery = searchParams.get('q');
-    const showEventList = searchParams.get('view') === 'events';
+
+    const [searchText, setSearchText] = useState(query);
 
     useEffect(() => {
-        if (
-            isAboutPage ||
-            (requestedQuery === null && !showEventList)
-        ) return;
+        setSearchText(query);
+    }, [query, pathname]);
 
-        const term = requestedQuery?.trim() ?? '';
-
-        setSearchText(term);
-        setQuery(term);
-
-        document
-            .getElementById('upcoming-events')
-            ?.scrollIntoView();
-
-    }, [isAboutPage, requestedQuery, showEventList]);
+    useEffect(() => {
+        if (isHomePage && (query || showEventList)) {
+            document
+                .getElementById('upcoming-events')
+                ?.scrollIntoView();
+        }
+    }, [isHomePage, query, showEventList]);
 
     const [isDocked, setIsDocked] = useState(false);
 
@@ -103,61 +92,67 @@ export default function Home({ children }) {
             const headerHeight =
                 header.getBoundingClientRect().height;
 
-            observer = new IntersectionObserver(([entry]) => {
+            observer = new IntersectionObserver(
+                ([entry]) => {
 
-                const nextDocked =
-                    entry.boundingClientRect.top <= headerHeight;
+                    const nextDocked =
+                        entry.boundingClientRect.top <= headerHeight;
 
-                if (nextDocked === docked) return;
+                    if (nextDocked === docked) return;
 
-                docked = nextDocked;
+                    docked = nextDocked;
 
-                animation?.cancel();
+                    animation?.cancel();
 
-                if (nextDocked) {
+                    if (nextDocked) {
 
-                    const source = form.getBoundingClientRect();
-                    const target = button.getBoundingClientRect();
+                        const source = form.getBoundingClientRect();
+                        const target = button.getBoundingClientRect();
 
-                    const reduceMotion = window.matchMedia(
-                        '(prefers-reduced-motion: reduce)'
-                    ).matches;
+                        const reduceMotion = window.matchMedia(
+                            '(prefers-reduced-motion: reduce)'
+                        ).matches;
 
-                    if (!reduceMotion && source.width > 0) {
+                        if (!reduceMotion && source.width > 0) {
 
-                        animation = form.animate([
-                            {
-                                transform: 'none',
-                                opacity: 1,
-                            },
-                            {
-                                transform: `translate(
-                                    ${target.left - source.left}px,
-                                    ${target.top - source.top}px
-                                ) scale(
-                                    ${target.width / source.width},
-                                    ${target.height / source.height}
-                                )`,
-                                opacity: 0,
-                            },
-                        ], {
-                            duration: 260,
-                            easing: 'cubic-bezier(.22,.8,.24,1)',
-                        });
+                            animation = form.animate(
+                                [
+                                    {
+                                        transform: 'none',
+                                        opacity: 1,
+                                    },
+                                    {
+                                        transform: `translate(
+                                            ${target.left - source.left}px,
+                                            ${target.top - source.top}px
+                                        ) scale(
+                                            ${target.width / source.width},
+                                            ${target.height / source.height}
+                                        )`,
+                                        opacity: 0,
+                                    },
+                                ],
+                                {
+                                    duration: 260,
+                                    easing: 'cubic-bezier(.22,.8,.24,1)',
+                                }
+                            );
 
+                        }
+
+                        if (form.contains(document.activeElement)) {
+                            button.focus({ preventScroll: true });
+                        }
                     }
 
-                    if (form.contains(document.activeElement)) {
-                        button.focus({ preventScroll: true });
-                    }
+                    setIsDocked(nextDocked);
+
+                },
+                {
+                    rootMargin: `-${headerHeight}px 0px 0px 0px`,
+                    threshold: [0, 1],
                 }
-
-                setIsDocked(nextDocked);
-
-            }, {
-                rootMargin: `-${headerHeight}px 0px 0px 0px`,
-                threshold: [0, 1],
-            });
+            );
 
             observer.observe(slot);
         }
@@ -180,85 +175,43 @@ export default function Home({ children }) {
         panelInputRef.current.focus();
     }
 
-    // ค้นหาจาก Navbar ทั้งหน้า Home และ About
     function searchFromPanel(value) {
 
         const term = value.trim();
 
-        dialogRef.current.close();
+        dialogRef.current?.close();
 
-        if (isAboutPage) {
+        setSearchText(term);
 
+        if (!isHomePage) {
             navigate(
                 term
-                    ? `/?q=${encodeURIComponent(term)}`
-                    : '/?view=events'
+                    ? '/events?q=' + encodeURIComponent(term)
+                    : '/events'
             );
 
             return;
         }
 
-        setSearchText(term);
-        setQuery(term);
+        setSearchParams(
+            term ? { q: term } : { view: 'events' }
+        );
 
         document
             .getElementById('upcoming-events')
             ?.scrollIntoView();
     }
-
-    function submitNavSearch(event) {
-        event.preventDefault();
-        searchFromPanel(searchText);
-    }
-
-    function chooseSuggestion(term) {
-        searchFromPanel(term);
-    }
-
-    // ค้นหาและกรองอีเวนต์จาก Mock Data
-    const searchTerm = query.trim().toLowerCase();
-    const now = Date.now();
-
-    const visibleEvents = mockEvents
-
-        .filter((event) => {
-
-            if (
-                event.status !== 'PUBLISHED' ||
-                Date.parse(event.endAt) < now
-            ) {
-                return false;
-            }
-
-            const searchableText = [
-                event.title,
-                event.shortDescription,
-                event.description,
-                event.venueName,
-                event.district,
-                event.province,
-            ].join(' ').toLowerCase();
-
-            return searchableText.includes(searchTerm);
-        })
-
-        .sort((a, b) =>
-            Date.parse(a.startAt) - Date.parse(b.startAt)
-        );
 
     function handleSearch(event) {
         event.preventDefault();
 
-        setQuery(searchText.trim());
-
-        document
-            .getElementById('upcoming-events')
-            ?.scrollIntoView();
+        searchFromPanel(searchText);
     }
 
     function clearSearch() {
         setSearchText('');
-        setQuery('');
+
+        setSearchParams({ view: 'events' });
     }
 
     const searchButton = (
@@ -272,7 +225,10 @@ export default function Home({ children }) {
             onClick={openNavSearch}
         >
             {isVendor
-                ? 'ค้นหาอีเวนต์ทั่วไป': isVisitor ? 'ค้นหาอีเวนต์': 'ค้นหางาน'}
+                ? 'ค้นหาอีเวนต์ทั่วไป'
+                : isVisitor
+                    ? 'ค้นหาอีเวนต์'
+                    : 'ค้นหางาน'}
 
             <span
                 className="eh-magnifier"
@@ -284,12 +240,11 @@ export default function Home({ children }) {
     return (
         <div className="eh-home">
 
-        {/* Navbar ตาม Role ของผู้ใช้งาน */}
-        <RoleNavbar
-            headerRef={headerRef}
-            searchButton={searchButton}
-        />
-
+            {/* Navbar ตาม Role ของผู้ใช้งาน */}
+            <RoleNavbar
+                headerRef={headerRef}
+                searchButton={searchButton}
+            />
 
             {/* Search Panel */}
             <dialog
@@ -303,6 +258,7 @@ export default function Home({ children }) {
                     }
                 }}
             >
+
                 <div className="eh-panel-content">
 
                     <div className="eh-panel-heading">
@@ -322,19 +278,21 @@ export default function Home({ children }) {
 
                     <form
                         className="eh-search"
-                        onSubmit={submitNavSearch}
+                        onSubmit={handleSearch}
                         role="search"
                     >
                         <input
                             id="nav-event-query"
                             ref={panelInputRef}
                             type="search"
+                            maxLength={100}
                             value={searchText}
                             onChange={(event) =>
                                 setSearchText(event.target.value)
                             }
                             placeholder="ชื่องาน หมวดหมู่ หรือสถานที่"
                         />
+
                         <button
                             type="submit"
                             className="eh-primary"
@@ -349,25 +307,25 @@ export default function Home({ children }) {
 
                     <ul className="grid gap-2">
 
-                        {['ดนตรี', 'อาหาร', 'เชียงใหม่'].map((term) => (
+                        {['ดนตรี', 'อาหาร', 'เชียงใหม่'].map(
+                            (term) => (
+                                <li key={term}>
 
-                            <li key={term}>
+                                    <button
+                                        type="button"
+                                        onClick={() => searchFromPanel(term)}
+                                    >
+                                        <span aria-hidden="true">
+                                            ↗{' '}
+                                        </span>
 
-                                <button
-                                    type="button"
-                                    onClick={() => chooseSuggestion(term)}
-                                >
-                                    <span aria-hidden="true">
-                                        ↗{' '}
-                                    </span>
+                                        {term}
 
-                                    {term}
+                                    </button>
 
-                                </button>
-
-                            </li>
-
-                        ))}
+                                </li>
+                            )
+                        )}
 
                     </ul>
 
@@ -389,7 +347,6 @@ export default function Home({ children }) {
                             <h1 id="home-title">
                                 ค้นหาอีเวนต์ที่คุณสนใจ
                             </h1>
-
                         </section>
 
                         {/* ช่องค้นหาบน Banner */}
@@ -398,6 +355,7 @@ export default function Home({ children }) {
                             className="eh-search-dock"
                             data-docked={isDocked}
                         >
+
                             <form
                                 ref={heroFormRef}
                                 role="search"
@@ -406,6 +364,7 @@ export default function Home({ children }) {
                                 className="eh-search"
                                 inert={isDocked}
                             >
+
                                 <label
                                     htmlFor="home-search"
                                     className="sr-only"
@@ -416,6 +375,7 @@ export default function Home({ children }) {
                                 <input
                                     id="home-search"
                                     type="search"
+                                    maxLength={100}
                                     placeholder="ชื่องาน หมวดหมู่ หรือสถานที่"
                                     value={searchText}
                                     onChange={(event) =>
@@ -431,6 +391,7 @@ export default function Home({ children }) {
                                 </button>
 
                             </form>
+
                         </div>
 
                         {/* รายการอีเวนต์ */}
@@ -456,7 +417,15 @@ export default function Home({ children }) {
                                         ? `ผลการค้นหา “${query}”`
                                         : 'อีเวนต์ที่กำลังจะถึง'}
                                 </h2>
-                                <Link to="/events" className="font-medium text-indigo-700 hover:underline">
+
+                                <Link
+                                    to={
+                                        query
+                                            ? '/events?q=' + encodeURIComponent(query)
+                                            : '/events'
+                                    }
+                                    className="font-medium text-indigo-700 hover:underline"
+                                >
                                     ดูทั้งหมด →
                                 </Link>
 
@@ -471,28 +440,11 @@ export default function Home({ children }) {
 
                             </div>
 
-                            {visibleEvents.length > 0 ? (
-
-                                <ul className="eh-event-list">
-
-                                    {visibleEvents.map((event) => (
-                                        <li key={event.id}>
-                                            <EventCard event={event} />
-                                        </li>
-                                    ))}
-
-                                </ul>
-
-                            ) : (
-
-                                <p
-                                    role="status"
-                                    className="py-10 text-slate-600"
-                                >
-                                    ไม่พบอีเวนต์ ลองค้นหาด้วยชื่อหมวดหรือสถานที่อื่น
-                                </p>
-
-                            )}
+                            <EventResults
+                                key={query}
+                                query={query}
+                                preview
+                            />
 
                         </section>
 

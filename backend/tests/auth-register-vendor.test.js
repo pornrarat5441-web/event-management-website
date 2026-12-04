@@ -312,6 +312,8 @@ describe('Auth service: registerVendor', () => {
         expect(console.error).toHaveBeenCalledWith({
             event: 'VERIFICATION_EMAIL_SEND_FAILED',
             userId: '10',
+            errorCode: undefined,
+            errorMessage: 'SMTP unavailable',
         });
     });
 });

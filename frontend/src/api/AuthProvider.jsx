@@ -1,6 +1,6 @@
-// ทุกหน้าอยู่ใต้ AuthProvider
 import {
     createContext,
+    useCallback,
     useContext,
     useEffect,
     useRef,
@@ -11,30 +11,57 @@ import { restoreSession } from './authApi.js';
 
 const AuthContext = createContext(null);
 
+const API_URL = (
+    import.meta.env.VITE_API_URL ||
+    'http://localhost:3000'
+).replace(/\/+$/, '');
+
 export function AuthProvider({ children }) {
+
     const [session, setSession] = useState(null);
     const [isCheckingSession, setIsCheckingSession] = useState(true);
     const [sessionError, setSessionError] = useState('');
-    const sessionChanged = useRef(false);   //ช่วยกันผลจากการกู้ session ที่มาช้าเขียนทับ Login หรือการล้าง session ใน React
 
+    const sessionChanged = useRef(false);
+
+    // เก็บ Session ล่าสุดสำหรับ API Request
+    const sessionRef = useRef(null);
+
+    // ป้องกัน Request ของบัญชีเก่ากระทบบัญชีใหม่
+    const sessionVersion = useRef(0);
+
+
+    // กู้ Session เมื่อเปิดหรือ Refresh เว็บไซต์
     useEffect(() => {
+
         let ignore = false;
 
         async function restore() {
+
             try {
+
                 const restoredSession = await restoreSession();
 
                 if (!ignore && !sessionChanged.current) {
+
+                    sessionRef.current = restoredSession;
+
                     setSession(restoredSession);
                 }
+
             } catch {
+
                 if (!ignore && !sessionChanged.current) {
+
                     setSessionError(
                         'ตรวจสอบสถานะเข้าสู่ระบบไม่สำเร็จ กรุณาลองรีโหลดอีกครั้ง',
                     );
                 }
+
             } finally {
+
                 if (!ignore && !sessionChanged.current) {
+
                     setIsCheckingSession(false);
                 }
             }
@@ -45,28 +72,182 @@ export function AuthProvider({ children }) {
         return () => {
             ignore = true;
         };
+
     }, []);
 
-    function startSession({ user, accessToken }) {
+
+    // เริ่ม Session หลัง Login สำเร็จ
+    const startSession = useCallback(({ user, accessToken }) => {
+
         sessionChanged.current = true;
-        setSession({ user, accessToken });
+        sessionVersion.current += 1;
+
+        const nextSession = {
+            user,
+            accessToken,
+        };
+
+        sessionRef.current = nextSession;
+
+        setSession(nextSession);
         setSessionError('');
         setIsCheckingSession(false);
-    }
 
-    function clearSession() {
+    }, []);
+
+
+    // ล้าง Session เมื่อ Logout
+    const clearSession = useCallback(() => {
+
         sessionChanged.current = true;
+        sessionVersion.current += 1;
+
+        sessionRef.current = null;
+
         setSession(null);
         setSessionError('');
         setIsCheckingSession(false);
-    }
 
-    let authStatus = 'unauthenticated';  //คำนวณจากสถานะที่มีอยู่เลย จึงไม่ต้องคอยอัปเดตแยกอีกตัว
+    }, []);
+
+
+    // ส่ง API Request ที่ต้องใช้ Access Token
+    const authenticatedFetch = useCallback(
+        async (path, options = {}) => {
+
+            if (
+                typeof path !== 'string' ||
+                !path.startsWith('/api/')
+            ) {
+                throw new Error('Invalid API path');
+            }
+
+            const currentSession = sessionRef.current;
+
+            if (!currentSession?.accessToken) {
+
+                throw new Error(
+                    'กรุณาเข้าสู่ระบบก่อนใช้งาน',
+                );
+            }
+
+            const version = sessionVersion.current;
+
+            // ตรวจว่าบัญชีไม่ได้เปลี่ยนระหว่างส่ง Request
+            function assertCurrentSession() {
+
+                if (version !== sessionVersion.current) {
+
+                    throw new DOMException(
+                        'Session changed',
+                        'AbortError',
+                    );
+                }
+            }
+
+
+            // Helper สำหรับส่ง Request พร้อม Token
+            function sendRequest(accessToken) {
+
+                const headers = new Headers(
+                    options.headers,
+                );
+
+                headers.set(
+                    'Authorization',
+                    `Bearer ${accessToken}`,
+                );
+
+                return fetch(`${API_URL}${path}`, {
+                    ...options,
+                    headers,
+                    credentials: 'omit',
+                });
+            }
+
+
+            // ส่ง Request ครั้งแรก
+            const response = await sendRequest(
+                currentSession.accessToken,
+            );
+
+            assertCurrentSession();
+
+            if (response.status !== 401) {
+                return response;
+            }
+
+
+            // ตรวจว่า 401 เกิดจาก Token หมดอายุหรือไม่
+            const error = await response.clone()
+                .json()
+                .catch(() => null);
+
+            assertCurrentSession();
+
+            if (error?.error !== 'TOKEN_EXPIRED') {
+                return response;
+            }
+
+            options.signal?.throwIfAborted();
+
+
+            // ตรวจว่า Request อื่น Refresh Token ไปแล้วหรือยัง
+            let nextSession = sessionRef.current;
+
+            if (
+                nextSession.accessToken ===
+                currentSession.accessToken
+            ) {
+
+                // ใช้ restoreSession เดิมที่ป้องกัน
+                // การยิง Refresh พร้อมกันหลาย Request
+                nextSession = await restoreSession();
+
+                assertCurrentSession();
+
+                if (
+                    !nextSession ||
+                    nextSession.user.id !== currentSession.user.id ||
+                    nextSession.user.role !== currentSession.user.role
+                ) {
+
+                    clearSession();
+
+                    return response;
+                }
+
+                sessionRef.current = nextSession;
+
+                setSession(nextSession);
+            }
+
+
+            // ส่ง Request เดิมอีกครั้งด้วย Access Token ใหม่
+            const retryResponse = await sendRequest(
+                nextSession.accessToken,
+            );
+
+            assertCurrentSession();
+
+            return retryResponse;
+        },
+
+        [clearSession],
+    );
+
+
+    let authStatus = 'unauthenticated';
+
     if (isCheckingSession) {
+
         authStatus = 'checking';
+
     } else if (session) {
+
         authStatus = 'authenticated';
     }
+
 
     return (
         <AuthContext.Provider
@@ -78,6 +259,7 @@ export function AuthProvider({ children }) {
                 sessionError,
                 startSession,
                 clearSession,
+                authenticatedFetch,
             }}
         >
             {children}
@@ -86,10 +268,14 @@ export function AuthProvider({ children }) {
 }
 
 export function useAuth() {
+
     const auth = useContext(AuthContext);
 
     if (auth === null) {
-        throw new Error('useAuth must be used inside AuthProvider');
+
+        throw new Error(
+            'useAuth must be used inside AuthProvider',
+        );
     }
 
     return auth;

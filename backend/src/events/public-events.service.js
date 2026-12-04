@@ -1,5 +1,6 @@
 //ดึงข้อมูลอีเวนต์จากฐานข้อมูล กรองข้อมูลตามเงื่อนไข และจัดรูปแบบข้อมูลให้ตรงกับ API Contract
 // เงื่อนไขอีเวนต์ที่บุคคลทั่วไปสามารถมองเห็นได้
+import { createDetailMethods } from './public-event-detail.js';
 const publicVisibility = {
     OR: [
         {
@@ -114,6 +115,21 @@ function buildWhere(query, userId, now, availableBooth) {
             OR: [
                 { title: search },
                 { short_description: search },
+                { description: search },
+                { venue_name: search },
+                { district: search },
+                { province: search },
+                {
+                    event_category_mappings_event_id_back: {
+                        some: {
+                            event_category_relation: {
+                                is: {
+                                    name: search,
+                                },
+                            },
+                        },
+                    },
+                },
             ],
         });
     }
@@ -307,5 +323,18 @@ export function createPublicEventsService({ prisma }) {
 
     return {
         listEvents,
+
+        ...createDetailMethods({
+            prisma,
+            publicVisibility,
+            summarySelect,
+            toSummary,
+        }),
     };
 }
+
+export {
+    publicVisibility,
+    summarySelect,
+    toSummary,
+};

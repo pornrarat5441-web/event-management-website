@@ -63,7 +63,7 @@ Organizer เจ้าของอีเวนต์ → have API
 - ยกเลิกบูธ/ตั๋วเองได้เฉพาะก่อนจ่าย หลังจ่ายไม่มี API ให้ผู้จองยกเลิกเอง
 - คืนเงินเต็มจำนวนต่อ payment เท่านั้น
 - ซื้อบัตรได้เฉพาะ VISITOR
-- Favorites ใช้ได้ทุก role ที่ ACTIVE
+- Favorites ใช้ในVISITOR ที่ ACTIVE
 - Check-in ใช้บัญชี Organizer เจ้าของงาน
 - Platform fee ของ MVP = 0; payout เป็นกระบวนการของทีม EventHub หน้าเว็บ Organizer อ่านผลได้
 - หน้าแผนผังใช้รูปที่ทีมเตรียมและรายการ boothCode; ยังไม่มีพิกัดหรือให้คลิกเลือกบูธบนรูป
@@ -373,7 +373,7 @@ PATCH /api/me/notifications/{notificationId}
 GET /api/events
 Authentication: Public; ถ้าส่ง token ต้องเป็น token ที่ใช้ได้
 Query optional:
-- q: ค้น title/shortDescription ไม่เกิน 100 ตัวอักษร
+- q: ค้น title, shortDescription, description, venueName, district, province หรือชื่อหมวดหมู่อีเวนต์ ไม่เกิน 100 ตัวอักษร
 - categoryId: หมวดอีเวนต์
 - province: ชื่อจังหวัด
 - status: VENDOR_OPEN, PUBLISHED, ONGOING, COMPLETED หรือ CANCELLED ค่าเดียว
@@ -404,7 +404,7 @@ EventSummary:
 
 # Get event detail
 GET /api/events/{eventId}
-Authentication: Public
+Authentication: Public; ถ้าส่ง token ต้องเป็น token ที่ใช้ได้
 - Success 200: data: EventDetail
 - EventDetail มีทุก field ของ EventSummary และเพิ่ม field ด้านล่าง
 Field	ชนิด / ความหมาย
@@ -421,7 +421,42 @@ organizer	{ id, organizationName, organizationDescription, logoUrl, websiteUrl, 
 publishedAt	datetime หรือ null
 createdAt, updatedAt	datetime
 - coverImageUrl = รูปปกงาน; floorPlanImageUrl = รูปแผนผัง; images = รูปบรรยากาศ/รูปเพิ่มเติมจาก event_images คนละหน้าที่กัน
-- Errors: 404 EVENT_NOT_FOUND รวม DRAFT และ CANCELLED ที่ไม่เคยเผยแพร่
+- Errors: 401 เมื่อส่ง token ที่ใช้ไม่ได้; 422 VALIDATION_ERROR เมื่อ eventId ไม่ถูกต้อง; 404 EVENT_NOT_FOUND รวม DRAFT และ CANCELLED ที่ไม่เคยเผยแพร่
+
+# Get event detail by slug
+GET /api/events/by-slug/{slug}
+Authentication: Public; ถ้าส่ง token ต้องเป็น token ที่ใช้ได้
+- ใช้ slug สำหรับดึงรายละเอียดอีเวนต์โดยตรงจากหน้า /events/:slug
+- ใช้เงื่อนไขการมองเห็นอีเวนต์เหมือน GET /api/events/{eventId}
+- Success 200: data: EventDetail พร้อม field shops
+
+shops:
+[
+  {
+    "id": "1",
+    "shopName": "Coffee Shop",
+    "shopDescription": "ร้านกาแฟ",
+    "logoUrl": null,
+    "boothCode": "A-01",
+    "products": [
+      {
+        "id": "1",
+        "name": "Cold Brew",
+        "imageUrl": null,
+        "price": 120
+      }
+    ]
+  }
+]
+
+- shops แสดงเฉพาะร้านค้าที่มี Vendor Application สถานะ CONFIRMED และบูธอยู่ภายในอีเวนต์นั้น
+- products แสดงเฉพาะสินค้าของร้านค้าที่ is_active = true
+- shopDescription, logoUrl, imageUrl และ price nullable
+- price เป็น number (THB); null = สอบถามราคาที่ร้าน
+- ไม่มีร้านค้าที่ได้รับการยืนยัน → shops: []
+- ร้านค้าไม่มีสินค้าที่เปิดแสดง → products: []
+- ไม่ส่งข้อมูลบัญชีผู้ใช้ ข้อมูลการชำระเงิน หรือข้อมูลภายในของร้านค้า
+- Errors: 401 เมื่อส่ง token ที่ใช้ไม่ได้; 422 VALIDATION_ERROR เมื่อ slug ไม่ถูกต้อง; 404 EVENT_NOT_FOUND รวม DRAFT และ CANCELLED ที่ไม่เคยเผยแพร่
 
 # Organizer view
 GET /api/organizer/events
@@ -1057,27 +1092,41 @@ Payout:
 ## Favorites
 # Get my favorite events
 GET /api/me/favorites
-- Authentication: ทุก role ที่ ACTIVE
+- Authentication: VISITOR ที่ ACTIVE
 - แสดงเฉพาะอีเวนต์ที่ผู้ใช้บันทึกไว้และยังมองเห็นแบบ Public
 - Backend ใช้ userId จาก token
 - เรียงตามวันที่บันทึกล่าสุดก่อน แล้ว eventId จากมากไปน้อย
+- Query: page, pageSize
+- Default: page = 1, pageSize = 20
+- pageSize สูงสุด 100
 - Success 200: data เป็นรายการอีเวนต์รูปแบบเดียวกับ
   GET /api/events พร้อม meta
 - หากยังไม่มีรายการ ให้คืน data เป็น []
+- Errors: 401, 403, 422
+
 # Save event
 PUT /api/me/favorites/{eventId}
-Authentication: ทุก role ที่ ACTIVE
+Authentication: VISITOR ที่ ACTIVE
 Body: {}
 - Event ต้องมองเห็นแบบ Public
 - Backend ใช้ userId จาก token และ eventId จาก path เป็นคู่คีย์
 - Success 200 ทั้งบันทึกครั้งแรกและกดซ้ำ:
-{ "data": { "eventId": "10", "isFavorite": true } }
+  { "data": { "eventId": "1", "isFavorite": true } }
 - ไม่สร้างรายการซ้ำ
-- Errors: 404 EVENT_NOT_FOUND
+- หากเคยบันทึกไว้แล้ว ไม่เปลี่ยน created_at เดิม
+- Errors: 401, 403, 422, 404 EVENT_NOT_FOUND
+
+# Remove favorite event
+DELETE /api/me/favorites/{eventId}
+- Authentication: VISITOR ที่ ACTIVE
+- Success 204; ไม่เคยบันทึกไว้หรือเอาออกไปแล้วก็ตอบ 204
+- สามารถนำอีเวนต์ออกจาก Favorites ได้แม้ Event จะไม่สามารถมองเห็นแบบ Public แล้ว
+- ใช้ eventId ไม่ใช่ favoriteId เพราะ favorites ใช้คู่ user_id + event_id
+- Errors: 401, 403, 422
 
 # Remove favorites event
 DELETE /api/me/favorites/{eventId}
-- Authentication: ทุก role ที่ ACTIVE
+- Authentication: VISITOR ที่ ACTIVE
 - Success 204; ไม่เคยบันทึกไว้หรือเอาออกไปแล้วก็ตอบ 204
 - ใช้ eventId ไม่ใช่ favoriteId เพราะ favorites ใช้คู่ user_id + event_id
 

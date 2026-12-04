@@ -1,31 +1,36 @@
+import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 
-import {
-    mockEvents,
-    mockVendorApplications,
-    mockVendorProducts,
-} from '../../../backend/src/mocks/vendorMock.js';
+import { getEventDetail } from '../api/eventDetailApi.js';
+import FavoriteButton from '../components/FavoriteButton.jsx';
 
 import './event-detail.css';
 
-const dateTimeFormatter = new Intl.DateTimeFormat('th-TH', {
+const date = new Intl.DateTimeFormat('th-TH', {
     dateStyle: 'long',
     timeStyle: 'short',
     timeZone: 'Asia/Bangkok',
 });
 
-const priceFormatter = new Intl.NumberFormat('th-TH', {
+const money = new Intl.NumberFormat('th-TH', {
     style: 'currency',
-    currency: 'THB',
+    currency: 'THB'
 });
 
-function EventShops({ eventId }) {
+const labels = {
+    PUBLISHED: 'เผยแพร่แล้ว',
+    VENDOR_OPEN: 'เปิดรับร้านค้า',
+    ONGOING: 'กำลังจัดงาน',
+    COMPLETED: 'จบงานแล้ว',
+    CANCELLED: 'ยกเลิกงานแล้ว',
+};
 
-    const confirmedApplications = mockVendorApplications.filter(
-        (application) =>
-            application.eventId === eventId &&
-            application.status === 'CONFIRMED',
-    );
+
+// ========================================
+// ร้านค้าและสินค้าภายในงาน
+// ========================================
+
+function EventShops({ shops }) {
 
     return (
         <section aria-labelledby="event-shops-title">
@@ -34,7 +39,7 @@ function EventShops({ eventId }) {
                 ร้านค้าภายในงาน
             </h2>
 
-            {confirmedApplications.length === 0 && (
+            {!shops.length && (
                 <p>
                     ยังไม่มีรายชื่อร้านค้าที่ได้รับการยืนยัน
                 </p>
@@ -42,130 +47,114 @@ function EventShops({ eventId }) {
 
             <div className="ed-grid ed-shop-grid">
 
-                {confirmedApplications.map((application) => {
+                {shops.map(shop => (
 
-                    const shop = application.vendorProfile;
+                    <article
+                        key={shop.id + '-' + shop.boothCode}
+                        className="ed-card ed-shop-card"
+                    >
 
-                    const products = mockVendorProducts.filter(
-                        (product) =>
-                            product.vendorProfileId === shop.id &&
-                            product.isActive,
-                    );
+                        <div className="flex items-center gap-3">
 
-                    return (
-                        <article
-                            key={application.id}
-                            className="ed-card ed-shop-card"
-                        >
+                            {shop.logoUrl && (
+                                <img
+                                    src={shop.logoUrl}
+                                    alt=""
+                                    className="h-12 w-12 rounded-full object-cover"
+                                />
+                            )}
 
-                            {/* ข้อมูลร้านค้า */}
-                            <div className="flex items-center gap-3">
+                            <div>
 
-                                {shop.logoUrl && (
-                                    <img
-                                        src={shop.logoUrl}
-                                        alt=""
-                                        className="h-12 w-12 rounded-full object-cover"
-                                    />
-                                )}
+                                <h3>{shop.shopName}</h3>
 
-                                <div>
-
-                                    <h3>{shop.shopName}</h3>
-
-                                    <p className="text-sm">
-                                        บูธ {application.boothCode}
-                                    </p>
-
-                                </div>
+                                <p className="text-sm">
+                                    บูธ {shop.boothCode}
+                                </p>
 
                             </div>
 
+                        </div>
+
+                        {shop.shopDescription && (
                             <p className="my-3">
                                 {shop.shopDescription}
                             </p>
+                        )}
 
-                            {/* Dropdown สำหรับดูสินค้า */}
-                            <details className="ed-shop-dropdown">
+                        {/* Dropdown สินค้า */}
+                        <details className="ed-shop-dropdown">
 
-                                <summary className="ed-shop-toggle">
+                            <summary className="ed-shop-toggle">
 
-                                    <span>
-                                        ดูสินค้าของร้านนี้
-                                    </span>
+                                ดูสินค้าของร้านนี้
 
-                                    <svg
-                                        className="ed-shop-chevron"
-                                        viewBox="0 0 24 24"
-                                        fill="none"
-                                        stroke="currentColor"
-                                        strokeWidth="1.8"
-                                        strokeLinecap="round"
-                                        strokeLinejoin="round"
-                                        aria-hidden="true"
-                                    >
-                                        <path d="m6 9 6 6 6-6" />
-                                    </svg>
+                                <svg
+                                    className="ed-shop-chevron"
+                                    width="20"
+                                    height="20"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="1.8"
+                                    aria-hidden="true"
+                                >
+                                    <path d="m6 9 6 6 6-6" />
+                                </svg>
 
-                                </summary>
+                            </summary>
 
-                                <div className="ed-shop-products">
+                            <div className="ed-shop-products">
 
-                                    {products.length === 0 ? (
+                                {!shop.products.length && (
+                                    <p>
+                                        ร้านนี้ยังไม่มีสินค้าที่เปิดแสดง
+                                    </p>
+                                )}
 
-                                        <p className="text-sm">
-                                            ร้านนี้ยังไม่มีสินค้าที่เปิดแสดง
-                                        </p>
+                                <ul className="ed-product-grid">
 
-                                    ) : (
+                                    {shop.products.map(p => (
 
-                                        <ul className="ed-product-grid">
+                                        <li
+                                            key={p.id}
+                                            className="ed-product-card"
+                                        >
 
-                                            {products.map((product) => (
+                                            {p.imageUrl && (
+                                                <img
+                                                    src={p.imageUrl}
+                                                    alt=""
+                                                    loading="lazy"
+                                                    className="ed-product-image"
+                                                />
+                                            )}
 
-                                                <li
-                                                    key={product.id}
-                                                    className="ed-product-card"
-                                                >
+                                            <div className="ed-product-info">
 
-                                                    {product.imageUrl && (
-                                                        <img
-                                                            src={product.imageUrl}
-                                                            alt={product.name}
-                                                            loading="lazy"
-                                                            className="ed-product-image"
-                                                        />
-                                                    )}
+                                                <h4>{p.name}</h4>
 
-                                                    <div className="ed-product-info">
+                                                <p className="ed-product-price">
+                                                    {p.price == null
+                                                        ? 'สอบถามราคาที่ร้าน'
+                                                        : money.format(p.price)}
+                                                </p>
 
-                                                        <h4>
-                                                            {product.name}
-                                                        </h4>
+                                            </div>
 
-                                                        <p className="ed-product-price">
-                                                            {priceFormatter.format(
-                                                                product.price
-                                                            )}
-                                                        </p>
+                                        </li>
 
-                                                    </div>
+                                    ))}
 
-                                                </li>
+                                </ul>
 
-                                            ))}
+                            </div>
 
-                                        </ul>
+                        </details>
 
-                                    )}
+                    </article>
 
-                                </div>
-
-                            </details>
-
-                        </article>
-                    );
-                })}
+                ))}
 
             </div>
 
@@ -173,73 +162,55 @@ function EventShops({ eventId }) {
     );
 }
 
-export default function EventDetail() {
 
-    const { slug } = useParams();
+// ========================================
+// รายละเอียดอีเวนต์
+// ========================================
 
-    const event = mockEvents.find(
-        (item) =>
-            item.slug === slug &&
-            item.status === 'PUBLISHED',
-    );
-
-    if (!event) {
-        return (
-            <section className="ed-page">
-
-                <h1>ไม่พบอีเวนต์</h1>
-
-                <Link
-                    to="/?view=events"
-                    className="ed-back"
-                >
-                    กลับไปดูอีเวนต์
-                </Link>
-
-            </section>
-        );
-    }
-
-    const organizer =
-        event.organizer ?? event.organizerProfile;
+function Details({ event: e }) {
 
     const address = [
-        event.addressLine,
-        event.district,
-        event.province,
-        event.postalCode,
+        e.addressLine,
+        e.district,
+        e.province,
+        e.postalCode
     ].filter(Boolean).join(' ');
 
     return (
-        <article className="ed-page">
-
-            <Link
-                to="/?view=events"
-                className="ed-back"
-            >
-                ← กลับไปดูอีเวนต์
-            </Link>
+        <>
 
             {/* รูปปกและชื่ออีเวนต์ */}
             <header className="ed-header">
 
-                {event.coverImageUrl && (
+                {e.coverImageUrl && (
                     <img
-                        src={event.coverImageUrl}
+                        src={e.coverImageUrl}
                         alt=""
                         className="ed-cover"
                     />
                 )}
 
-                <h1>{event.title}</h1>
+                <div className="flex items-center justify-between gap-4">
+                    <h1>{e.title}</h1>
 
-                {organizer?.organizationName && (
-                    <p>
-                        จัดโดย {organizer.organizationName}
-                    </p>
-                )}
+                    <FavoriteButton
+                        event={e}
+                        className="shrink-0"
+                    />
+                </div>
+
+                <p className="font-semibold">
+                    {labels[e.status]} · {
+                        e.categories.map(c => c.name).join(' · ')
+                    }
+                </p>
+
+                <p>
+                    จัดโดย {e.organizer.organizationName}
+                </p>
 
             </header>
+
 
             {/* วัน เวลา และสถานที่ */}
             <section
@@ -253,19 +224,15 @@ export default function EventDetail() {
 
                     <p>
                         เริ่ม{' '}
-                        <time dateTime={event.startAt}>
-                            {dateTimeFormatter.format(
-                                new Date(event.startAt)
-                            )}
+                        <time dateTime={e.startAt}>
+                            {date.format(new Date(e.startAt))}
                         </time>
                     </p>
 
                     <p>
                         จบ{' '}
-                        <time dateTime={event.endAt}>
-                            {dateTimeFormatter.format(
-                                new Date(event.endAt)
-                            )}
+                        <time dateTime={e.endAt}>
+                            {date.format(new Date(e.endAt))}
                         </time>
                     </p>
 
@@ -278,7 +245,7 @@ export default function EventDetail() {
                     <h2>สถานที่</h2>
 
                     <p>
-                        {event.venueName || 'รอประกาศสถานที่'}
+                        {e.venueName || 'รอประกาศสถานที่'}
                     </p>
 
                     {address && <p>{address}</p>}
@@ -287,25 +254,177 @@ export default function EventDetail() {
 
             </section>
 
-            {/* รายละเอียดอีเวนต์ */}
-            {event.description && (
+
+            {/* เกี่ยวกับงาน */}
+            {(e.description || e.shortDescription) && (
+
                 <section>
 
                     <h2>เกี่ยวกับงาน</h2>
 
                     <p className="whitespace-pre-line">
-                        {event.description}
+                        {e.description || e.shortDescription}
                     </p>
 
                 </section>
+
             )}
 
-            {/* ร้านค้าและสินค้าภายในงาน */}
-            <EventShops
-                key={event.id}
-                eventId={event.id}
-            />
+
+            {/* ภาพบรรยากาศ */}
+            {e.images.length > 0 && (
+
+                <section>
+
+                    <h2>ภาพบรรยากาศ</h2>
+
+                    <div className="ed-grid">
+
+                        {e.images.map(i => (
+
+                            <img
+                                key={i.id}
+                                src={i.imageUrl}
+                                loading="lazy"
+                                alt={i.altText || ''}
+                                className="w-full rounded-xl"
+                            />
+
+                        ))}
+
+                    </div>
+
+                </section>
+
+            )}
+
+
+            {/* แผนผังงาน */}
+            {e.floorPlanImageUrl && (
+
+                <section>
+
+                    <h2>แผนผังงาน</h2>
+
+                    <img
+                        src={e.floorPlanImageUrl}
+                        loading="lazy"
+                        alt={'แผนผัง ' + e.title}
+                        className="w-full rounded-xl"
+                    />
+
+                </section>
+
+            )}
+
+
+            {/* ร้านค้าภายในงาน */}
+            <EventShops shops={e.shops} />
+
+        </>
+    );
+}
+
+
+// ========================================
+// โหลดข้อมูลจาก API
+// ========================================
+
+function DetailPage({ slug }) {
+
+    const [result, setResult] = useState(null);
+    const [attempt, setAttempt] = useState(0);
+
+    useEffect(() => {
+
+        const controller = new AbortController();
+
+        getEventDetail(slug, controller.signal).then(
+
+            event => {
+                if (!controller.signal.aborted) {
+                    setResult({ event });
+                }
+            },
+
+            () => {
+                if (!controller.signal.aborted) {
+                    setResult({ error: true });
+                }
+            },
+        );
+
+        return () => controller.abort();
+
+    }, [slug, attempt]);
+
+    return (
+        <article className="ed-page">
+
+            <Link
+                className="ed-back"
+                to="/events"
+            >
+                ← กลับไปดูอีเวนต์
+            </Link>
+
+
+            {/* Loading */}
+            {!result && (
+                <p role="status">
+                    กำลังโหลดรายละเอียดอีเวนต์…
+                </p>
+            )}
+
+
+            {/* Error */}
+            {result?.error && (
+
+                <div>
+
+                    <p role="alert">
+                        โหลดรายละเอียดอีเวนต์ไม่สำเร็จ
+                    </p>
+
+                    <button
+                        className="eh-primary mt-4"
+                        type="button"
+                        onClick={() => {
+                            setResult(null);
+                            setAttempt(n => n + 1);
+                        }}
+                    >
+                        ลองอีกครั้ง
+                    </button>
+
+                </div>
+
+            )}
+
+
+            {/* Event Not Found */}
+            {result?.event === null && (
+                <h1>ไม่พบอีเวนต์</h1>
+            )}
+
+
+            {/* Event Detail */}
+            {result?.event && (
+                <Details event={result.event} />
+            )}
 
         </article>
+    );
+}
+
+export default function EventDetail() {
+
+    const { slug } = useParams();
+
+    return (
+        <DetailPage
+            key={slug}
+            slug={slug}
+        />
     );
 }

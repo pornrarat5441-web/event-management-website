@@ -16,6 +16,7 @@ import { createAccessTokenService } from './auth/access-token.js';
 import { createOrganizerEventsService } from './events/organizer-events.service.js';
 import { createVendorCategoriesService } from './categories/vendor-categories.service.js';
 import { createPublicEventsService } from './events/public-events.service.js';
+import { createFavoritesService } from './favorites/favorites.service.js';
 
 const port = Number(process.env.PORT || 3000);
 
@@ -53,6 +54,11 @@ const publicEventsService =
         prisma,
     });
 
+const favoritesService =
+    createFavoritesService({
+        prisma,
+    });
+
 const app = createApp({
     checkDatabase: () =>
         prisma.$queryRaw`SELECT 1`,
@@ -69,6 +75,7 @@ const app = createApp({
     organizerEventsService,
     vendorCategoriesService,
     publicEventsService,
+    favoritesService,
 });
 
 app.listen(port, 'localhost', (error) => {
