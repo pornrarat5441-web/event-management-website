@@ -41,7 +41,13 @@ export function errorHandler(error, req, res, next) {
             code: isKnownError ? appError.code : 'INTERNAL_SERVER_ERROR',
         });
     }
-
+    // ให้ Frontend รออย่างน้อย 1 วินาที
+    // ก่อนลองส่งคำขอเดิมอีกครั้ง
+    if (
+        appError.code === 'REQUEST_IN_PROGRESS'
+    ) {
+        res.setHeader('Retry-After', '1');
+    }
     res.setHeader('Cache-Control', 'no-store');
 
     return res.status(status).json({
