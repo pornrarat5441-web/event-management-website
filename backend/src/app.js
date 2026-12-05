@@ -24,6 +24,10 @@ export function createApp({
     authConfig,
     organizerEventsService,
     vendorCategoriesService,
+    publicEventsService,
+    favoritesService,
+    ticketOrdersService,
+    ticketsService,
 }) {
 
     const app = express();
@@ -178,6 +182,28 @@ export function createApp({
             organizerEventsService,
         }));
     }
+
+    // My Tickets และ Ticket Detail
+    if (ticketsService) {
+
+        if (!authService) {
+
+            throw new Error(
+                'Tickets routes require authService',
+            );
+        }
+
+        app.use(
+            '/api',
+
+            createTicketsRouter({
+                authService,
+                ticketsService,
+            }),
+        );
+    }
+
+    
 
     app.use((req, res, next) => {
         next(
