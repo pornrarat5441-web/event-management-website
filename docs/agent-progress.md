@@ -1,5 +1,42 @@
 # EventHub Agent Progress
 
+## M3 — Organizer Setup & Vendor Features
+
+วันที่ 6 ธันวาคม 2026 (Asia/Bangkok). M3 ผ่าน exit gate ในขอบเขต Organizer Setup & Vendor Features และหยุดที่ checkpoint. เริ่มจาก M2 documentation checkpoint `f4189367245750a5cbf3ff47b2398d5d357c7c37` ซึ่งมี implementation `85184f80657546600f1e4739dfbc1eafac796980`. Branch `feat/agent-final-integration` สะอาดก่อนเริ่ม. GitHub heads ทั้ง 10 รายการตรงกับ cached refs ทั้งก่อนเริ่มและก่อนปิด checkpoint โดย `main` ยังอยู่ที่ `8835884a5fbd0f9f8f0be8e21f0135825c4faab6`. ไม่มี ref ใหม่จาก Developer B หรือ Gemini ให้ integrate. Implementation commits คือ Backend `9b67fcf5fc18d8690911a5d1e676c40c7885d830` และ UI/Chrome `a4756343779b832b0fcf13b42980609e1599a8a5`. ใช้ `git log -1 -- docs/agent-progress.md` ดู SHA ของ documentation checkpoint.
+
+### งาน M3
+
+- **Vendor** ปรับ `vendor-profiles` และ `vendor-products` ให้ category replacement เป็น atomic, validate HTTPS และราคา, mutation ผูกกับ profile เจ้าของ. เปิด public shop/product routes ตาม C02 และแสดง active product ใน Event Detail เดิม. `vendorApi.js`, `vendorBoothApi.js` และหน้าร้านเดิมรองรับค้นหา/กรอง/แบ่งหน้าและข้อมูลบูธจากเซิร์ฟเวอร์. `vendor-booking-eligibility.js` ใช้ C03/C11 กับ discovery และ application backend. Legacy application reads ใช้รูปเดิม.
+- **Organizer** `organizer-events.{routes,service}.js` ใช้ owner-scoped profile/event/booth/ticket/application reads. UI เดิม 14 paths ต่อผ่าน `organizerApi.js`, `useOrganizerResource.js` และ Organizer workspace ที่ใช้ Navbar/Sidebar เดิม. หน้า finance/analytics แสดงสถานะรอเชื่อมระบบ. Organizer event publication ใช้ advisory key และ event lock. UI ยืนยันก่อน publish, ใช้ key เดิมเมื่อ response หาย และอ่านสถานะใหม่จาก Backend.
+- **ความปลอดภัยและฐานข้อมูล** เอา payment initiation path ของทั้งสอง role เข้าสู่ containment เดียวกันและปิดการคืน payment QR. Webhook ยัง 503. เพิ่ม 7 method/path entries เป็น 53 รวม `GET /` (52 ใต้ `/api`). Frontend paths 40, schema 30 models, migrations 3. การตรวจ migrate ใช้คลัสเตอร์ใหม่แบบ loopback. [รายละเอียด API, coverage และ lock ordering](agent-audit.md#m3--organizer-setup-และ-vendor-features)
+- **Tests/fixtures** เพิ่ม `organizer-vendor.integration.js`, `seed-m3-browser.mjs`, `m3-organizer-vendor-browser.mjs`. ขยาย isolated runner และ fixture cleanup เดิม. [วิธีรันและเตรียม back-office data](local-integration-testing.md)
+
+### คำสั่งและผลทดสอบ
+
+Node 26.9.0, npm 11.19.1, PostgreSQL 18.6, Prisma 7.10.1 และ Chrome 158.0.8127.108 บน macOS.
+
+| Exact command | Exit / ผล |
+| --- | --- |
+| `git status -sb -uall`, `git log -1 --format='%H %s' -- docs/agent-progress.md`, `git diff --name-status f418936..HEAD` | 0. Baseline ตรงกับ checkpoint M2 ก่อนแก้ |
+| `git ls-remote --heads origin` | 128 จาก DNS ใน sandbox. อ่าน refs หลังอนุญาตออก 0 |
+| `npm_config_cache=/private/tmp/eventhub-m0.5bmL8y/npm-cache bash backend/integration/run-local-m2.sh integration` (ระหว่างทำงาน) | รอบแรก 1 จาก assertion รูป query Organizer owner. คืนรูป relation filter เดิมและรันซ้ำออก 0, ordinary 298 และ PostgreSQL 48 ก่อนเพิ่ม expired-hold case |
+| `npm_config_cache=/private/tmp/eventhub-m0.5bmL8y/npm-cache bash backend/integration/run-local-m2.sh m3-browser` | 0. Chrome M3 **9 กลุ่มผ่าน / 0 failed / 0 skipped** |
+| `NODE_OPTIONS=--trace-deprecation npm_config_cache=/private/tmp/eventhub-m0.5bmL8y/npm-cache bash backend/integration/run-local-m2.sh all` | 0. Backend **298 ผ่าน** ใน 25 files, PostgreSQL จริง **49 ผ่าน** ใน 3 files (Auth 10, M2 25, M3 14), Chrome M2 **14 กลุ่มผ่าน**. 0 failed / 0 skipped |
+| `npm --prefix frontend run lint` | 0 |
+| `VITE_API_URL=http://127.0.0.1:3000 npm --prefix frontend run build -- --mode audit` | 0. 98 modules, JS 494.99 kB / gzip 135.09 kB |
+| `git -c core.whitespace=cr-at-eol diff --check f418936..HEAD` | 0. ตรวจ staged diff แต่ละ commit และเก็บ CRLF เดิมของ API contract |
+
+Runner ใช้ `npm ci --prefer-offline --ignore-scripts --no-audit --no-fund --fetch-retries=0` ในสำเนา backend. เรียก `npm test`, `npm run lint` และ `npx --no-install vitest run --config vitest.integration.config.js` ภายใต้ test env และ isolated DB guards. Prisma รัน `npx --no-install prisma validate --config prisma.test.config.ts`, `generate`, `migrate deploy`, `migrate status` และ `migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code` กับ config เดียวกัน. Browser ใช้ Chrome CDP + Vite + Express + PostgreSQL จริง.
+
+- คำเตือน `pg` เรื่อง query ซ้อนยังเกิด. Trace ผ่าน `PgTransaction.performIO/queryRaw` ใน `@prisma/adapter-pg` และ interpreter ของ generated Prisma client. การทดสอบ row locks รอ transactions คนละ connection และตรวจ persisted state หลัง commit. ยังต้องติดตาม driver compatibility ก่อน pg 9.
+- รอบ Chrome M3 ระหว่างพัฒนาจบ exit 1 จากการจำลอง Enter บน mobile retry button และจากการหา Profile link ก่อนเข้า Organizer sidebar. ปรับ check แยก keyboard focus กับ retry action และทดสอบ navigation ผ่านเส้นทางจริง.
+
+### Acceptance และ resume
+
+- **Complete and verified ในขอบเขต M3** T10/T11/T13/T14/T17/T18/T26–T31/T39/T47/T50/T55. Registration compatibility และ session regressions จากชุดเดิมให้หลักฐานสำหรับ T02. T51 ครอบ Visitor regression ใน Chrome จากบัญชี fixture.
+- **Partially implemented** T32–T35 reservation lifecycle, T41–T42 Organizer review, T49 งานการเงิน/analytics, T52 Vendor payment flow, T53 Organizer review และ T56 release-wide accessibility/browser coverage. **Out of scope** Organizer Event/Inventory CRUD ตาม C18, persisted expiry worker, payment activation, refund/payout, check-in, SMTP จริงและ deployment.
+- เมื่ออนุมัติ M4 ให้เริ่มจาก static eligibility ใน `vendor-booking-eligibility.js` และ lock order ของ `vendor-applications.service.js` เทียบ ticket order locks ก่อนเพิ่ม matching release/expiry worker. รักษา payment containment จน M5. Legacy Vendor application consumers และ C19 ยังรอตัดสิน migration ตาม [agent-decisions.md](agent-decisions.md). C07/C09/C12/C13/C14/C16 ยังอยู่ตาม milestone ที่กำหนด.
+
 ## M2 — Complete Public & Visitor
 
 อัปเดต 6 ธันวาคม 2026 (Asia/Bangkok). M2 ผ่านการตรวจในขอบเขต Public & Visitor และหยุดที่ checkpoint. เริ่มบน `feat/agent-final-integration` จาก checkpoint `f5f8807c74398e0a67897b6b016eed99e99ceb7a` ซึ่งรวม M1 implementation `aaf5af9712606a52e651bbb9da5cfdad425a212e`. ยืนยัน GitHub 10 heads ก่อนแก้และก่อน checkpoint รอบสุดท้าย โดย `main` อยู่ที่ functional base `8835884a5fbd0f9f8f0be8e21f0135825c4faab6`. Working tree สะอาดก่อนเริ่มและไม่มี commit ของทีมเพิ่มจาก checkpoint ที่อนุมัติ. Implementation SHA `85184f80657546600f1e4739dfbc1eafac796980`. ใช้ `git log -1 -- docs/agent-progress.md` ดู SHA ของ documentation checkpoint.

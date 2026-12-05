@@ -302,3 +302,37 @@ Checkpoint เริ่ม `f5f8807` หลัง M1. หลักฐานใ�
 - Booking ได้ advisory key → event row → ticket type row → ตรวจช่วงขาย/สถานะ/ประวัติผู้ใช้และความจุ → สร้าง order/item → issuer ล็อก order ใน transaction เดียว. PostgreSQL suite รอให้สอง transaction ติด event lock จริงก่อนปล่อย และตรวจ order/item/ticket คง 1 ใบสำหรับ same account, last type และ last event-wide seat.
 - Cancellation ได้ advisory key → order row → pending/payment rows ตามลำดับ ID → recheck ขอบเวลา/paid status → เปลี่ยน payment/order และเก็บ replay. ทดสอบ same key ชนกัน, different keys, rollback หลังแก้ attempt, capacity release และ late/paid/wrong-owner rejection. ลำดับข้าม reservation/payment เมื่อ pipeline เปิดยังเป็นงาน M4/M5.
 - ไม่มี schema หรือ migration ใหม่. Unpaid legacy pending ที่ไม่มี deadline ใช้การฉายสถานะในการอ่านและ fail closed สำหรับการชำระ/ออกตั๋ว/ยกเลิก การทดสอบใช้ fixture เท่านั้น จึงไม่มีการนับหรือแก้ legacy rows บน Neon.
+
+## M3 — Organizer Setup และ Vendor Features
+
+ฐานตรวจคือ M2 documentation checkpoint `f4189367245750a5cbf3ff47b2398d5d357c7c37` รวม implementation `85184f80657546600f1e4739dfbc1eafac796980`. GitHub heads ทั้ง 10 รายการตรงกับ cached refs ก่อนเริ่ม จึงไม่มี diff ใหม่จาก Developer B หรือ ref ของ Gemini ให้ตรวจเพิ่ม. [มติ C03/C04/C11/C18](agent-decisions.md#มติที่เจ้าของอนุมัติสำหรับ-m3) ระบุพฤติกรรมที่ใช้กับ M3.
+
+| Requirement | ก่อน M3 | หลัง M3 | Source, API และหลักฐาน | ขอบเขตที่เหลือ |
+| --- | --- | --- | --- | --- |
+| R09 Vendor discovery | Partially implemented | Complete and verified สำหรับ C03 | `events/vendor-booking-eligibility.js` ใช้ร่วมใน list/ID/slug/booths และ POST application. ใช้ exact active category, nullable time boundary และ positive booth ก่อน count. Vendor Search ส่ง query, pagination, วันที่, category และจังหวัดให้ Backend. T27 | การรับประกันผลเมื่อธุรกรรมการจองและ payment แข่งกันอยู่ใน M4–M5 |
+| R10 Vendor profile/products | Partially implemented | Complete and verified สำหรับ C03 และ M3 | `vendor-profiles`, `vendor-products`, `vendorApi.js`, `vendorShopEdit.jsx`, `vendorProduct.jsx` และ Event Detail shop projection. ใช้ HTTPS URL, scoped product writes, pagination และ private/public projection. T02/T14/T17/T26/T52 | ระดับหมวดย่อยสำหรับการเลือกใหม่ยังใช้เกณฑ์ signup เดิม |
+| R11 Booths/applications | Partially implemented | Partially implemented | Vendor / Organizer reads, scoped application detail, status filter, positive booth availability, reapplication ของ unpaid/released fixtures. `public-booths.js` และ `vendor-applications.service.js`. T30/T32–35/T41–42/T52 | M4 persisted expiry, matching release, concurrency และ legacy migration. M6 review/refunds |
+| R12 Organizer events | Mock implementation ใน UI และมี list/detail API เดิม | Complete and verified สำหรับ M3 | `organizer-events.{routes,service}.js`, `OrganizerOwnedEvents.jsx`, `OrganizerWorkspace.jsx` และ pages เดิมใช้ profile/owned data. Dashboard ใช้ upcoming query, History กรอง COMPLETED/CANCELLED, inventory/tickets/apps ใช้ scope ผ่าน profile relation. T10/T11/T28–31/T49/T53 | Analytics ใน M7 |
+| R13 Organizer provisioning/publication | Conflicting implementation | Complete and verified สำหรับ C04/C18 | Existing seed แสดง back-office pattern, Organizer profile read, dedicated publish action และ UI. Shared idempotency + event row lock; ทดสอบ retry, wrong owner, rollback, concurrent, published visibility และ C03. T29 | Event CRUD, Inventory CRUD และ generic status changes เป็น Out of scope ตามมติเจ้าของ |
+| R22/R23 Role UI/shared infrastructure | Partially implemented | Partially implemented | Role guards, AuthProvider, Favorites และ session behavior เดิม, mounted Organizer navigation, no-store reads, payment containment และ isolated runner. T10/T39/T47/T50/T51/T55/T56 | Release-wide E2E, SMTP จริงและ cross-browser verification ใน M8 |
+
+### API inventory ที่เปลี่ยนใน M3
+
+| Method และ path | Auth / scope | Contract |
+| --- | --- | --- |
+| GET `/api/vendors/:vendorProfileId` | Public สำหรับร้าน ACTIVE ที่มี CONFIRMED application ตรงกับบูธใน public event | 200 shop DTO, 404 VENDOR_NOT_FOUND, 422 invalid ID |
+| GET `/api/vendors/:vendorProfileId/products` | Public ใช้กฎเดียวกับ shop profile | Active products เท่านั้น, `meta` เดิมตาม page/pageSize, 404/422 |
+| GET `/api/me/organizer-profile` | ACTIVE ORGANIZER จาก user ID | 200 approved non-financial profile, 404 ORGANIZER_PROFILE_NOT_FOUND |
+| GET `/api/organizer/events/:eventId/booths` | ACTIVE ORGANIZER เจ้าของงาน | `meta`, zones, boothTypes, storedStatus, currentApplicationId และ deadline. 404 งาน, 422 filter IDs ต่างงาน |
+| GET `/api/organizer/events/:eventId/ticket-types` | ACTIVE ORGANIZER เจ้าของงาน | Capacity logic เดียวกับ public, เพิ่ม DRAFT และ storedStatus. 404/422 |
+| GET `/api/organizer/events/:eventId/vendor-applications` | ACTIVE ORGANIZER เจ้าของงาน | `meta`, status filter, organizerNote, paymentStatus/refundStatus. 404 event, 422 query |
+| POST `/api/organizer/events/:eventId/publish` | ACTIVE ORGANIZER เจ้าของงาน ตรวจซ้ำภายใน transaction/replay | UUID key + strict `{}`; 200 authoritative DTO, 409 in-progress/invalid state, 422 readiness/invalid key และ 404 owner mismatch |
+
+รวม 53 mounted method/path entries จาก 46 ใน M2 ตามวิธีนับเดิมที่รวม `GET /`. เฉพาะ `/api` มี 52 entries. Existing Organizer list ยังคง `pagination: { page, limit, hasNextPage }` และรองรับ `status`, `q`, `upcoming`. Existing public Vendor detail/booths เพิ่ม advisory eligibility และ booths รองรับ `bookableForMe` ของ Vendor โดยไม่เพิ่ม route. Private reads ใช้ no-store. การเริ่มชำระและ webhook คืน 503 และ private payment read คืน `qrPayload: null`. Routes React ทั้ง 40 เส้นทางใช้ URL เดิม. Organizer ทั้ง 14 route ใช้ owner-scoped data หรือสถานะยังไม่เปิดใช้งานในหน้า finance/analytics. `vendorEvent.jsx` และ `vendorEventPreview.jsx` ยังเป็น dev source ที่ไม่มี mounted route/import จาก SPA. `/vendors/:id` ยังเป็นหน้า management ที่มี Vendor guard.
+
+### ความสมบูรณ์ของข้อมูลและขอบเขต M4
+
+- Category replacement ล็อกแถว Vendor Profile ก่อน ตามด้วย category rows แบบ FOR SHARE เรียง ID แล้วเปลี่ยน mappings และ profile ใน transaction เดียว. Tests ตรวจ rollback หลัง write และ category changes ไม่มีผลย้อนหลังกับ application เดิม. Existing active child mapping เก็บไว้ได้ การเพิ่มหมวดย่อยใหม่ใช้เกณฑ์ signup เดิม.
+- Publication ล็อก advisory key ตาม user/method/path/key ก่อน event row จากนั้นตรวจ readiness, update และเก็บ response ใน transaction เดียว. Replays ตรวจ actor/ownership ภายใน transaction. Booking ตั๋วใน M2 ใช้ event lock เดียวกัน จึง serialize กับการ publish. Booth application ยังใช้ booth lock เดิมและตรวจ server time อีกครั้งหลังได้ lock. Cross-domain lock order และ release worker ยังเป็นงาน M4.
+- Organizer reads แสดง projected status พร้อม stored status. การค้นหา รายการบูธ การจอง และ readiness ของงานตรวจความสัมพันธ์ของประเภทบูธ โซน และใบสมัครที่ถือบูธ เพื่อกันข้อมูลที่ผูกผิดอีเวนต์. Hold ที่จองซ้ำต้องอ้างถึงงานและบูธเดิมและไม่มีหลักฐานชำระ. Refund ที่เสร็จแล้วต้องมีการปล่อย physical booth ก่อนจองใหม่. หลักฐานครอบคลุม static/read behavior และธุรกรรมที่ระบุ. Schema 30 models และ migrations 3 รายการเดิม.
+- Vendor application amount ยังอ่านจาก `booth_types.price`. Payment attempt service เดิมอ้างราคานั้นตอนสร้าง attempt ส่วน M3 ปิด initiation. งาน M4/M5 ต้องกำหนด immutable amount snapshot และ lock graph. Legacy `GET /api/vendor/applications` ยังมี caller ใน `vendorReserve.jsx`, `vendorHistory.jsx`, `vendorPayment.jsx` ผ่าน `getVendorApplicationsDetail`. ต้องย้าย raw nested booth/event/payments/refunds และสถานะ projected ไปยัง canonical APIs โดยรักษา UI state กับ C19.

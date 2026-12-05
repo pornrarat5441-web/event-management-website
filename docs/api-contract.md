@@ -5,7 +5,7 @@ version 1.0
 <!--
 Stack: HTML + JavaScript + Tailwind + Vite → Node.js + Express → Prisma → PostgreSQL
 ไม่มี ADMIN role/API ในเว็บหลัก; Organizer และ Event ถูก provision จาก back-office
-Organizer account ที่ระบบเตรียมให้เป็น ACTIVE, ไม่ทำ OTP registration และ contract ล่าสุดถือว่า must_change_password = false
+Organizer ที่ระบบเตรียมให้เป็น ACTIVE ใช้ Login/Recovery เดิม ตาม C04. Prisma ไม่มี must_change_password และไม่ต้องเพิ่ม field นี้
 Auth: access JWT อายุประมาณ 15 นาทีอยู่ใน frontend memory; refresh token เป็น opaque token ใน HttpOnly cookie, มี rotation/session storage
 API base คือ /api, JSON ใช้ camelCase, DB ใช้ snake_case, path ใช้ kebab-case
 ID แบบ bigint ส่งผ่าน API เป็น decimal string
@@ -254,7 +254,7 @@ Request ใช้ข้อมูลบัญชีเหมือน Visitor แ
 Organizer: ทีม EventHub เตรียมให้
 - ไม่มี POST /api/admin/organizers ในเว็บหลัก
 - ทีมเตรียม users role ORGANIZER, accountStatus ACTIVE และ organizer_profiles
-- ไม่ใช้ OTP สมัคร และไม่บังคับเปลี่ยนรหัสผ่านครั้งแรก; ถ้ายังมี must_change_password ใน Database ให้เป็น false
+- บัญชี Organizer ที่ provision ใช้รหัสผ่านจาก back-office และเข้าสู่ระบบได้โดยไม่ผ่าน OTP registration หรือขั้นเปลี่ยนรหัสผ่านครั้งแรก (C04)
 - Organizer ใช้ Login/Logout/Forgot Password เหมือนบัญชีอื่นได้
 
 # Verify email
@@ -380,7 +380,7 @@ Query optional:
 - status: VENDOR_OPEN, PUBLISHED, ONGOING, COMPLETED หรือ CANCELLED ค่าเดียว
 - startFrom, startTo: ISO 8601 กรอง startAt แบบรวมขอบเขต; startFrom ต้องไม่เกิน startTo
 - endFrom: ISO 8601 กรอง endAt แบบรวมขอบเขต ใช้แสดงงาน PUBLISHED ที่ยังไม่จบบน Home
-- bookableForMe=true|false: default false; true ใช้ได้เฉพาะ VENDOR ที่ ACTIVE กรองงานที่ category ตรง ยังอยู่ในช่วงจอง และมีบูธ AVAILABLE จริง
+- bookableForMe=true|false: default false; true ใช้ได้กับ ACTIVE VENDOR ที่มีโปรไฟล์. กรอง C03 ก่อนนับและแบ่งหน้า: VENDOR_OPEN หรือ PUBLISHED, ก่อนเริ่มงาน, bookingStartAt ≤ now < bookingEndAt (null คือไม่มีขอบนั้น), exact ID ของหมวด ACTIVE ที่อยู่ใน allowlist และมีบูธราคามากกว่าศูนย์ที่จองได้. Allowlist ว่างไม่ให้สิทธิ์
 - Visibility (C02) ใช้ก่อนนับและแบ่งหน้า รวม list, detail, ticket types และ booths
   - PUBLISHED, ONGOING และ COMPLETED เป็น public
   - CANCELLED เป็น public เมื่อ published_at มีค่า
@@ -461,7 +461,7 @@ shops:
 - products แสดงเฉพาะสินค้าของร้านค้าที่ is_active = true
 - shopDescription, logoUrl, imageUrl และ price nullable
 - price เป็น number (THB); null = สอบถามราคาที่ร้าน
-- ไม่มีร้านค้าที่ได้รับการยืนยัน → shops: []
+- shops แสดงแยกตาม CONFIRMED application/booth ของร้าน ACTIVE ในงาน public. VENDOR_OPEN และงานที่ไม่มีร้านตามเงื่อนไขคืน shops: []
 - ร้านค้าไม่มีสินค้าที่เปิดแสดง → products: []
 - ไม่ส่งข้อมูลบัญชีผู้ใช้ ข้อมูลการชำระเงิน หรือข้อมูลภายในของร้านค้า
 - Errors: 401 เมื่อส่ง token ที่ใช้ไม่ได้; 403 เมื่อบัญชีไม่ ACTIVE; 422 VALIDATION_ERROR เมื่อ slug ไม่ถูกต้อง; 404 EVENT_NOT_FOUND เมื่อไม่พบหรือ role ไม่มีสิทธิ์เห็นตาม C02
@@ -469,12 +469,25 @@ shops:
 # Organizer view
 GET /api/organizer/events
 - Authentication: ORGANIZER
-- Query optional: status ตาม enum ของ events; q ค้นชื่อสูงสุด 100 ตัวอักษร
-- Success 200: data: EventSummary[] เฉพาะงานตัวเอง รวม DRAFT; เรียงเหมือน Public
+- Query optional: page, limit, status (ค่าเดียวหรือคั่นด้วย comma), q (ชื่อ/สถานที่ ≤100), upcoming=true. ปกติเรียง createdAt และ id จากใหม่ไปเก่า; upcoming เรียงตาม startAt/id จากน้อยไปมากและกรองงานที่จะเริ่มในอนาคต ยกเว้น CANCELLED/COMPLETED
+- Success 200: { data, pagination: { page, limit, hasNextPage } } เฉพาะงานตนเอง รวม DRAFT
 GET /api/organizer/events/{eventId}
 - Authentication: ORGANIZER เจ้าของงาน
-- Success 200: data: EventDetail รวมงานที่ยัง DRAFT
+- Success 200: data: OrganizerEvent รวมงาน DRAFT, organizerProfileId, images, categories, floor plan, ช่องเวลาจอง/ขาย และ publishedAt
 - Errors: 404 EVENT_NOT_FOUND
+
+# Organizer profile
+GET /api/me/organizer-profile
+- ACTIVE ORGANIZER, scope จาก authenticated user. ส่งชื่อองค์กร คำอธิบาย โลโก้ เว็บไซต์ และข้อมูลติดต่อของโปรไฟล์
+- 404 ORGANIZER_PROFILE_NOT_FOUND เมื่อยังไม่มีโปรไฟล์. ข้อมูลบัญชีรับเงินเป็น scope ของ M6
+
+# Dedicated Organizer publication (C04/C18)
+POST /api/organizer/events/{eventId}/publish
+- ACTIVE ORGANIZER เจ้าของ event; Idempotency-Key (UUID), JSON body {} เท่านั้น
+- DRAFT หรือ VENDOR_OPEN → PUBLISHED เมื่อข้อมูลบังคับ เวลา และโครงสร้าง inventory ถูกต้อง. การเผยแพร่ไม่เปลี่ยนเวลาเปิดรับ Vendor
+- 200 { data: OrganizerEvent }. การส่ง key เดิม replay ผลเดิม. คำขอใหม่สำหรับ PUBLISHED ตอบ 200 พร้อม publishedAt เดิม
+- 400 VALIDATION_ERROR สำหรับ event ID ผิดรูปแบบ, 404 EVENT_NOT_FOUND เมื่อไม่พบหรือไม่ใช่เจ้าของ, 409 INVALID_STATE สำหรับสถานะอื่น, 409 REQUEST_IN_PROGRESS เมื่อ key เดิมยังประมวลผล, 422 EVENT_NOT_READY สำหรับข้อมูล/เวลาไม่พร้อม. Body/key ไม่ถูกต้องตอบ 422, media type ไม่ถูกต้องตอบ 415
+- การเตรียม Event/Inventory เป็นหน้าที่ back-office. Public Organizer API รองรับ read และ dedicated publication ตามมติ C18
 
 # Get categories
 GET /api/event-categories
@@ -491,16 +504,16 @@ GET /api/organizer/events/{eventId}/booths
 Authentication: ต้องเข้าสู่ระบบด้วยบัญชี ORGANIZER เจ้าของอีเวนต์
 - ใช้ดูรายการบูธและสถานะการจองของงานตนเอง รวมถึงงานที่ยังเป็น DRAFT
 - Query optional: status, zoneId, boothTypeId; status ใช้ enum ของบูธด้านล่าง
-- Success 200: data: OrganizerBooth[] พร้อม meta
-- Errors: 404 EVENT_NOT_FOUND
+- Success 200: { data: OrganizerBooth[], zones, boothTypes, meta }; zone/type filter ต้องมาจากงานเดียวกัน
+- Errors: 404 EVENT_NOT_FOUND; 422 VALIDATION_ERROR เมื่อ filter ผิด
 
 # Get booths information
 GET /api/events/{eventId}/booths
 Authentication: Public; VENDOR_OPEN ใช้ bearer ของ ACTIVE VENDOR ตาม C02
 - Event ที่ไม่พบหรือมองไม่เห็นตอบ 404 EVENT_NOT_FOUND
 - ใช้แสดงรายการบูธของอีเวนต์ เพื่อให้ Vendor ดูราคาและสถานะก่อนเลือกบูธจากรายการ
-- Query optional: status, zoneId, boothTypeId
-- เรียง boothCode แล้ว id; ใช้รูปแบบเดียวกันทั้ง Public และ Organizer
+- Query optional: status, zoneId, boothTypeId, page, pageSize. ACTIVE Vendor ใช้ bookableForMe=true เพื่อกรองเฉพาะบูธที่ผ่าน C03 ก่อนแบ่งหน้า; เมื่อใช้ bearer ของ Vendor ส่ง zones, vendorBooking.blockedBy และ canBook ของแต่ละบูธด้วย
+- เรียง boothCode แล้ว id; pagination ใช้ meta
 - Success 200: data: Booth[] พร้อม meta
 - Errors: 404 EVENT_NOT_FOUND; filter ของอีกงานหรือไม่ถูกต้อง → 422 VALIDATION_ERROR
 Booth:
@@ -525,7 +538,7 @@ Booth:
 - vendor แสดงเฉพาะเมื่ออนุมัติ CONFIRMED แล้ว เป็น { id, shopName, logoUrl }; logoUrl nullable
 - ไม่เอาชื่อร้านไปเขียนทับ boothName เจ้าของบูธดูจาก application ที่ CONFIRMED
 - Public ไม่คืน heldByApplicationId, ข้อมูลผู้กำลังจอง หรือข้อมูลส่วนตัวของร้านที่ยังไม่ผ่านอนุมัติ
-- OrganizerBooth มี field ของ Booth และเพิ่ม currentApplicationId, holdExpiresAt ทั้งคู่ nullable; currentApplicationId คือใบสมัครที่กำลังผูกบูธอยู่ ไม่ใช่ใบสมัครเก่าที่จบไปแล้ว
+- OrganizerBooth เพิ่ม storedStatus, currentApplicationId และ holdExpiresAt. currentApplicationId เป็นใบสมัครที่ผูกกับบูธและงานเดียวกัน. สถานะที่ฉายจากเวลาถือสิทธิ์หมดไม่ได้บันทึกลง DB จาก GET
 
 # Get floor plan
 GET /api/events/{eventId}
@@ -570,7 +583,7 @@ Request:
 - Success 201: data: Application; Location /api/vendor-applications/{id}
 - Errors: 404 EVENT_NOT_FOUND, 404 BOOTH_NOT_FOUND, 403 VENDOR_CATEGORY_NOT_ALLOWED, 409 BOOKING_NOT_OPEN, 409 BOOTH_UNAVAILABLE
 3. ทำการจ่ายเงินไปก่อน
-POST /api/payments ส่ง vendorApplicationId ตามหมวด Payments
+เมื่อผ่าน M5 ให้ POST /api/payments พร้อม vendorApplicationId ตามหมวด Payments. ระหว่าง M3 endpoint ตอบ 503
 - Backend เป็นคนสร้าง/อัปเดตข้อมูลชำระเงิน และสร้าง notifications เมื่อมีผลที่ยืนยันแล้ว
 - ไม่ให้หน้าเว็บเรียก POST notifications หรือ POST payout_items
 - payout_items สร้างตอนทำ settlement ไม่ใช่ทุกครั้งที่ขอ QR
@@ -601,7 +614,7 @@ Application:
 - applicationMessage, rejectionReason, paymentDueAt, paymentId, refundId และเวลาอื่นนอกจาก createdAt/updatedAt nullable
 - paymentDueAt ใน Response เป็นข้อมูลคำนวณ: ตอน PENDING_PAYMENT อ่านจาก holdExpiresAt ของบูธที่ยังถือโดย application นี้ หลังจบ hold คืน null ไม่ต้องเพิ่ม column เพียงเพื่อ Response นี้
 - paymentId ใช้รายการ PAID ถ้ามี มิฉะนั้นใช้รายการ PENDING หรือรายการล่าสุด; refundId ใช้รายการคืนเงินของ payment นั้น ถ้ามี
-- Application สำหรับ Vendor ไม่คืน organizerNote; OrganizerApplication เพิ่ม organizerNote แบบ string/null
+- Application สำหรับ Vendor ไม่คืน organizerNote; OrganizerApplication เพิ่ม organizerNote, paymentStatus และ refundStatus ของ payment/refund ที่ API เลือก ทั้งหมด nullable
 - สถานะ: PENDING_PAYMENT, PAYMENT_EXPIRED, PAID_PENDING_REVIEW, CONFIRMED, REJECTED, CANCELLED
 
 # Get my applications
@@ -624,7 +637,7 @@ Body: {}
 - Success 200: data: Application; ถ้ายกเลิกไปแล้วตอบข้อมูลเดิมได้
 - Errors: 404 APPLICATION_NOT_FOUND, 409 INVALID_STATE, 409 RESERVATION_EXPIRED
 
-# List applications for Organizer to approve or reject
+# Organizer application list (M3 read, M6 review)
 GET /api/organizer/events/{eventId}/vendor-applications
 - Authentication: ORGANIZER เจ้าของงาน
 - Query optional: status; ไม่ส่ง = ทุกสถานะ; หน้าอนุมัติใช้ status=PAID_PENDING_REVIEW
@@ -709,7 +722,7 @@ Authentication: VENDOR
 - แก้ได้เฉพาะ shopName, shopDescription, logoUrl, coverImageUrl, contactEmail, contactPhone, addressLine, province, businessRegistrationNo, taxId, categoryIds
 - shopName 1–200 ตัวอักษร; businessRegistrationNo ≤100, taxId ≤30, province ≤100; description/addressLine ≤5,000
 - field อื่นใช้กติกา General Rules; ล้างค่าได้ยกเว้น shopName และ categoryIds
-- categoryIds ใช้กติกา Register; เปลี่ยนชุดทั้งหมดเมื่อส่งมา
+- categoryIds เมื่อส่งจะเปลี่ยนชุดพร้อมกันใน transaction ใช้ 1–20 ID ที่ active และไม่ซ้ำ. เลือก top-level ใหม่ได้ตาม Register, หมวดย่อยที่ผูกไว้ก่อนแล้วเก็บต่อได้ขณะที่หมวดยัง active
 - Backend ตรวจ category eligibility ใหม่ทุกครั้งที่สร้างใบสมัคร; การแก้ profile ไม่แก้ eventId/boothId/status ของใบสมัครเดิม และไม่ทำให้ใบสมัครเดิมได้รับอนุมัติอัตโนมัติ
 - Success 200: data: VendorProfile
 - Errors: 422 VALIDATION_ERROR
@@ -718,6 +731,7 @@ Authentication: VENDOR
 GET /api/vendors/{vendorProfileId}/products
 - Authentication: Public
 - Vendor ต้องมองเห็นแบบ Public ตามกติกา Vendor profile
+- Query optional: page, pageSize; เรียง createdAt/id จากใหม่ไปเก่า
 - Success 200: data: Product[] พร้อม meta แสดงเฉพาะ isActive=true
 - Errors: 404 VENDOR_NOT_FOUND
 GET /api/me/vendor-products
@@ -821,7 +835,7 @@ TicketType:
 # Organizer view ticket types
 GET /api/organizer/events/{eventId}/ticket-types
 - Authentication: ORGANIZER เจ้าของงาน
-- Success 200: data: TicketType[] พร้อม meta รวม DRAFT; เรียงเหมือน Public
+- Success 200: data: TicketType[] พร้อม meta รวม DRAFT; เพิ่ม storedStatus แยกจากสถานะตามจำนวนที่จองได้. ใช้สูตรและลำดับเดิมของ Public
 - Errors: 404 EVENT_NOT_FOUND
 
 ## Ticket Orders
@@ -967,7 +981,7 @@ Authentication: ORGANIZER เจ้าของงาน
 # Create payment
 POST /api/payments
 Authentication: VENDOR เจ้าของ application หรือ VISITOR เจ้าของ order; ส่ง Idempotency-Key
-- ข้อจำกัด M2: การเริ่ม ticketOrder payment ตอบ 503 PAYMENT_PROVIDER_UNAVAILABLE จนกว่า M5 ผ่าน; การยืนยัน webhook ยังปิดตาม M1
+- ข้อจำกัด M3: การเริ่มชำระทั้งค่าตั๋วและบูธตอบ 503 PAYMENT_PROVIDER_UNAVAILABLE หลังผ่าน role, key และ body validation. ตัวอย่าง lifecycle ด้านล่างมีผลเมื่อ sandbox M5 ผ่าน
 Request ของบูธ:
 { "vendorApplicationId": "301" }
 Request ของตั๋ว:
@@ -1015,7 +1029,7 @@ Payment:
 4. หน้าเว็บอ่านผลด้วย API นี้ ไม่ใช้ PATCH payments เพื่อบอกว่าจ่ายแล้ว
 GET /api/payments/{paymentId}
 - Authentication: ผู้จ่ายเจ้าของ payment หรือ ORGANIZER เจ้าของอีเวนต์ที่เกี่ยวข้อง
-- Success 200: data: Payment; สำหรับ Organizer ให้ qrPayload=null และไม่คืน QR ของผู้จ่าย
+- Success 200: data: Payment; M3 ให้ qrPayload=null สำหรับทุก role และอนุญาตให้อ่านเฉพาะสถานะที่มีสิทธิ์
 - Frontend poll ได้ทุก 3–5 วินาทีเมื่อหน้า payment ยังเปิด; หยุดเมื่อได้ผลสิ้นสุดหรือออกจากหน้า
 - Errors: 404 PAYMENT_NOT_FOUND
 

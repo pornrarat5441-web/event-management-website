@@ -39,3 +39,25 @@ VITE_API_URL=http://127.0.0.1:3000 npm --prefix frontend run build -- --mode aud
 | Frontend lint/build | ตรวจแยกจาก Vite dev browser run. โค้ด `VITE_API_URL` ใน build command เป็น loopback fixture URL |
 
 Chrome suite ครอบ desktop และ mobile viewport 390px ใน scope ที่ระบุใน progress report. การเชื่อมไฟล์ env ของ Neon, delivery อีเมล, trusted payment, E2E ทุก browser และ integration หลัง deploy เป็นงานตรวจแยกตาม milestone.
+
+## ชุด Organizer และ Vendor ของ M3
+
+```bash
+# Backend ordinary tests, lint, PostgreSQL integration (M1–M3) และ Chrome M2 regression
+bash backend/integration/run-local-m2.sh all
+
+# Chrome M3 ด้วยคลัสเตอร์และ API loopback ใหม่ เพื่อใช้ rate limiter เดิมในทั้งสองชุด
+bash backend/integration/run-local-m2.sh m3-browser
+
+# ตรวจที่มาของคำเตือน pg
+NODE_OPTIONS=--trace-deprecation bash backend/integration/run-local-m2.sh integration
+```
+
+`organizer-vendor.integration.js` ใช้ fixture และ identity guard ร่วมกับ M2. ชุดนี้ตรวจ profile/category rollback, Product owner-scope, public shop visibility, expiry projection, publication rollback, event row lock และ idempotency replay ที่เกิดขึ้นจริง. Browser mode M3 ใช้ DevTools client และ proxy เดิม พร้อม `seed-m3-browser.mjs` และ `m3-organizer-vendor-browser.mjs`. Proxy ทำให้ response การ publish สูญหายหลัง server commit เพื่อยืนยัน retry. Negative-path fixture อีกส่วนจำลอง HTTP error เพื่อยืนยัน retry ของ Organizer UI. Desktop และ mobile ใช้ Chrome; การตั้งค่า browser อื่นและ SMTP จริงอยู่ใน release verification.
+
+## การเตรียม Organizer และอีเวนต์ผ่าน back-office
+
+- สำหรับการทดสอบ ใช้ isolated runner ข้างต้น. สคริปต์เดิมใน `backend/prisma/seeds/` คือ `organizer.js`, `events.js`, `tickets.js` และ category SQL. Organizer seed ตรวจ role/profile เมื่อพบ email เดิมและใช้รหัสผ่านจาก env. Dataset เดิมเป็น demo fixture. ก่อนใช้ seed แยกต้องตรวจ database host, name และตัวตนคลัสเตอร์ด้วยขั้นตอนเดียวกับ runner และใช้เฉพาะฐานที่ตั้งใจเตรียม.
+- ในงานจริง ทีม EventHub สร้างผู้ใช้ ORGANIZER สถานะ ACTIVE และโปรไฟล์ผ่าน back-office แล้วระบุ `organizer_profiles.id` ลง `events.organizer_profile_id`. ตรวจ email ซ้ำและ slug ซ้ำก่อนบันทึก. ส่งรหัสผ่านเริ่มต้นผ่านช่องทางที่กำหนดและใช้ flow login/recovery เดิม.
+- เตรียมวันเริ่ม/สิ้นสุดและขอบเวลาเปิดจอง/ขายตามแผน แล้วผูก event categories, images, floor plan, allowed Vendor categories, zones, booth types, booths และ ticket types กับ event ที่ถูกต้อง. Event ที่ไม่ต้องการบูธหรือบัตรเผยแพร่ได้ถ้าข้อมูลบังคับครบ. ตรวจ zone และ booth type อยู่ในงานเดียวกันก่อนนำข้อมูลเข้า.
+- Organizer ใช้หน้า Event Detail เพื่อ publish งานที่ได้รับมอบหมาย ส่วนการเปิด VENDOR_OPEN และการเตรียม event/inventory ใช้ back-office ตาม C04/C18.

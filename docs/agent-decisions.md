@@ -23,12 +23,21 @@
 | C08 | จองได้เมื่อประเภท ON_SALE และผ่านช่วงขาย event/type, event start และ capacity ทั้งสองระดับ. คงสถานะ SOLD_OUT ที่บันทึกไว้. นับ CONFIRMED + pending ที่ deadline ยังไม่ถึงและไม่ปรับ quantity_total. Paid pending ใหม่ใช้ deadline backend; deadline ที่ถึงหรือขาดให้ปฏิเสธ payment/fulfillment/cancel และไม่กันความจุ. Legacy anomalies แสดงสถานะหมดอายุสำหรับการอ่านโดยไม่แก้ row | ticket-order/ticket-type queries และ order history/detail/countdown. T18/T20/T21/T24/T25 เฉพาะพฤติกรรมก่อน persisted worker M4 |
 | C10 | หนึ่งใบต่อ ACTIVE Visitor ต่อ event แม้เปลี่ยน ticket type หรือ key. Live pending กันคำขอใหม่; unpaid cancelled/expired อนุญาตให้จองใหม่เมื่อมีที่ว่าง. Confirmed/issued/used/refunded และประวัติที่พบการชำระแล้วกันการจองซ้ำ. เก็บประวัติและรอมติ refund/rebooking ใน M6 | booking checks ภายใต้ event/type locks, ticket issuance เดิม. T19/T20/T21/T22/T24 |
 
+## มติที่เจ้าของอนุมัติสำหรับ M3
+
+อนุมัติวันที่ 6 ธันวาคม 2026 (Asia/Bangkok) ตาม M3 Final Implementation Authorization บน M2 checkpoint `f4189367245750a5cbf3ff47b2398d5d357c7c37`.
+
+| ID | มติที่อนุมัติ | ขอบเขตและหลักฐาน |
+| --- | --- | --- |
+| C03 | Vendor ที่ ACTIVE และมีโปรไฟล์จองได้ทั้ง VENDOR_OPEN และ PUBLISHED ก่อนเริ่มงาน เมื่อ `[bookingStartAt, bookingEndAt)` ยังเปิด. ขอบ null หมายถึงไม่มีข้อจำกัดด้านนั้น. ต้องตรง exact ID ของหมวด ACTIVE, allowlist ว่างไม่ให้สิทธิ์, บูธต้องเป็นของงานและราคามากกว่าศูนย์ | Discovery, booths และ direct application. T27/T32–35 เฉพาะ static eligibility. Registration รับเฉพาะ top-level แต่ PATCH เดิมรับ child ที่ active ด้วย จึงใช้ top-level สำหรับการเลือกใหม่ และเก็บ child mapping เดิมจนกว่าจะมีมติเพิ่มเติม |
+| C04 | ทีม EventHub provision Organizer, ownership, event และ inventory ผ่าน back-office. Organizer ที่ ACTIVE ใช้ auth ปกติ และไม่มีข้อบังคับ OTP registration หรือเปลี่ยนรหัสครั้งแรก | T02/T29. Historical ERD field `must_change_password` และข้อเสนอ Organizer self-provisioning ถูกแทนที่ด้วยมตินี้ |
+| C18 | Organizer อ่านโปรไฟล์และข้อมูลของงานที่ได้รับมอบหมาย รวม booths, categories, tickets, applications และ floor plan. การเปลี่ยนสถานะที่อนุมัติใน M3 คือ publish จาก DRAFT/VENDOR_OPEN เท่านั้น ผ่าน dedicated owner-scoped idempotent action; repeat รักษา `publishedAt` | T11/T28–31/T49. ข้อกำหนด Event/Inventory CRUD และ open/unpublish/cancel แบบทั่วไปเดิมเป็น Out of scope. Review/financial actions ไป M6 และ check-in/analytics ไป M7 |
+| C11 | Vendor จองได้หลายบูธในงานเดียว แอปพลิเคชันหนึ่งรายการอ้างถึงบูธเดียว และแต่ละบูธมี reservation ที่มีผลได้หนึ่งรายการ. จองใหม่ได้เมื่อ hold ที่ไม่ชำระสิ้นสุดและบูธพร้อม หรือ refund เสร็จพร้อมปล่อยบูธ; เก็บ record เดิม | T32–35 เฉพาะ behavior ที่ตรวจใน M3. Persisted expiry, matching release, price snapshot และ cross-domain locking อยู่ใน M4–M5 |
+
 ## กติกาธุรกิจที่รอยืนยัน
 
 | ID | นโยบายที่รอเจ้าของ | ช่วงที่ต้องตัดสิน |
 | --- | --- | --- |
-| C03 / C11 | จองหลัง publish, active category/allowlist และขอบเวลา, จำนวนบูธต่อร้านกับ reapply | M3–M4 (T27/T32–35) |
-| C04 / C18 | Organizer account provisioning, first-login policy, ผู้มีสิทธิ์แก้ event/inventory | M3 (T28–31) |
 | C09 / C13 | Trusted sandbox model, currency/exact amount, late captures, refund/release/payout/cancellation/fees | M4–M6 (T35–45) |
 | C12 | QR validity window, check-in states, scan method/attendee fields | M7 (T46–47) |
 | C07 / C14 / C16 / C19 | Pagination และ legacy Vendor list migration, analytics/contact scope, deployment/SMTP | ดูข้อเสนอและ affected test IDs ใน M0 audit |
