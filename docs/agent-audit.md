@@ -1,0 +1,266 @@
+# EventHub M0 — Full Repository Audit
+
+ตรวจวันที่ 5 ธันวาคม 2026 (Asia/Bangkok) บน `feat/agent-final-integration` ที่ `c0c04b7e881638efe2d6a7580c94a549ca46be0e` โดย functional baseline เท่ากับ `8835884a5fbd0f9f8f0be8e21f0135825c4faab6` บน GitHub `main` ผู้ดูแลยังต้องยืนยัน ref ที่จะใช้ต่อและระบุ SHA ของ Gemini หากมีงานเพิ่มเติม ผลการรันและคำสั่งอยู่ใน [agent-progress.md](agent-progress.md#ผล-baseline)
+
+## Git และขอบเขตหลักฐาน
+
+| Ref / commit | ผลตรวจ |
+| --- | --- |
+| GitHub `main`, cached `origin/main`, local `main` | ตรงกันที่ `8835884` จาก `git ls-remote --heads origin`; SHA ทั้ง 10 heads ตรงกับ cached refs จึงใช้ history ในเครื่องได้โดยไม่ต้องอัปเดต refs |
+| `feat/agent-final-integration` | สะอาดก่อนเริ่ม, ไม่มี upstream, ahead `main` 1 commit (เอกสาร 7 ไฟล์), behind 0; ใช้ branch เดิมสำหรับ M0 |
+| Developer A | `341661a` public events/favorites, `16a50fc`–`f2ca62e` idempotency, `88c2c67` ticket APIs และ `a6e9b04` UI booking, order history, cancellation อยู่ใน base |
+| Developer B | `5624085` รวม `4374119`, `f8cdbc6`, `88e549e` และสาย Organizer (`ec94906`); `8835884` เป็น commit ล่าสุดบน main ของ Nikita หลัง handoff และอยู่ใน base; `cc4737f` ของ `vendorManagement` เป็น ancestor ผ่าน `309f5e4` |
+| ส่วนต่างจาก technical handoff `5624085..8835884` | 29 ไฟล์, +4,906/−470: mounts `app.js/server.js`, `public-booths.js`, `payments/*`, `vendor-products/*`, `vendor-profiles/*`, `vendorApplication/*`, router และ Vendor UI/clients; เพิ่ม root package/lock; ไม่พบ schema, migration หรือ test ใหม่ใน commit นี้ |
+| Gemini | มีงานใหม่ตามชุดข้างต้นที่ตรวจ source ได้ แต่ Git แสดงผู้ลง commit เป็น Nikita และไม่มี head หรือ commit metadata ที่แยกงาน Gemini ได้อย่างน่าเชื่อถือ งาน Gemini ที่อยู่นอก ref ที่ตรวจยังไม่ทราบ (C17); ขอ ref/SHA หรือเจ้าของยืนยันว่างานทั้งหมดอยู่ใน `8835884` |
+| งานแยกในเครื่อง | `feat/frontend-auth` และ `backup-after-merge` ที่ `a866ab9` มี `1194eba`, `bd3cf3b`, `a866ab9` ซึ่งไม่อยู่ใน base; มีไฟล์ UI/auth รุ่นเก่าและการแก้ `app.js` ที่ทับเส้นทางปัจจุบัน จึงต้องยืนยันว่ามีส่วนใดต้องเก็บก่อนนำมาใช้; stash เดิม `f08fb85` คงไว้ ส่วน `recovery-my-work` เป็น ancestor |
+| Remote refs ที่อยู่นอก base | `origin/amy/api-contract` และ `origin/nn-study`; contract ที่ตรวจคือรุ่นใน HEAD (แก้ล่าสุด `341661a`) ไม่รวม branch เก่าเข้ามาอัตโนมัติ |
+
+อ่าน `AGENTS.md`, master, `api-contract.md`, `auth-handoff.md`, `frontend-handoff.md`, `technical-handoff.md` (ชื่อจริงของ code handoff), design system, ERD DBML, Prisma schema/migrations, package/lockfiles, README, routes/clients และ suites ที่เกี่ยวข้อง เอกสารสามฉบับ handoff ให้หลักฐานย้อนหลัง ส่วน inventory ด้านล่างอ้าง source ณ SHA ที่ตรวจ ไม่พบ `agent-audit.md` หรือ `agent-progress.md` เดิม
+
+## สถานะตาม §3.3 ของ master
+
+- **Complete and verified** — ครบตามขอบเขตที่ระบุในแถว และมีหลักฐานปัจจุบันครบ
+- **Implemented but not verified** — มี implementation แต่ยังตรวจไม่ครบ
+- **Partially implemented** — ขาด slice, guard หรือการเชื่อมต่อที่จำเป็น
+- **Mock implementation** — ข้อมูลหรือผลใน runtime มาจาก mock
+- **Missing implementation** — ค้นทั้ง source และ mounts แล้วยังไม่พบ
+- **Conflicting implementation** — source, เอกสาร, การทดสอบ หรือ API ต่างกัน
+- **Out of scope** — เจ้าของระบุให้ตัดออกจาก MVP
+
+P0 = ความปลอดภัยและความถูกต้องของ baseline, P1 = เส้นทาง MVP หลัก, P2 = งานสนับสนุน, P3 = ความพร้อม deploy; Txx เป็น scenario ID ใน master ไม่ใช่จำนวน test cases
+
+## Requirement coverage
+
+| ID / Role | ผลที่ต้องได้และหลักฐานใน source | Status | หลักฐานปัจจุบัน / ช่องว่าง | ความเสี่ยง / milestone / ผู้ยืนยัน |
+| --- | --- | --- | --- | --- |
+| R01 Guest/ทุก role | Home/About/Events/Detail, `public-events.service`, `public-event-detail` และ API clients | Conflicting implementation | Smoke list ว่างผ่าน; T13–14 ยังขาด fixture, `VENDOR_OPEN` C02, dedicated event category API ไม่มี | P1 M2 เจ้าของตัดสิน visibility |
+| R02 Visitor/Vendor, pre-login | `auth.routes`, `auth.service`, register/verify/resend UI; Vendor join หมวดจริง | Implemented but not verified | T01–04 มี unit/HTTP บางส่วนและ real Vendor register/rollback; ยังขาด browser OTP, concurrent verify/resend และ SMTP จริง | P1 M1 ใช้ auth เดิม |
+| R03 ทุกบัญชี | Login/me/refresh/logout/reset ใน `auth.service`; `AuthProvider` | Partially implemented | T05–08 backend บางส่วนมี unit/HTTP/PG; UI forgot/reset ไม่มี และ T09 multi-tab/browser ยังไม่รัน | P0 M1 C05/C15 |
+| R04 Visitor | Favorites router/provider/button ใช้ API จริง | Conflicting implementation | T15 mock HTTP/service ผ่านตาม VISITOR-only; role ชนหลักฐานเดิม C01; T16 browser ยังขาด | P1 M2 เจ้าของยืนยัน |
+| R05 ทุกบัญชี | Visitor โปรไฟล์อ่านจาก session, Vendor มี GET/PATCH, Organizer mock | Partially implemented | T17 ไม่มี account edit ของ Visitor/Organizer ที่ตรวจได้; ช่อง editable ต้องอิง contract | P2 M2–M3 |
+| R06 Public | `GET /api/events/:eventId/ticket-types`, `select-ticket.jsx` | Conflicting implementation | T18 unit ผ่านบางส่วน; visibility สืบทอด C02 และต้องเทียบ predicate กับ order | P1 M2 C02/C08 |
+| R07 Visitor | สร้าง order, free issuance, list/detail, unpaid cancel | Partially implemented | T19–24 มี HTTP mocks/utils/cancel service; ยังขาด PG booking/capacity/cancel และ paid UI/expiry | P0 M2/M4/M5 |
+| R08 Visitor | `tickets.service`, My Tickets/Detail/QR | Implemented but not verified | T23/T47 service ทดสอบ own/filter/QR; ยังขาด DB/UI reload และ E2E | P1 M2/M7 |
+| R09 Vendor | Search `bookableForMe`, eligibility + booth availability | Conflicting implementation | T27 ยังไม่มี current dedicated suite; mapping ไม่ตรวจ active category และขอบเวลาค้นหา/จองต่างกัน C03 | P1 M3 |
+| R10 Vendor | `vendor-profiles`, `vendor-products`, shop/edit CRUD UI | Partially implemented | T26 มี HTTP GET profile; ยังขาด PATCH, CRUD, ownership/real DB และ public Vendor endpoints ตามสัญญา | P1 M3 |
+| R11 Vendor/Organizer | `public-booths`, `vendor-applications`, Vendor detail/reservation/history จริง | Partially implemented | T32–35 ไม่พบ suite เฉพาะ; Organizer inventory/review mock; expiry ยัง lazy และ locks ขัดกัน | P0 M3/M4–M6 C11 |
+| R12 Organizer | List/detail ที่ `organizer-events` มี owner scope; UI dashboard/my events mock ไม่มี role guard | Partially implemented | T11/T28 unit/HTTP/PG ผ่านบางส่วน; T10/T49 browser ยังขาด | P0 M1 guard / M3 เชื่อม API |
+| R13 Organizer/back office | Event/Ticket/Booth reads บางส่วน; seed Organizer/event/ticket | Conflicting implementation | T29–31 ยังไม่มี write API/flows; master ขอ setup ผ่าน web บางส่วน แต่ contract กำหนด back office (C04, C18) | P1 M3 เจ้าของตัดสิน |
+| R14 Organizer | รายการและ review ใน Organizer UI ใช้ mock; ไม่มี approve/reject API/service | Missing implementation | T41–42 ยังไม่มี transition และเหตุผล reject/refund ที่ persist | P1 M6 |
+| R15 Visitor/Vendor/Organizer | `payments/*` ทั้งสอง domain; Vendor สร้าง/อ่าน QR | Conflicting implementation | T36–40 ยังไม่มี suite; sandbox flag/trust, expiry/late payment และ Visitor UI ขาด (C09) | P0 M1 containment ที่อนุมัติ / M5 |
+| R16 System | order/payment status projection; booth ทำ lazy cleanup ตอนจองซ้ำ | Partially implemented | T25/T35 ยังไม่มี expiry worker, reconciliation/restart และ boundary/lock tests | P0 M4 |
+| R17 ผู้จ่าย/Organizer | Refund model/DTO และหน้ารายการ mock | Partially implemented | T42–44 ขาด refund mutation, completion, matching booth release, late compensation | P0 M6 C09/C13 |
+| R18 Organizer | Payout/payout items schema และหน้า mock | Mock implementation | T45 ไม่มี settlement service หรือ authorized APIs | P0 M6 C13 |
+| R19 Organizer | `tickets.checked_in_at`/USED ใน schema | Missing implementation | T46 ไม่มี check-in/attendees API/UI หรือ atomic verification | P1 M7 C12 |
+| R20 ทุกบัญชี | `notifications` และสร้างหนึ่งจุดใน Vendor webhook | Partially implemented | T48 ขาด own list/mark-read, UI และ dedupe/rollback evidence | P2 M6–M7 |
+| R21 ทุกบัญชี | Visitor order/ticket history และ Vendor history จริง; Organizer history/analytics จาก mock | Partially implemented | T23/T34 บางส่วน; T49 ยังไม่มี authorized aggregates/E2E | P2 M7 |
+| R22 ทุกบัญชี | RoleNavbar/layouts/ProtectedRoute และ theme | Partially implemented | T10/T49/T56 ขาด Organizer guards, legacy Vendor mock route, responsive/keyboard/browser | P0 M1; QA M8 |
+| R23 System | Request IDs/errors, Zod, bearer/session guards, idempotency + migrations | Partially implemented | T12/T22/T50 มีหลักฐานบางส่วน; contract drift, locks, frontend lint และ package advisories | P0 M1/M4/M8 |
+| R24 System | README สั้น, frontend env example, seed scripts และ local test config | Partially implemented | T51–56 ขาด browser role journeys, deployment/runbook/TLS/SMTP/sandbox setup, prod/staging identity ตามขอบเขต | P1 M8 |
+| N01 System | Application invariants และ SQL locks บางเส้นทาง | Partially implemented | T20/T33/T39/T45/T46 ขาด DB proofs | P0 M2/M4–M7 |
+| N02 System | Helmet/CORS, auth session/roles, schema validation | Partially implemented | T05–12 บางส่วน; payment trust และ advisory เป็น release gates | P0 M1/M5/M8 |
+| N03 System | Error handler, transactional replay; expiry บางจุดอ่านอย่างเดียว | Partially implemented | T22/T25/T35/T39 restart/rollback ขาด | P0 M4–M5 |
+| N04 System | ใช้ stack เดิมและ service ร่วม | Partially implemented | T50 frontend lint และ contract/aliases ยังต้อง reconcile | P1 M1/M8 |
+| N05 System | List หลัก paginate; legacy application list ดึงทั้งหมด; Vendor poll | Partially implemented | T13/T34/T49 DB index/profile, polling lifecycle และปริมาณข้อมูลยังไม่วัด | P2 M3/M7 |
+| N06 System | Native form labels/theme บางส่วน | Implemented but not verified | T56 ยังไม่ทดสอบ keyboard, contrast, mobile และ QR readability | P3 M8 |
+| N07 System | `error-handler.js`, requestId/health; DB health log error object | Partially implemented | T12/health ผ่านบางส่วน; ตรวจ safe log ใน failure และ finance monitoring เพิ่ม | P2 M1/M8 |
+| N08 System | Lockfiles, clean install, isolated migrate; deployment docs ขาด | Partially implemented | T54–55 ผ่านความเข้ากัน schema บนเครื่อง; ยังขาด env/runbook, deploy smoke | P1 M8 |
+| N09 System | M0 ใช้ branch เดิมและฐานหลักฐานร่วม | Complete and verified | รอบนี้ทำเฉพาะ M0; `git diff`/checkpoint และแผน resume | P3 คง workflow นี้ |
+| N10 System | DB safety guards, FK/finance status models | Partially implemented | T55 guard ชื่อ DB ไม่แยก host เอง; retention/job ขาด; ตรวจ data directory ใน audit ก่อน migrations | P0 M4/M8 |
+| Scope | Live payment/payout, Admin UI, public Organizer signup, production deploy ในรอบนี้ | Out of scope | Master §1/§14 และขอบเขต M0 | เจ้าของระบุไว้ |
+
+## Full mounted API inventory
+
+45 explicit method/path entries from `backend/src/app.js` plus routers wired with all real services by `server.js`. Express also handles implicit HEAD for GET and CORS preflight; catch-all gives `404 ROUTE_NOT_FOUND`. Global middleware adds request ID, Helmet, CORS with configured credentials, 64 KiB JSON, cookies, API rate limiting and standard error handler. Protected APIs use bearer JWT, session and ACTIVE account validation (`require-auth` → auth service) plus explicit role middleware. In the table, `K` requires UUID `Idempotency-Key` and uses shared transactional replay. IDs are positive decimal BigInt strings where the listed router validates them. Shared errors include 401/403 for invalid auth/role, 400/422 for request errors, 429 for throttling. Columns list endpoint-specific behavior. Every row is mounted (yes).
+
+| Method / full path | Router (under `backend/src`) | Role/ownership | Input → response / errors | Persistence/lock, replay | UI / tests | Status |
+| --- | --- | --- | --- | --- | --- | --- |
+| GET `/` | app | Public | Text 200 | None | None | Implemented but not verified |
+| GET `/api/health` | app | Public | 200 status | None | entry status / app HTTP + smoke | Complete and verified |
+| GET `/api/health/db` | app | Public | 200 connected / 503 unavailable | SELECT 1 | app HTTP + local PG smoke | Complete and verified |
+| GET `/api/vendor-categories` | app, categories | Public | 200 data/meta | Active categories; includes child rows if active | Vendor signup/edit / empty PG smoke | Implemented but not verified |
+| POST `/api/auth/register/visitor` | auth | Guest | strict account body → 201; duplicate/email errors | user + OTP transaction; SMTP after commit | register / T01 partial | Implemented but not verified |
+| POST `/api/auth/register/vendor` | auth | Guest | account/shop/category body → 201; invalid category/duplicate | user/profile/joins/OTP atomic; SMTP after commit | register-vendor / unit + PG | Implemented but not verified |
+| POST `/api/auth/verify-email` | auth | Pre-login | email + OTP → 200; invalid/expired/attempts | OTP/account transaction | verify-email / T03 partial | Implemented but not verified |
+| POST `/api/auth/resend-verification-otp` | auth | Pre-login, Origin | email → 200; rate/cooldown | OTP invalidation + issue, SMTP | verify-email / T04 partial | Implemented but not verified |
+| POST `/api/auth/login` | auth | Guest, Origin | email/password → 200 access/user + HttpOnly cookie; invalid/inactive | session + refresh hash | login/authApi / unit + HTTP | Implemented but not verified |
+| GET `/api/auth/me` | auth | All ACTIVE, self | bearer → 200 user DTO | user/session + role profile | AuthProvider via authApi / T05 partial | Implemented but not verified |
+| POST `/api/auth/refresh` | auth | Cookie, Origin | empty body → 200 access/user and rotated cookie; invalid/reuse | auth session/refresh transaction and revocation | authApi / HTTP + real PG concurrency | Implemented but not verified |
+| POST `/api/auth/logout` | auth | Cookie, Origin | empty body → 204 clear cookie | revoke current session; repeat-safe | shared nav/authApi / HTTP + PG | Implemented but not verified |
+| POST `/api/auth/forgot-password` | auth | Guest, Origin | email → 200 generic; rate-limit | reset token hash + mail | UI absent / reset-password unit | Partially implemented |
+| POST `/api/auth/reset-password` | auth | Guest, Origin | token/password → 200; invalid/expired | consume token, change hash, revoke sessions | UI absent / unit + PG | Partially implemented |
+| GET `/api/events` | events/public-events | Public; valid bearer if sent; bookable filter requires Vendor | filters/page → 200 data/meta; 422 | public predicate, category joins/booth availability | Home/Events/Vendor Search / empty PG smoke | Conflicting implementation |
+| GET `/api/events/by-slug/:slug` | events/public-event-detail | Public; valid bearer if sent | slug → 200 data / 404 | visibility, images, confirmed stores | eventDetailApi / T13 missing real fixture | Conflicting implementation |
+| GET `/api/events/:eventId` | events/public-event-detail | Public; valid bearer if sent | ID → 200 data / 404 | same as slug | contract floor plan / T13 | Conflicting implementation |
+| GET `/api/events/:eventId/ticket-types` | events/public-events | Public; valid bearer if sent | ID/query → 200 data/meta / 404 | inventory/window projection | ticketsApi / public-ticket-types unit | Conflicting implementation |
+| GET `/api/events/:eventId/booths` | events/public-events | Public; valid bearer if sent | ID/status/zone/type/page → 200 data/meta; 404/422 | read tx, expired hold projection; only confirmed vendor DTO | vendorBoothApi / no dedicated suite | Conflicting implementation |
+| GET `/api/me/favorites` | favorites | Visitor, self | page/pageSize → 200 data/meta | read favorites joined to visible events | favoritesApi / service+HTTP | Conflicting implementation |
+| PUT `/api/me/favorites/:eventId` | favorites | Visitor, self | empty body/ID → 200 / 404 hidden | composite key, repeat-safe upsert | favoritesApi / service+HTTP | Conflicting implementation |
+| DELETE `/api/me/favorites/:eventId` | favorites | Visitor, self | ID → 204 even absent | delete scoped pair, repeat-safe | favoritesApi / service+HTTP | Conflicting implementation |
+| POST `/api/ticket-orders` | ticket-orders | Visitor, self | K, event/type → 201/Location; existing/sold out/closed 409 | event → type locks; quantity 1; free issue in tx | select-ticket / mock HTTP; T19–21 PG missing | Implemented but not verified |
+| GET `/api/me/ticket-orders` | ticket-orders | Visitor, self | page/pageSize/status/event → 200 data/meta | own order; projected expiry, no QR | orders / read suite | Implemented but not verified |
+| GET `/api/ticket-orders/:orderId` | ticket-orders | Visitor, self | ID → 200 data / 404 | owner filter, payment choice, no QR | OrderDetail / read suite | Implemented but not verified |
+| POST `/api/ticket-orders/:orderId/cancel` | ticket-orders | Visitor, self | K, ID, empty body → 200; 404 / expired/paid 409 | order → payments, update order/payments in tx | OrderDetail / cancel HTTP + service | Implemented but not verified |
+| GET `/api/me/tickets` | tickets | Visitor, self | filters/page → 200 data/meta | own tickets, omit QR | MyTickets / tickets.service suite | Implemented but not verified |
+| GET `/api/tickets/:ticketId` | tickets | Visitor, self | ID → 200 data / 404 | own detail; QR only eligible, no-store | TicketDetail / tickets.service suite | Implemented but not verified |
+| GET `/api/organizer/events` | events/organizer-events | Organizer, owns event via profile | page/limit → 200 data/meta; invalid 400 | owner lookup/read; hasNextPage | UI disconnected / HTTP+unit+PG | Implemented but not verified |
+| GET `/api/organizer/events/:eventId` | events/organizer-events | Organizer, own event | ID → 200 / 400 or 404 | owner-scoped event | UI disconnected / HTTP+unit+PG | Implemented but not verified |
+| GET `/api/me/vendor-profile` | vendor-profiles | Vendor, self | 200 data / 404 | profile + categories | VendorNavbar/shop / GET HTTP mock | Implemented but not verified |
+| PATCH `/api/me/vendor-profile` | vendor-profiles | Vendor, self | strict allowed profile/category fields → 200 / 404 or validation | transaction for fields and joins | vendorApi/shop edit / T26 | Implemented but not verified |
+| GET `/api/me/vendor-products` | vendor-products | Vendor, own profile | page/pageSize/isActive → 200 data/meta | owner filter | VendorProducts / T26 | Implemented but not verified |
+| POST `/api/me/vendor-products` | vendor-products | Vendor, own profile | strict product body → 201 data/Location | create linked to own profile | VendorProducts / T26 | Implemented but not verified |
+| GET `/api/me/vendor-products/:productId` | vendor-products | Vendor, owned product | ID → 200 data / 404 | owner-scoped read | no caller observed / T26 | Implemented but not verified |
+| PATCH `/api/me/vendor-products/:productId` | vendor-products | Vendor, owned product | ID + strict patch → 200 / 404 | scoped update | VendorProducts / T26 | Implemented but not verified |
+| DELETE `/api/me/vendor-products/:productId` | vendor-products | Vendor, owned product | ID → 204 / 404 | delete scoped product | VendorProducts / T26 | Implemented but not verified |
+| GET `/api/vendor/applications` | vendorApplication (legacy) | Vendor, self | 200 raw array with payments/refunds | unpaginated owner list, stored status | reserve/history/payment cards / T34 | Conflicting implementation |
+| GET `/api/me/vendor-applications` | vendorApplication | Vendor, self | page/pageSize/status/event → 200 data/meta | owner read, effective expiry | vendorBoothApi / T34 | Implemented but not verified |
+| POST `/api/vendor-applications` | vendorApplication | Vendor, own profile and eligible category | K, event/booth/message → 201/Location, 403 eligibility or 409 window/hold | booth first, lazy expiry, create app+hold | vendor detail / T32–33 absent | Implemented but not verified |
+| GET `/api/vendor-applications/:applicationId` | vendorApplication | Vendor owner / Organizer owning event | ID → 200 data / 404 | scoped before DTO, payment/refund IDs | vendor detail client / T34 absent | Implemented but not verified |
+| POST `/api/vendor-applications/:applicationId/cancel` | vendorApplication | Vendor owner | K, ID, empty body → 200 or 404/409 | app → payments → booth; only matching unpaid hold | vendor client / T34 absent | Implemented but not verified |
+| POST `/api/payments` | payments | Vendor own app / Visitor own order | K, exactly one parent ID → 200 reuse / 201 create or 404/409 | parent lock; authoritative lookup; QR stub | Vendor detail; Visitor caller absent / T36–37 absent | Partially implemented |
+| GET `/api/payments/:paymentId` | payments | payer / Organizer owning parent event | ID → 200 data / 404; Organizer QR hidden | payment/refund read and projected expiry | Vendor detail polling / T36–37 absent | Implemented but not verified |
+| POST `/api/payments/webhook` | payments | backend trust boundary intended | parsed JSON → 200 data; secret required only in production/configured | payment → domain writes; trust/dedupe/terminal gates incomplete | no browser caller / T38–40 absent | Conflicting implementation |
+
+Contract entries with no mounted handler: `GET /api/event-categories`; `GET /api/vendors/:vendorProfileId` and `…/products`; Organizer scoped GETs below `/api/organizer/events/:eventId` for `booths`, `vendor-applications`, `ticket-types`, `payments`, `refunds`, `payouts`, `payouts/:payoutId`; `POST /api/vendor-applications/:applicationId/approve` and `…/reject`; `GET /api/refunds/:refundId`; `POST /api/organizer/events/:eventId/check-ins`; `GET /api/me/notifications` and `PATCH /api/me/notifications/:notificationId`. No matching Organizer dashboard/history/attendee analytics or event publish/config writes. Markdown analytics lines are metric sketches without mounted URLs. Floor plan reuses event detail. Contract repeats `GET /api/me/tickets` and Favorites DELETE; there is only one mount for each. Do not add a second application/payment/ticket API for UI integration.
+
+## Frontend routes and runtime data
+
+`frontend/index.js` mounts a single `BrowserRouter` with `AuthProvider` and `FavoritesProvider`; `RoleNavbar` selects nav, `VisitorLayout` and `VendorPageLayout` compose existing screens. Route table is source evidence; direct URLs, reload, loading/empty/error interactions, keyboard and mobile browser behavior are still unverified for all rows. Data pages built on real clients expose loading/error and empty branches unless an exception is described. Organizer rows use own mock-derived empty/not-found branches, with no API loading/error and no `ProtectedRoute`. V = Visitor guard with VisitorLayout, D = Vendor guard with vendor shell/layout, O = Organizer component with own OrganizerNavbar/sidebar and no guard. The source has 40 explicit paths including redirects, error routes and catch-all.
+
+| Route | Page / guard | Runtime data and relevant states | Evidence / Test IDs | Status |
+| --- | --- | --- | --- | --- |
+| `/` | Home / public | eventsApi/upcomingEvents, role-aware nav; curated search elements | T13/T49 | Implemented but not verified |
+| `/home` | Navigate / public | redirects to `/` | C06/T10 | Implemented but not verified |
+| `/about` | About / public | static content | T49/T56 | Implemented but not verified |
+| `/events` | Events / public | eventsApi, real list/meta; examine category controls | T13–14 C02 | Conflicting implementation |
+| `/events/:slug` | EventDetail / public | eventDetailApi; real event/banner/confirmed vendors/floor plan | T13 C02 | Conflicting implementation |
+| `/register` | VisitorRegister / public | direct POST register/visitor; form + OTP navigation | T01/T03 | Implemented but not verified |
+| `/register/vendor` | VendorRegister / public | authApi, vendorApi real categories; form + OTP navigation | T02/T03 | Implemented but not verified |
+| `/login` | Login / public | authApi + startSession, returnTo checked; missing recovery entry | T05/T08–10 | Partially implemented |
+| `/verify-email` | VerifyEmail / public | POST verify, resend via authApi; pre-login navigation state | T03–04; reload follow-up | Implemented but not verified |
+| `/profile` | Profile / V | real session name/email, read-only | T17 | Partially implemented |
+| `/favorites` | Favorites / V | favoritesApi/provider, list + heart sync | T15–16 C01 | Conflicting implementation |
+| `/events/:slug/tickets` | SelectTicket / V | eventDetailApi/ticketsApi/ticketOrdersApi; stores only request key in sessionStorage | T18–22 | Implemented but not verified |
+| `/orders` | Orders / V | orderHistoryApi; filters/list/empty | T23 | Implemented but not verified |
+| `/orders/:orderId` | OrderDetail / V | orderHistoryApi detail/cancel; countdown and message, no payment create/status | T21/T24/T40 | Partially implemented |
+| `/my-tickets` | MyTickets / V | myTicketsApi list | T23/T47 | Implemented but not verified |
+| `/my-tickets/:ticketId` | TicketDetail / V | myTicketsApi + qrcode.react, owner-safe eligible detail | T47 | Implemented but not verified |
+| `/vendor-event` | vendorEvent / VendorPageLayout only | mockEvents hardcoded ID, mock applications/products | T10/T49 | Mock implementation |
+| `/vendor-search-event` | VendorSearch / D | eventsApi real filters; search/eligibility boundary C03 | T27 | Conflicting implementation |
+| `/vendor/events/:slug` | VenderEventDetail / D | eventDetailApi + vendorBoothApi real event/booths/application/QR status; timeout/poll, no trusted sandbox proof | T32–40 | Partially implemented |
+| `/vendors/:id` | VendorProducts / D | vendorApi own products/profile, create/edit/delete; API derives owner, not URL ID | T26 | Implemented but not verified |
+| `/vendors/:id/edit` | VendorShopEdit / D | vendorApi own profile/categories PATCH, form states | T26 | Implemented but not verified |
+| `/vendors/:id/reservation` | VendorReserve / D | vendorApi legacy real application list; verify resume/cancel across paths | T34/C19 | Partially implemented |
+| `/vendors/:id/history` | VendorHistory / D | vendorApi legacy list, local status filters | T34/C19 | Implemented but not verified |
+| `/vendors/:id/payment` | VendorPayment / D | vendorApi legacy application payments/refunds, real rows; no standalone refund lifecycle | T36/T43/C19 | Partially implemented |
+| `/organizer/dashboard/:id` | OrganizerDashboard / O | mockEvents + mockOrganizerProfiles | T10/T28/T49 | Mock implementation |
+| `/organizer/events/:id` | OrganizerMyEvents / O | mockEvents + mockOrganizerProfiles; reuse owned list API | T10/T28 | Mock implementation |
+| `/organizer/history/:id` | OrganizerHistory / O | mockEvents + mockOrganizerProfiles | T10/T49 | Mock implementation |
+| `/organizer/profile/:id` | OrganizerProfile / O | mockOrganizerProfiles | T10/T17 | Mock implementation |
+| `/organizer/event/details/:id` | OrganizerEventDetails / O | mockEvents + mockVendorApplications; reuse owned detail API | T10/T28–29 | Mock implementation |
+| `/organizer/event/details/booths/:id` | OrganizerEventBoothManagement / O | mockBooths + mockEvents + mockVendorApplications | T10/T30 | Mock implementation |
+| `/organizer/event/details/vendors/:id` | OrganizerEventVendorManagement / O | mockBooths + mockEvents + mockVendorApplications | T10/T41–42 | Mock implementation |
+| `/organizer/event/details/tickets/:id` | OrganizerEventTicket / O | mockEvents + mockTicketTypes; action handlers and product identifier undefined per lint | T10/T31 | Mock implementation |
+| `/organizer/event/details/payments/:id` | OrganizerEventPayment / O | mockEvents/payments/refunds/payouts/orders/applications | T10/T45/T49 | Mock implementation |
+| `/organizer/event/details/payments/payments/:id` | OrganizerPayments / O | mockEvents/payments/refunds/payouts/orders/applications | T10/T36/T45 | Mock implementation |
+| `/organizer/event/details/payments/payouts/:id` | OrganizerPayouts / O | mockEvents + mockPayouts | T10/T45 | Mock implementation |
+| `/organizer/event/details/payments/refunds/:id` | OrganizerRefunds / O | mockEvents/payments/refunds/orders/applications | T10/T42–44 | Mock implementation |
+| `/organizer/event/details/map/:id` | OrganizerEventMap / O | mockEvents + mockBooths + mockBoothZones; floor plan policy C14 | T10/T30 | Mock implementation |
+| `/organizer/event/details/analytics/:id` | OrganizerEventAnalytics / O | mockEvents/booths/ticket types/orders/applications/payments/refunds | T10/T49 | Mock implementation |
+| `/403` | ErrorPage / public | static unauthorized page | T10 | Implemented but not verified |
+| `*` | ErrorPage / public | static not found page; work through SPA hosting fallback | T54 | Implemented but not verified |
+
+พบ 16 frontend imports ของ `backend/src/mocks/vendorMock.js`: 14 Organizer routes, `vendorEvent.jsx` และ `vendorEventPreview.jsx`; ตัว preview ไม่พบ importer จาก entry/route จึงเป็น mock component ที่อยู่ใน source แต่ยังไม่อยู่ใน runtime graph ที่ตรวจ. ไม่มี server router ที่ import mock. Sidebar/layout routes ส่ง ID จาก URL เพื่อแสดงข้อมูลหรือเป็นลิงก์ ขณะที่ Vendor services ใช้ actor จาก bearer. `frontend/public/src/services/api.js` เป็น client ตัวเก่าที่ไม่พบ caller จาก SPA; `SiteFooter` ใช้ mailto. `authApi.js` รวม refresh in-flight ต่อ JS context; `AuthProvider.jsx` มี session version และ retry เมื่อ `TOKEN_EXPIRED`; strict reuse ใน backend ทำให้ multi-tab เป็นกรณีทดสอบสำคัญ. `VITE_API_URL` ใช้ในหลาย client รวมทั้ง entry health; ตรวจ credentials/origin เมื่อ deploy. `theme.css` + `style.css` และ UI/shared badges มีอยู่แล้ว ให้ใช้ design direction เดิมและตรวจ badge mapping ตาม enum จริง.
+
+## ERD, schema และ migrations
+
+แหล่งข้อมูล: [ERD](database/eventhub-schema.dbml), [Prisma schema](../backend/prisma/schema.prisma), [migration SQL](../backend/prisma/migrations). Schema มี 30 models และ 14 enums. บน PostgreSQL 18 ชั่วคราว รันสาม SQL ตามลำดับ `20261110172720_init` (domain tables/FKs), `20261113022425_add_auth_sessions` (sessions + hashed refresh tokens), `20261205005500_add_idempotency_keys` (request-scoped unique/expiry). `migrate status` up to date และ Prisma diff exit 0. คอลัมน์ DB ด้านล่างอ้างอิง SQL ที่ apply แล้วและ schema diff ในคลัสเตอร์นี้; shared/production Neon และข้อมูลเดิมไม่ได้ตรวจ. ERD เก่ากว่า auth/idempotency migrations. IDs เป็น BigInt; money เป็น Decimal(12,2) หรือ Decimal(14,2) สำหรับ payout รวม; ส่วนมากใช้ `Timestamp(6)` ไม่มี timezone; audit ยังไม่พิสูจน์ UTC coordination ทุก write/read.
+
+| Model / field | ERD/contract ที่คาดหวัง | Prisma/SQL ที่ apply บนคลัสเตอร์ทดสอบ | ช่องว่าง / migration risk / action |
+| --- | --- | --- | --- |
+| `users`, `email_otps`, `password_reset_tokens` | role/ACTIVE, normalized email, one-time secrets | unique email/reset hash, OTP purposes/index/FK; user ไม่มี `must_change_password` | Normalization/expiry/attempts enforced in service; ตรวจ legacy case duplicates ก่อนเพิ่ม constraint, C04 |
+| `auth_sessions`, `refresh_tokens` | session valid, rotation/reuse revoke | FK user→session→refresh, unique token hash, `used_at`, expiry indexes | ERD ไม่มีสองตารางนี้; strict reuse และ rollback ผ่าน real suite; multi-tab browser ยังขาด |
+| `vendor_profiles`, `organizer_profiles` | หนึ่ง profile ต่อ user ตาม role; public/private fields | unique `user_id` ในแต่ละตาราง; bank fields อยู่ Organizer model | FK ไม่บังคับ role coherence; scope/mask DTO, back office repair ก่อนบังคับเพิ่ม |
+| `event_categories`, `event_category_mappings` | category ของงานแยกจาก Vendor | name unique, mapping composite PK, FK | category discovery endpoint ขาด; อย่าใช้ vendor IDs แทน; T14 |
+| `vendor_categories`, `vendor_profile_categories`, `event_allowed_vendor_categories` | active category intersection | active/parent fields และ composite PK ของ joins | main eligibility ไม่ filter active ทั้งสองเส้นทาง; public list/profile update ยอมรับ active child แต่ signup ล็อกและจำกัด top-level; confirm allowlist ว่างและ category level C03; T02/T27 |
+| `events`, `event_images` | owner, status/visibility และ booking/sales windows | unique slug, organizer/date/status indexes; `published_at`, `floor_plan_image_url`, images FK | ไม่มี DB check ที่บังคับเวลา/transition; validate owner/domain ก่อน config writes; C02/C18 |
+| `booth_zones`, `booth_types`, `booths` | booth physical hold เดียว, scoped zone/type, matching release | unique event/code และ nullable unique `held_by_application_id` (หนึ่งบูธต่อ hold application), มี hold deadline; แต่ละ FK แยก | ไม่มี cross-event composite FK, status/hold coherence checks หรือ map x/y; ตรวจ fixture/ข้อมูลเก่าก่อนเพิ่ม constraint; lock graph T30/T33/T35 |
+| `vendor_products` | own profile, active/inactive | Vendor FK, nullable price, `is_active` | CRUD มีแล้ว; ระบุ deletion/external reference policy และตรวจ list query/index ตาม usage |
+| `vendor_applications` | pay-first, review/reason และตรงกับ physical booth/event | FKs แยก, history timestamps, status indexes, `(event_id,vendor_profile_id)` เป็น non-unique index | ไม่มี unique ต่อ vendor/event หรือ DB check ของ event↔booth และ active reservation; ราคาที่ payment อ่านมาจาก booth type ปัจจุบัน; C11 และแผนราคาใน M4 |
+| `ticket_types`, `ticket_orders`, `ticket_order_items` | per-event/type capacity และหนึ่งตั๋วต่อบัญชีต่องาน | unique order number, unique order/type, individual FKs; `payment_due_at` nullable | ไม่มี unique active order ต่อ user/event, DB check quantity=1 หรือ nested same-event; validate ด้วย locks; audit legacy/null rows ก่อน migration C08/C10 |
+| `tickets` | unique issuance + QR, atomic used state | unique code/QR, owner/event/order item FKs, checked-in time; order_item_id ไม่ unique | order lock เป็นหลักประกัน issuance ตอนนี้; ไม่มี owner/event cross-FK consistency; QR token stored raw ตาม schema; check-in & privacy T46–47 |
+| `payments` | exactly one parent per attempt, stable capture/idempotency | unique payment number, FK order/app/payer; nullable parent ทั้งคู่, nullable provider_reference และ expiry; method `PROMPTPAY_QR` | DBML ระบุ XOR CHECK แต่ init SQL ไม่มี; ไม่มี trusted event identity/unique capture refs หรือ active attempt constraint; scope legacy data/amount before additive SQL C09 |
+| `refunds` | own captured payment, net refundable amount, release only on completion | payment FK, unique refund number, callback reference optional, lifecycle timestamps | ไม่มี refund cap/completion guard หรือ duplicate provider-event protection; C13 ต้องอนุมัติกติกาและ lock |
+| `payouts`, `payout_items` | event settlement subtotal/refunds/fee/net and unique allocation | unique payout no, owner/event FKs แยก; unique payout_items.payment_id | unique allocation ช่วยกันจ่ายรายการเดิม; ยังไม่มี scope/net/pending refund validation และ computation; C13/T45 |
+| `favorites` | idempotent user+event, visible event only | composite PK, user/event FKs | DB อนุญาตทุก user; role/visibility policy ใน service C01/C02 |
+| `notifications` | actor owns receipt, read once, dedupe | user FK, optional domain FKs, is_read/read_at, indexes | ไม่มี business-event dedupe key; route/UI ขาด T48 |
+| `idempotency_keys` | transactional replay by user/method/path/key | UUID, request hash, JSON/status/location, unique scope, expiry index | ERD ไม่มีตาราง; ต้องทดสอบ replay ข้าม expiry และ maintenance/retention บน isolated DB; อย่าเก็บ credential ใน replay payload |
+
+## ธุรกรรมและสถานะสำคัญ
+
+| Transition / actor | จาก → ไป, predicate | Lock/write/replay ที่พบ | หลักฐานและช่องว่าง |
+| --- | --- | --- | --- |
+| Signup / OTP | pending → ACTIVE เมื่อ OTP valid | signup tx user + OTP (+Vendor profile/joins), mail หลัง commit; verify uses OTP attempts | T01–04 บางส่วน; PG rollback Vendor ผ่าน ยังไม่ครอบ simultaneous verify/resend หรือ delivery |
+| Refresh/reuse/logout/reset | active session → rotated/revoked | `auth.service.js` ล็อก session สำหรับ refresh, revoke เมื่อ reuse; reset เปลี่ยนรหัสและเพิกถอนทุก session | T05–08 PG มี concurrent refresh, reset, logout isolation; T09 browser ยังไม่ตรวจ |
+| Shared idempotency | request ใหม่/replay/conflict | `runIdempotent` scoped advisory transaction lock ก่อน callback; record response ใน transaction เดียว; payload mismatch และ concurrent conflict | middleware/service suites T22; no DB advisory lock test; replay payment QR/status ที่หมดอายุได้จนกว่า key expiry ต้องกำหนดกติกา |
+| Visitor create/issue | none → CONFIRMED + ACTIVE (free) หรือ PENDING_PAYMENT | advisory scope → event → ticket type; count active holds/issued, qty 1; issuer locks order & checks item/tickets | T19–21 mock HTTP/unit utilities; ขาด concurrent capacity across types, same account และ DB rollback |
+| Visitor cancel | live unpaid PENDING_PAYMENT → CANCELLED | advisory scope → order → related payments; guarded writes and same-key replay | T24 mock HTTP/service ผ่าน; PG race กับ webhook และ rollback ยังขาด |
+| Ticket expiry | PENDING_PAYMENT → EXPIRED | order read projects expiry; inventory ignores elapsed holds; ยังไม่มี persistent sweep และ null deadline แสดงไม่สอดคล้องกับการ cancel/payment | T25 ยังขาด boundary, restart, corrupt/legacy policy และ real DB |
+| Vendor holds/reassigns | AVAILABLE หรือ hold หมดเวลา → PAYMENT_HOLD + PENDING_PAYMENT | advisory scope → booth → old application/payments if reclaim; เก็บ matching hold และ cap 15 นาทีด้วยเวลา event/window | T32–33 ยังขาด races/recheck หลังรอ lock, active categories และราคา snapshot |
+| Vendor cancel/expiry | unpaid valid hold → CANCELLED/AVAILABLE; overdue → effective PAYMENT_EXPIRED | cancel advisory → application → payments → booth; release predicate ตรง ID; expiry persist เมื่อ reclaim เท่านั้น | T34–35; lock inversion กับ reclaim และ webhook; checked-on-read status ต่างกันระหว่าง legacy/contract |
+| Create attempt | own live parent → payment PENDING | advisory → order/application; reuse live PENDING; server amount (order total หรือ booth type ปัจจุบัน) แล้วสร้าง QR string | T36–37 ไม่มี suite; Decimal exact, provider/webhook policy และ overlapping retries ขาด |
+| Trusted payment success/failure | PENDING → PAID/FAILED; Visitor order → CONFIRMED + issue; Vendor → PAID_PENDING_REVIEW + RESERVED_PENDING_REVIEW | `handleWebhook` เริ่มล็อก payment ก่อน parent writes; PAID replay early returns, FAILED เฉพาะ pending; success เขียน PAID ก่อน domain gate แล้วอาจ commit โดยไม่ fulfill | T38–40 ขาด; parent snapshots/hold ownership และ deadline ต้องตรวจหลัง locks; ปัจจุบันมีโอกาส deadlock/stale writes, terminal/late outcome ลอย และไม่มี idempotent compensation |
+| Organizer open/publish | DRAFT → VENDOR_OPEN/PUBLISHED | ไม่มี write service; visibility อ่าน enum/published_at | T29 missing; C02/C03/C04/C18 ต้องยืนยัน |
+| Review | paid pending → CONFIRMED/RESERVED หรือ REJECTED/REFUND_HOLD | ไม่พบ tx/route; ต้องล็อก event/booth/app/payment ตาม graph ที่ตกลงและบันทึก reason/notification | T41–42 รวม rollback และ opposite/repeat review |
+| Refund | captured → refund PENDING → COMPLETED; matching REFUND_HOLD → AVAILABLE | มีเพียง model/DTO, ไม่มี state changes | T43–44; ต้องทดสอบ duplicate, incomplete/late capture, refund sum, matched booth, race payout |
+| Payout | owned eligible event → sandbox settlement | มี model/unique allocation แต่ไม่มี action | T45 ตรวจ exact net, pending refund, competing settlements, retention C13 |
+| Check-in/notifications | ACTIVE → USED once; own unread → read | DB field มี, ไม่มี route/tx; payment notification มีหนึ่ง write path | T46/T48 concurrent scan, wrong event/actor, dedupe และ rollback |
+
+นาฬิกาในหลาย mutation ถูกอ่านก่อนรอ row lock; M4/M5 ควรทดสอบ cut-off หลังได้ lock และกำหนด lock graph เดียวก่อนเพิ่มงาน expiry/settlement. ข้อสรุปเรื่อง deadlock และ data invariants มาจาก source review ไม่ได้ยิงทดสอบเพื่อทำให้เกิดบนฐานข้อมูลใช้งาน.
+
+## Conflict register และข้อเสนอรอเจ้าของยืนยัน
+
+ทุกแถวมีสถานะ **รอเจ้าของ** ณ M0; ยังไม่มีวันอนุมัติหรือ contract/tests ที่ถูกเปลี่ยน. ข้อเสนอด้านล่างยังไม่ถูก apply. ความเสี่ยงเป็นลำดับงานและไม่ใช่คำอนุมัติ policy.
+
+| ID | Rule vs current evidence | Risk | ตัวเลือก / ข้อเสนอ | เอกสารและ tests ที่จะเปลี่ยนเมื่ออนุมัติ |
+| --- | --- | --- | --- | --- |
+| C01 | Earlier all ACTIVE; contract ที่ `341661a`, favorites router/tests, provider/heart เป็น VISITOR-only | P1 ขยายสิทธิ์โดยไม่ตั้งใจ | คง VISITOR-only เป็น default ที่เสนอหรือขยายโดยอนุมัติ role matrix; guest login CTA ตาม UX | Favorites contract, T15–16 |
+| C02 | Earlier VENDOR_OPEN vendor-only; contract list/body และ public-events visibility ปัจจุบันเปิดให้ public, รวม detail/ticket types/booths; favorites มี predicate แยก | P0 อีเวนต์เปิดเผยก่อนเวลา | ยืนยัน matrix สำหรับ guest/Visitor/Vendor/owner และ list/detail/slug/favorites/tickets/booths; เสนอ DRAFT private เสมอ, published CANCELLED เท่านั้น และบังคับ policy ที่ได้รับอนุมัติร่วมกัน | Events/Favorites contract, T13/T15/T18/T27 |
+| C03 | booking after publish ไม่ได้ข้อยุติเดิม; ปัจจุบัน VENDOR_OPEN/PUBLISHED, null windows เปิดตาม start, search ใช้ end inclusive ขณะ create ใช้ exclusive; ไม่ filter active category และ category list/profile PATCH ยอมรับ child ขณะที่ signup จำกัด top-level | P1 search กับ booking ให้ผลต่าง | เสนอแยก visibility จาก booking, ยืนยัน PUBLISHED/allowlist ว่าง/active categories และใช้ rule ขอบเวลาเดียวกัน | Vendor booking contract, T27/T32/T35 |
+| C04 | master ต้อง back-office provisioning; contract Organizer ACTIVE / no forced password change, schema ไม่มี field, มี seed; ไม่มี Organizer create/write mount | P0 privilege creep | คง back office สำหรับ Organizer + assigned DRAFT; เจ้าของตัดสิน edit/publish และ onboarding/password policy | Auth/Events contract, T10–11/T29 |
+| C05 | Forgot/reset backend ทำงานระดับ service tests แต่ frontend ไม่มี route และ SMTP reset URL ต้องชี้ SPA | P1 recovery ใช้ไม่ได้ใน demo | เชื่อม API เดิมด้วย UI ใน M1 ถ้าอนุมัติ หรือบันทึก deferred scope โดยเจ้าของ | Auth/UI, T08/T09 |
+| C06 | Current URLs ต่างจาก handoff; `/register` Visitor, vendor `/register/vendor`, `/home` redirect; legacy `/vendor-event` ไม่มี guard | P0 unsafe/incorrect navigation | คง URL ที่ใช้งาน; เจ้าของเลือก retire/redirect/guard legacy route และ recovery URL | Router docs, T10/T49/T54 |
+| C07 | Visitor meta page/pageSize/totalItems/totalPages, Organizer page/limit/hasNextPage; UI Organizer ยัง mock | P2 client parse | map แยกตาม endpoint; อย่าปรับ pagination ทั้งระบบ | API/pagination, T23/T28 |
+| C08 | Current SOLD_OUT blocked; paid deadline set on new orders but nullable in DB; reads project expiry rather than persist | P0 stuck holds and late fulfillment | คง SOLD_OUT blocked; ยืนยัน reopen policy, legacy null reconciliation และ persisted expiry | Tickets/order contract, T18/T20/T24–25 |
+| C09 | `payments/*` มี real rows, placeholder QR, non-prod webhook ขาด fail-closed เมื่อ secret ว่าง, signed event identity/mandatory exact amount & currency ขาด, terminal late writes ไม่มี compensation | P0 finance/entitlement blocker | เสนอจำกัด/ปิด confirmation ที่ M1 เมื่ออนุมัติ จากนั้น internal sandbox แบบ explicit non-prod flag + trusted event dedupe, amount/currency exact, terminal rules และ late/duplicate capture compensation อย่างน้อยสำหรับ M5; ยืนยัน adapter/attempt policy กับเจ้าของ | Payments/webhook contract, T36–40/T44 |
+| C10 | One ticket/account/event อยู่ใน service check; refunded/rebook rule ยังเปิดและ unpaid cancel มี state guard | P1 duplicate entitlement | คง rule เดิม; ระบุ used/refunded/rebook ก่อนเพิ่ม refund | Tickets/refund, T19–25/T44 |
+| C11 | schema อนุญาตหลาย apps ต่อ vendor/event และ history; physical booth มี current hold pointer | P0 double booking / monopolization | คงหนึ่ง current hold ต่อบูธ; เจ้าของยืนยันหลายบูธ, retry หลัง reject/cancel, ใช้ snapshot ราคา/กลไกป้องกันราคาเปลี่ยน | Booth/application contract, T32–35 |
+| C12 | QR detail ใช้ token จาก DB; contract มี check-ins แต่ไม่มี backend, เวลาที่ valid และรูปแบบ scanner ต้องเทียบ | P1 duplicate/unauthorized entry | เสนอ owner-only atomic single use, manual token UI ถ้าอนุมัติ; ยืนยันเวลา/status และ attendee fields | Check-in/QR, T46–47 |
+| C13 | Reject→refund→release ใน contract, ไม่มี implementation; payout table มี fee/net/bank fields แต่ policy ไม่ครบ | P0 เงินและสิทธิ์บูธ | ยืนยันคืนเต็ม/partial, fee, ticket refund/event cancel, payout eligibility และ pending refunds; เสนอ sandbox เท่านั้น, block payout เมื่อ refund ยังไม่จบ และ fee 0 เฉพาะอนุมัติ | Payments/refunds/payouts, T41–45 |
+| C14 | Markdown contract มีจริง; Analytics เป็น sketches, Contact เป็น mailto, floor-plan image + booth list มีข้อมูล, map coordinates ไม่มี | P2 scope/PII | ใช้ Markdown canonical จนเจ้าของกำหนด; ยืนยัน metrics/minimal list+image, contact/uploads scope | Contract/design, T30/T49/T54 |
+| C15 | Handoff authStatus/config versions ต่างกัน; source AuthProvider หนึ่งตัวใช้ memory + deduped refresh และ strict backend reuse | P0 session regression | ใช้ exports/config ปัจจุบัน; ทดสอบ multi-tab/logout race ก่อนเปลี่ยน | Auth/env docs, T05–10/T50 |
+| C16 | hosting/SMTP/staging settings ยังไม่ระบุ; server localhost และ cookies Secure/localhost origin config | P1 deployed demo | ยืนยัน hosting, SPA rewrite, TLS/same-site และ demo SMTP; local evidence แยกจาก staging | Deployment runbook, T51–56 |
+| C17 | GitHub heads ตรงกับ refs และรวม Nikita ล่าสุด; Gemini SHA/approval และสถานะงานแยกนอก ref ยังไม่ทราบ | P0 base acceptance | ยืนยัน `8835884` หรือระบุ SHA/ref ล่าสุด; review ancestor/diff ก่อนทำ milestone | Checkpoint/Git evidence, T50 ต่อ diff ที่ได้รับผล |
+| C18 | Master M3 §11 ระบุ booth zone/type/booth CRUD; API contract §Booths จำกัดการสร้างไว้ back office และห้ามเปิด generic status PATCH | P0 unauthorized inventory change | เสนอ back office provisioning + Organizer owned reads/workflow; เจ้าของตัดสิน field/mutation ที่เหมาะสม; ไม่ expose generic statuses | Events/Booths/Ticket types, T29–31 |
+| C19 | `GET /api/vendor/applications` legacy raw unpaginated/stored status ยังมี UI callers; canonical list มี envelope/pagination/effective expiry | P1 inconsistent status and partial data | ย้าย caller ทีละหน้าโดยรักษา fields ที่จำเป็นและตรวจ contract/consumer ก่อน sunsetting legacy API | Applications/UI mapping, T34/T35 |
+
+## ข้อค้นพบและทางเดินต่อ
+
+- **P0** payment confirmation ยังไม่ผ่าน release gate. ให้เจ้าของตัดสินการจำกัด endpoint ใน M1 และทำ business transitions เต็มรูปแบบใน M4–M6. ป้องกัน out-of-order/untrusted events ด้วยกติกาที่อนุมัติและตรวจบน DB จริง.
+- **P0** Organizer direct routes เปิด mock UI โดยไม่มี role guard. Backend list/detail มี role/ownership ที่ทดสอบแล้ว จึงควรเพิ่ม frontend guard ใน M1 และใช้ routers เดิมใน M3. Organizer ticket action มี references ที่ไม่ประกาศตาม lint.
+- **P0** transaction lock order ไม่สอดคล้องกันข้าม reserve, cancel, reclaim และ payment. ให้ปรับพร้อม persisted expiry ก่อน demo การชำระเงิน. M2 ควรพิสูจน์ booking/cancel real DB ก่อน.
+- **P1** category/source/UI, legacy Vendor endpoints และ Organizer mocks ยังสร้าง discrepancy. ใช้ source inventory เพื่อเชื่อมแนวตั้งและทดสอบทีละ flow.
+- **P1** ไม่มี browser-role E2E, deployed smoke หรือ production data verification. ผล local smoke ครอบสุขภาพและ empty reads; frontend lint ยัง fail. สรุป dependency และ exact commands อยู่ใน [agent-progress.md](agent-progress.md).
+
+| Milestone | ข้อเสนอปรับตาม M0 / exit evidence |
+| --- | --- |
+| M1 | ยืนยัน C17/base; แก้ frontend lint และ guard T10, rerun auth/roles T01–12/T50 และทบทวน advisory; จำกัด unsafe payment path เฉพาะที่เจ้าของอนุมัติเป็น T39 negative gating; C05/C06/C15 เฉพาะที่เกี่ยวข้อง |
+| M2 | Reuse public/favorites/ticket/order/issuer; C01/C02/C08/C10 ก่อนเปลี่ยน behavior; เพิ่ม real free booking, capacity, same-account, cancellation, QR privacy T13–25/T47 |
+| M3 | ใช้ Organizer owned APIs + Vendor profile/products/search เดิม; แก้ data wiring/eligibility และเลือก provisioning policy C03/C04/C18; T26–31/T42 scoped ownership |
+| M4 | ใช้ `vendor-applications` เดิม, รวม lock order และ persisted expiry/release, ย้าย legacy consumers ตาม C19; T24–25/T32–35 real concurrent transaction |
+| M5 | ใช้ `payments`, `runIdempotent`, `issueTicket` เดิม; close C09/late compensation ขั้นต่ำและ wire Visitor UI หลัง M4; T36–40/T21–25 |
+| M6 | Organizer review/refund/release/payout sandbox ตาม C13, owner reads และ notice; T41–45 |
+| M7 | Check-in/attendees/notifications/real analytics, remaining mock replacement, T46–49 |
+| M8 | Regression, role E2E, accessibility, sanitized env/runbook and approved staging smoke T50–56 |
+
+หยุดที่ M0 checkpoint. งานที่เปลี่ยน behavior เริ่มเมื่อเจ้าของยืนยัน base และ milestone ที่จะเปิด.
