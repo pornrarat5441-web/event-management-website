@@ -38,24 +38,16 @@ export default function VendorProducts() {
 
   return (
     <SidebarLayout>
-    <main className="min-h-screen bg-slate-100 px-4">
+    <main className="mx-auto max-w-6xl px-6 py-8">
+      <div className="mb-7">
+        <h1 className="text-4xl font-bold text-gray-900">My Products</h1>
+        <p className="text-sm text-gray-600">
+          สินค้าของฉัน
+        </p>
+      </div>
       <div className="mx-auto max-w-6xl">
         <section className="mt-8">
-          <div>
-            <h2 className="text-4xl font-bold text-gray-900">
-              My Products
-            </h2>
-            <p className="text-sm text-gray-600">
-                  สินค้าของฉัน
-            </p>
-          </div>
-          <div className="mb-4 flex justify-end p-7">
-            <button
-              className="rounded-full border bg-blue-800 py-2 px-5 text-center text-sm font-medium text-white transition hover:bg-gray-50 active:scale-[0.99]"
-            >
-              บันทึกข้อมูลร้าน
-            </button>
-          </div>
+
           {products.length === 0 ? (
             <p role="status" className="rounded-xl bg-white p-6 text-gray-600">
               ร้านนี้ยังไม่มีสินค้า

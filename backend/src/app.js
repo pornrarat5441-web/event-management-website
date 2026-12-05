@@ -13,6 +13,8 @@ import { createFavoritesRouter } from './favorites/favorites.routes.js';
 import { createTicketOrdersRouter } from './ticket-orders/ticket-orders.routes.js';
 import { createTicketsRouter } from './tickets/tickets.routes.js';
 
+import { createVendorProfilesRouter } from './vendor-profiles/vendor-profiles.routes.js';
+
 export function createApp({
     checkDatabase,
     apiLimit = 300,
@@ -22,10 +24,6 @@ export function createApp({
     authConfig,
     organizerEventsService,
     vendorCategoriesService,
-    publicEventsService,
-    favoritesService,
-    ticketOrdersService,
-    ticketsService,
 }) {
 
     const app = express();
@@ -179,26 +177,6 @@ export function createApp({
             authService,
             organizerEventsService,
         }));
-    }
-
-    // My Tickets และ Ticket Detail
-    if (ticketsService) {
-
-        if (!authService) {
-
-            throw new Error(
-                'Tickets routes require authService',
-            );
-        }
-
-        app.use(
-            '/api',
-
-            createTicketsRouter({
-                authService,
-                ticketsService,
-            }),
-        );
     }
 
     app.use((req, res, next) => {

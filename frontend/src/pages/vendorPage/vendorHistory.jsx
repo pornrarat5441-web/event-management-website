@@ -1,0 +1,153 @@
+import { useState } from "react";
+import { useParams } from "react-router-dom";
+
+import StatusBadge from "../../components/badges/vendorApplicationBadge";
+import SidebarLayout from "../../components/sidebarLayout";
+import { mockVendorApplications } from "../../../../backend/src/mocks/vendorMock";
+
+const dateFormatter = new Intl.DateTimeFormat("th-TH", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  timeZone: "Asia/Bangkok",
+});
+
+export default function VendorHistory() {
+  const { id } = useParams();
+  const [statusFilter, setStatusFilter] = useState("ALL");
+  const history = mockVendorApplications
+    .filter((application) => application.vendorProfileId === id)
+    .sort(
+      (first, second) =>
+        new Date(second.createdAt).getTime() -
+        new Date(first.createdAt).getTime(),
+    );
+  const filteredHistory =
+    statusFilter === "ALL"
+      ? history
+      : history.filter((application) => application.status === statusFilter);
+
+  return (
+    <SidebarLayout>
+      <section className="w-full bg-slate-100">
+        <main className="mx-auto max-w-6xl px-6 py-8">
+          <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <h1 className="text-4xl font-bold text-gray-900">
+                Booking History
+              </h1>
+              <p className="text-sm text-gray-600">
+                ประวัติการจองบูธของฉัน
+              </p>
+            </div>
+            <label className="flex items-center gap-2 text-sm text-gray-700">
+              สถานะ
+              <select
+                value={statusFilter}
+                onChange={(event) => setStatusFilter(event.target.value)}
+                className="rounded-lg border border-gray-300 bg-white px-3 py-2"
+              >
+                <option value="ALL">ทั้งหมด</option>
+                <option value="PENDING_PAYMENT">รอชำระเงิน</option>
+                <option value="PAYMENT_EXPIRED">เกินกำหนดชำระ</option>
+                <option value="PAID_PENDING_REVIEW">
+                  รอผู้จัดตรวจสอบ
+                </option>
+                <option value="CONFIRMED">อนุมัติแล้ว</option>
+                <option value="REJECTED">ไม่ผ่านการอนุมัติ</option>
+                <option value="CANCELLED">ยกเลิกแล้ว</option>
+              </select>
+            </label>
+          </div>
+
+          {history.length === 0 ? (
+            <p role="status" className="text-gray-600">
+              คุณยังไม่เคยเข้าร่วมอีเวนต์ใด ๆ
+            </p>
+          ) : filteredHistory.length === 0 ? (
+            <p role="status" className="text-gray-600">
+              ไม่พบประวัติการจองในสถานะนี้
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+              {filteredHistory.map((reservation) => {
+                const event = reservation.event;
+                const zone = reservation.boothCode?.split("-")[0] ?? "—";
+
+                return (
+                  <article
+                    key={reservation.id}
+                    className="rounded-xl border border-gray-100 bg-white p-6 shadow-lg transition hover:-translate-y-1 hover:shadow-xl"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <h2 className="text-2xl font-semibold text-gray-900">
+                        {event?.title ?? "ไม่พบข้อมูลงาน"}
+                      </h2>
+                      <StatusBadge status={reservation.status} />
+                    </div>
+
+                    <p className="mt-2 text-sm text-gray-500">
+                      เลขที่การจอง #{reservation.id} · สมัครเมื่อ{" "}
+                      {dateFormatter.format(new Date(reservation.createdAt))}
+                    </p>
+
+                    <div className="mt-4 flex flex-wrap items-center gap-4 text-sm text-gray-700">
+                      <p>
+                        Booth{" "}
+                        <span className="ml-1 rounded-full bg-purple-600 px-3 py-1 text-white">
+                          {reservation.boothCode}
+                        </span>
+                      </p>
+                      <p>
+                        Zone{" "}
+                        <span className="ml-1 rounded-full bg-blue-600 px-3 py-1 text-white">
+                          {zone}
+                        </span>
+                      </p>
+                      <p>{event?.venueName ?? "ไม่ระบุสถานที่"}</p>
+                    </div>
+
+                    <p className="mt-3 text-sm text-gray-600">
+                      {event?.startAt && event?.endAt
+                        ? `${dateFormatter.format(new Date(event.startAt))} - ${dateFormatter.format(new Date(event.endAt))}`
+                        : "ไม่ระบุวันจัดงาน"}
+                    </p>
+
+                    <div className="my-4 rounded-lg bg-gray-100 p-4">
+                      <div className="flex items-center justify-between gap-3">
+                        <div>
+                          <h3 className="font-medium text-gray-900">
+                            การชำระเงิน
+                          </h3>
+                          <p className="mt-1 text-sm text-gray-600">
+                            {reservation.paidAt
+                              ? `ชำระเมื่อ ${dateFormatter.format(new Date(reservation.paidAt))}`
+                              : "ยังไม่มีข้อมูลการชำระเงิน"}
+                          </p>
+                        </div>
+                        <span
+                          className={`rounded-full px-3 py-1 text-sm ${
+                            reservation.paidAt
+                              ? "bg-emerald-100 text-emerald-700"
+                              : "bg-amber-100 text-amber-700"
+                          }`}
+                        >
+                          {reservation.paidAt ? "ชำระแล้ว" : "รอชำระเงิน"}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-sm text-gray-600">
+                        ขนาดบูธ 100 x 100
+                      </p>
+                      <p className="text-sm text-gray-600">ราคา ฿1,000</p>
+                    </div>
+
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </main>
+      </section>
+    </SidebarLayout>
+  );
+}

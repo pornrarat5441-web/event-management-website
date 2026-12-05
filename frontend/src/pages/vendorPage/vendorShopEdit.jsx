@@ -20,16 +20,14 @@ const [categoryId, setCategoryId] = useState("");
 
   return (
     <SidebarLayout>
-    <div className="mx-auto max-w-6xl pt-6">
-      <div className="mb-7">
-        <h1 className="text-4xl font-bold text-gray-900">
-          My Profile
-        </h1>
-        <p className="text-sm text-gray-600">ข้อมูลร้านค้าของฉัน</p>
-      </div>
-    </div>
-    <main class="flex min-h-screen bg-slate-100 px-6">
-        <form action="#" className="w-full max-w-4xl space-y-5 rounded-2xl bg-white p-8 shadow-lg">
+    <main class="mx-auto max-w-6xl px-6 py-8">
+          <div className="mb-7">
+            <h1 className="text-4xl font-bold text-gray-900">
+              My Profile
+            </h1>
+            <p className="text-sm text-gray-600">ข้อมูลร้านค้าของฉัน</p>
+          </div>
+          <form action="#" className="w-full max-w-4xl space-y-5 rounded-2xl bg-white p-8 shadow-lg">
             <div className="flex items-center gap-4">
               <div
                 aria-label="พื้นที่สำหรับใส่รูปโลโก้ร้าน"
@@ -90,11 +88,11 @@ const [categoryId, setCategoryId] = useState("");
                     <label for="shopName" class="block mb-2.5 text-sm font-medium text-heading">เบอร์โทรติดต่อ</label>
                     <input type="text" id="shopName" class="text-sm mt-1 w-full rounded-lg border border-slate-300 p-2 placeholder:text-body" placeholder="เบอร์ติดต่อของร้านค้า" required />
                 </div>
-            </div>
-            <div class="mx-y flex justify-end">
+              </div>
+              <div class="mx-y flex justify-end">
               <button class="rounded-full border bg-blue-800 py-2 px-5 text-center text-sm font-medium text-white transition hover:bg-gray-50 active:scale-[0.99]">บันทึกข้อมูลร้าน</button>
             </div>
-        </form>
+          </form>
     </main>
     </SidebarLayout>
   )

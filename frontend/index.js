@@ -30,6 +30,28 @@ import VendorSearch from './src/pages/vendorPage/vendorSearch.jsx';
 import VendorProducts from './src/pages/vendorPage/vendorProduct.jsx';
 import VendorShopEdit from './src/pages/vendorPage/vendorShopEdit.jsx';
 import VendorReserve from './src/pages/vendorPage/vendorReserve.jsx';
+import VendorPageLayout from './src/components/VendorPageLayout.jsx';
+import VendorHistory from './src/pages/vendorPage/vendorHistory.jsx';
+import VendorPayment from './src/pages/vendorPage/vendorPayment.jsx';
+
+//organizer section
+import OrganizerMyEvents from './src/pages/organizerPage/organizerMyEvents.jsx';
+import OrganizerDashboard from './src/pages/organizerPage/organizerDashboard.jsx';
+
+import OrganizerEventDetails from './src/pages/organizerPage/myEvent/organizerEventDetails.jsx';
+import OrganizerEventBoothManagement from './src/pages/organizerPage/myEvent/organizerEventBoothManagement.jsx';
+import OrganizerEventVendorManagement from './src/pages/organizerPage/myEvent/organizerEventVendorManagement.jsx';
+import OrganizerEventTicket from './src/pages/organizerPage/myEvent/organizerEventTicket.jsx';
+import OrganizerEventPayment from './src/pages/organizerPage/myEvent/organizerEventPayment.jsx';
+import OrganizerEventMap from './src/pages/organizerPage/myEvent/organizerEventMap.jsx';
+import OrganizerEventAnalytics from './src/pages/organizerPage/myEvent/organizerEventAnalytics.jsx';
+import OrganizerHistory from './src/pages/organizerPage/organizerHistory.jsx';
+import OrganizerProfile from './src/pages/organizerPage/organizerProfile.jsx';
+
+import organizerPayments from './src/pages/organizerPage/myEvent/payments/organizerPayments.jsx';
+import organizerPayouts from './src/pages/organizerPage/myEvent/payments/organizerPayments.jsx';
+import organizerRefunds from './src/pages/organizerPage/myEvent/payments/organizerPayments.jsx';
+import SiteNavbar from './src/components/SiteNavbar.jsx';
 import VendorNavbar from './src/components/VendorNavbar.jsx';
 import SiteFooter from './src/components/SiteFooter.jsx';
 
@@ -37,6 +59,9 @@ import SiteFooter from './src/components/SiteFooter.jsx';
 import { AuthProvider } from './src/api/AuthProvider.jsx';
 import { FavoritesProvider } from './src/api/FavoritesProvider.jsx';
 import ProtectedRoute from './src/routes/ProtectedRoute.jsx';
+import OrganizerPayments from './src/pages/organizerPage/myEvent/payments/organizerPayments.jsx';
+import OrganizerPayouts from './src/pages/organizerPage/myEvent/payments/organizerPayouts.jsx';
+import OrganizerRefunds from './src/pages/organizerPage/myEvent/payments/organizerRefunds.jsx';
 
 const statusElement = document.querySelector('#api-status');
 const rootElement = document.querySelector('#root');
@@ -86,7 +111,11 @@ const routes = createElement(
     // Vendor event page
     createElement(Route, {
         path: '/vendor-event',
-        element: createElement(vendorEvent),
+        element: createElement(
+            VendorPageLayout,
+            null,
+            createElement(vendorEvent),
+        ),
     }),
 
     // Vendor Search — สำหรับบัญชี Vendor เท่านั้น
@@ -124,19 +153,51 @@ const routes = createElement(
     // Vendor profile and products
     createElement(Route, {
         path: '/vendors/:id',
-        element: createElement(VendorProducts),
+        element: createElement(
+            VendorPageLayout,
+            null,
+            createElement(VendorProducts),
+        ),
     }),
 
     // Vendor shop edit
     createElement(Route, {
-        path: '/vendors/:id/edit',
-        element: createElement(VendorShopEdit),
+    path: '/vendors/:id/edit',
+    element: createElement(
+        VendorPageLayout,
+        null,
+        createElement(VendorShopEdit),
+    ),
     }),
 
     // Vendor's reservations
     createElement(Route, {
         path: '/vendors/:id/reservation',
-        element: createElement(VendorReserve),
+        element: createElement(
+            VendorPageLayout,
+            null,
+            createElement(VendorReserve),
+        ),
+    }),
+
+    // Vendor's history
+    createElement(Route, {
+        path: '/vendors/:id/history',
+        element: createElement(
+            VendorPageLayout,
+            null,
+            createElement(VendorHistory),
+        ),
+    }),
+
+    // Vendor's payment
+    createElement(Route, {
+        path: '/vendors/:id/payment',
+        element: createElement(
+            VendorPageLayout,
+            null,
+            createElement(VendorPayment),
+        ),
     }),
 
     // URL เก่า /home ให้กลับหน้า Home ใหม่
@@ -180,6 +241,82 @@ const routes = createElement(
             element: createElement(Favorites),
         }),
     ),
+
+        //organizer part
+    //organizer: my events
+    createElement(Route, {
+        path: '/organizer/dashboard/:id',
+        element: createElement(OrganizerDashboard),
+    }),
+
+    createElement(Route, {
+        path: '/organizer/events/:id',
+        element: createElement(OrganizerMyEvents),
+    }),
+
+    createElement(Route, {
+        path: '/organizer/history/:id',
+        element: createElement(OrganizerHistory),
+    }),
+
+    createElement(Route, {
+        path: '/organizer/profile/:id',
+        element: createElement(OrganizerProfile),
+    }),
+
+    createElement(Route, {
+        path: '/organizer/event/details/:id',
+        element: createElement(OrganizerEventDetails),
+    }),
+
+    createElement(Route, {
+        path: '/organizer/event/details/booths/:id',
+        element: createElement(OrganizerEventBoothManagement),
+    }),
+
+    createElement(Route, {
+        path: '/organizer/event/details/vendors/:id',
+        element: createElement(OrganizerEventVendorManagement),
+    }),
+
+    createElement(Route, {
+        path: '/organizer/event/details/tickets/:id',
+        element: createElement(OrganizerEventTicket),
+    }),
+
+    
+    createElement(Route, {
+        path: '/organizer/event/details/payments/:id',
+        element: createElement(OrganizerEventPayment),
+    }),
+
+    //organizer: payment:
+    createElement(Route, {
+        path: '/organizer/event/details/payments/payments/:id',
+        element: createElement(OrganizerPayments),
+    }),
+
+    createElement(Route, {
+        path: '/organizer/event/details/payments/payouts/:id',
+        element: createElement(OrganizerPayouts),
+    }),
+
+    createElement(Route, {
+        path: '/organizer/event/details/payments/refunds/:id',
+        element: createElement(OrganizerRefunds),
+    }),
+
+    ////
+
+    createElement(Route, {
+        path: '/organizer/event/details/map/:id',
+        element: createElement(OrganizerEventMap),
+    }),
+
+    createElement(Route, {
+        path: '/organizer/event/details/analytics/:id',
+        element: createElement(OrganizerEventAnalytics),
+    }),
 
     // About
     createElement(Route, {

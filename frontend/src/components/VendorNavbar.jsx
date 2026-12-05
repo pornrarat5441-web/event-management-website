@@ -14,9 +14,9 @@ export default function VendorNavbar({
                 ค้นหางาน
             </NavLink>
 
-            {vendorProfileId ? (
+            {profileId ? (
                 <NavLink
-                    to={`/vendors/${vendorProfileId}/reservation`}
+                    to={`/vendors/${profileId}/reservation`}
                 >
                     การจองบูธ
                 </NavLink>
@@ -26,8 +26,14 @@ export default function VendorNavbar({
                 </button>
             )}
 
-            {vendorProfileId ? (
-                <NavLink to={`/vendors/${vendorProfileId}`}>
+            {profileError && (
+                <span role="alert" className="text-sm text-red-700">
+                    {profileError}
+                </span>
+            )}
+
+            {profileId ? (
+                <NavLink to={`/vendors/${profileId}`}>
                     ร้านของฉัน
                 </NavLink>
             ) : (

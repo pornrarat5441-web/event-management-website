@@ -20,6 +20,9 @@ import { createFavoritesService } from './favorites/favorites.service.js';
 import { createTicketOrdersService } from './ticket-orders/ticket-orders.service.js';
 import { createTicketsService } from './tickets/tickets.service.js';
 
+import { createVendorProfilesService } from './vendor-profiles/vendor-profiles.service.js';
+
+
 const port = Number(process.env.PORT || 3000);
 
 const authConfig = loadAuthConfig();
@@ -51,7 +54,13 @@ const vendorCategoriesService =
         prisma,
     });
 
-const publicEventsService =
+    const vendorProfilesService =
+    createVendorProfilesService({
+        prisma,
+    });
+
+
+    const publicEventsService =
     createPublicEventsService({
         prisma,
     });
@@ -86,6 +95,7 @@ const app = createApp({
     authConfig,
     organizerEventsService,
     vendorCategoriesService,
+    vendorProfilesService,
     publicEventsService,
     favoritesService,
     ticketOrdersService,

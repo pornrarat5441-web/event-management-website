@@ -48,6 +48,50 @@
     justify-content: space-between;
 }
 
+.eh-organizer-nav .eh-nav-inner {
+    width: min(72rem, calc(100% - 2rem));
+    max-width: 72rem;
+}
+
+.eh-organizer-nav {
+    --nav-height: 4rem;
+}
+
+.eh-organizer-nav .eh-nav-inner {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    min-height: var(--nav-height);
+}
+
+.eh-organizer-nav .eh-nav-links {
+    display: flex;
+    justify-content: center;
+    gap: 2.5rem;
+}
+
+.eh-organizer-nav .eh-account {
+    justify-self: end;
+}
+
+.eh-organizer-profile-summary {
+    margin-bottom: 2rem;
+}
+
+@media (max-width: 46rem) {
+    .eh-organizer-nav .eh-nav-inner {
+        grid-template-columns: 1fr auto;
+    }
+
+    .eh-organizer-nav .eh-nav-links {
+        grid-column: 1 / -1;
+        grid-row: 2;
+        justify-content: center;
+        flex-wrap: wrap;
+        gap: 1rem;
+        padding-block: 0.75rem;
+    }
+}
+
 .eh-brand {
     font-size: 1.35rem;
     font-weight: 800;
