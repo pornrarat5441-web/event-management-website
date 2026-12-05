@@ -141,15 +141,10 @@ export default function OrganizerEventVendorManagement() {
           กลับไปหน้าภาพรวม
         </Link>
 
-        <header className="mb-7 mt-4 flex flex-wrap items-end justify-between gap-4">
+        <div className="mb-7 mt-4 flex flex-wrap items-end justify-between gap-4">
           <div>
-            <p className="text-sm font-medium text-blue-800">
-              Vendor management
-            </p>
-            <h1 className="mt-1 text-3xl font-bold text-slate-900">
-              จัดการร้านค้า
-            </h1>
-            <p className="mt-2 text-sm text-slate-500">
+            <h1 className="text-4xl font-bold text-gray-900">Vendor Management</h1>
+            <p className="text-sm text-slate-600">
               {event.title} · ใบสมัครทั้งหมด {applications.length} รายการ
             </p>
           </div>
@@ -167,7 +162,7 @@ export default function OrganizerEventVendorManagement() {
               ดูแผนผัง
             </Link>
           </div>
-        </header>
+        </div>
 
         <section
           aria-label="สรุปใบสมัครร้านค้า"

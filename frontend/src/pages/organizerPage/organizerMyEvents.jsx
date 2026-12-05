@@ -32,12 +32,10 @@ export default function OrganizerMyEvents() {
       <OrganizerNavbar organizerProfileId={organizer.id} />
       <OgSidebarLayout organizerProfileId={organizer.id}>
       <main className="mx-auto max-w-6xl px-6 py-8">
-      <div className="mb-7 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-4xl font-bold text-gray-900">My Events</h1>
-          <p className="text-sm text-gray-600">จัดการงานทั้งหมดของคุณ</p>
+        <div className="mb-7">
+            <h1 className="text-4xl font-bold text-gray-900">My Events</h1>
+            <p className="text-sm text-gray-600">จัดการงานทั้งหมดของคุณ</p>
         </div>
-      </div>
 
       {events.length === 0 ? (
         <p role="status" className="text-gray-600">

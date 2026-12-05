@@ -1,4 +1,4 @@
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 
 import OgSidebarLayout from "../../../components/ogSidebarLayout.jsx";
 import OrganizerNavbar from "../../../components/OrganizerNavbar.jsx";
@@ -24,7 +24,16 @@ export default function OrganizerEventTicket() {
       <OrganizerNavbar organizerProfileId={event?.organizerProfileId} />
       <OgSidebarLayout organizerProfileId={event?.organizerProfileId}>
       <main className="mx-auto max-w-6xl px-6 py-8">
-        <div className="mb-7 flex flex-wrap items-center justify-between gap-4">
+        {event && (
+          <Link
+            to={`/organizer/event/details/${event.id}`}
+            className="text-sm font-medium text-blue-800 hover:underline"
+          >
+            กลับไปหน้าภาพรวม
+          </Link>
+        )}
+
+        <div className="mb-7 mt-4 flex flex-wrap items-end justify-between gap-4">
           <div>
             <h1 className="text-4xl font-bold text-gray-900">Ticket types</h1>
             <p className="text-sm text-gray-600">ประเภทตั๋วของอีเวนท์นี้</p>

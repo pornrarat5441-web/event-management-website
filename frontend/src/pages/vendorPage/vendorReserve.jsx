@@ -1,3 +1,5 @@
+import { useParams } from "react-router-dom";
+
 import StatusBadge from "../../components/badges/vendorApplicationBadge";
 import SidebarLayout from "../../components/sidebarLayout";
 import { mockVendorApplications } from "../../../../backend/src/mocks/vendorMock";
@@ -10,16 +12,17 @@ const dateFormatter = new Intl.DateTimeFormat("th-TH", {
 });
 
 export default function VendorReserve() {
-  const reservations = mockVendorApplications;
+  const { id } = useParams();
+  const reservations = mockVendorApplications.filter(
+    (reservation) => reservation.vendorProfileId === id,
+  );
 
   return (
     <SidebarLayout>
       <section className="w-full bg-slate-100">
-        <div className="mx-auto max-w-6xl p-6">
+        <main className="mx-auto max-w-6xl px-6 py-8">
           <div className="mb-7">
-            <h1 className="text-4xl font-bold text-gray-900">
-              My reservations
-            </h1>
+            <h1 className="text-4xl font-bold text-gray-900">My Reservations</h1>
             <p className="text-sm text-gray-600">การจองของฉัน</p>
           </div>
 
@@ -133,7 +136,7 @@ export default function VendorReserve() {
               })}
             </div>
           )}
-        </div>
+        </main>
       </section>
     </SidebarLayout>
   );

@@ -139,7 +139,7 @@ export default function OrganizerEventDetails() {
         </div>
       )}
 
-      <section className='max-w-6xl px-6 pt-8'>
+      <section className='mx-auto max-w-6xl px-6 pt-8'>
         <div className='flex justify-between '>
           <div className='flex text-base bg-black text-white rounded-4xl px-5 py-2'>ภาพรวม</div>
           {event && (

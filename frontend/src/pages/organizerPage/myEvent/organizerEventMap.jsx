@@ -72,7 +72,7 @@ export default function OrganizerEventMap() {
     <>
       <OrganizerNavbar organizerProfileId={event.organizerProfileId} />
       <OgSidebarLayout organizerProfileId={event.organizerProfileId}>
-      <main className="mx-auto max-w-7xl px-6 py-8">
+      <main className="mx-auto max-w-6xl px-6 py-8">
         <Link
           to={`/organizer/event/details/${event.id}`}
           className="text-sm font-medium text-blue-800 hover:underline"
@@ -80,13 +80,14 @@ export default function OrganizerEventMap() {
           กลับไปหน้าภาพรวม
         </Link>
 
-        <div className="mb-4 mt-4 flex flex-wrap items-end justify-between gap-4">
+        <div className="mb-7 mt-4 flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="text-xl font-bold text-slate-900">
+            <h1 className="text-4xl font-bold text-slate-900">
               Floor Map · แผนผังบูธ
             </h1>
-            <p className="mt-1 text-sm text-slate-600">{event.title}</p>
+            <p className="text-sm text-slate-600">แผนผังบูธงาน {event.title}</p>
           </div>
+          
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             {Object.entries(boothStatusConfig).map(([status, config]) => (
               <span

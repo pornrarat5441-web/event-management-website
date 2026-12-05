@@ -17,12 +17,12 @@ export default function OrganizerProfile() {
         <main className="mx-auto max-w-6xl px-6 py-8">
           {organizer ? (
             <>
-              <header className="mb-7">
+              <div className="mb-7">
                 <h1 className="text-4xl font-bold text-gray-900">
                   My Profile
                 </h1>
                 <p className="text-sm text-gray-600">โปรไฟล์ขององค์กร</p>
-              </header>
+              </div>
 
               <section
                 aria-label="ข้อมูลโปรไฟล์องค์กร"

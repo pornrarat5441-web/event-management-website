@@ -241,16 +241,17 @@ export default function OrganizerEventAnalytics() {
           กลับไปหน้าภาพรวม
         </Link>
 
-        <header className="mb-7 mt-4">
-          <p className="text-sm font-medium text-blue-800">Event Analytics</p>
-          <h1 className="mt-1 text-3xl font-bold text-slate-900">
-            {event.title}
-          </h1>
-          <p className="mt-2 text-sm text-slate-500">
-            {event.venueName} · {formatDate(event.startAt)} –{" "}
-            {formatDate(event.endAt)}
-          </p>
-        </header>
+        <div className="mb-7 mt-4 flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h1 className="text-4xl font-bold text-slate-900">
+              Analytics ของงาน {event.title}
+            </h1>
+            <p className="text-sm text-slate-500">
+              {event.venueName} · {formatDate(event.startAt)} –{" "}
+              {formatDate(event.endAt)}
+            </p>
+          </div>
+        </div>
 
         <section
           aria-label="สรุปสถิติ"

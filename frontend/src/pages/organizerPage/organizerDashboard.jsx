@@ -107,14 +107,11 @@ export default function OrganizerDashboard() {
       <OgSidebarLayout organizerProfileId={organizer.id}>
         <main className="mx-auto max-w-6xl px-6 py-8">
           <header className="mb-8 flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <p className="text-sm font-medium text-blue-800">
-                Organizer Dashboard
-              </p>
-              <h1 className="mt-1 text-4xl font-bold text-gray-900">
+            <div className="mb-7">
+              <h1 className="text-4xl font-bold text-gray-900">
                 Dashboard รวม
               </h1>
-              <p className="mt-1 text-gray-600">
+              <p className="text-sm text-gray-600">
                 ภาพรวมอีเวนต์ของ {organizer.organizationName}
               </p>
             </div>

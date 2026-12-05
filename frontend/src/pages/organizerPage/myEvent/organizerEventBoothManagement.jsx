@@ -124,7 +124,14 @@ export default function OrganizerEventBoothManagement() {
       <main className="mx-auto max-w-6xl px-6 py-8">
         {event ? (
           <>
-            <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
+            <Link
+              to={`/organizer/event/details/${event.id}`}
+              className="text-sm font-medium text-blue-800 hover:underline"
+            >
+              กลับไปหน้าภาพรวม
+            </Link>
+            
+            <div className="mb-7 mt-4 flex flex-wrap items-end justify-between gap-4">
               <div>
                 <h1 className="text-4xl font-bold text-gray-900">
                   Booth management

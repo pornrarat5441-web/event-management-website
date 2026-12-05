@@ -24,9 +24,7 @@ import VendorSearch from './src/pages/vendorPage/vendorSearch.jsx';
 import VendorProducts from './src/pages/vendorPage/vendorProduct.jsx';
 import VendorShopEdit from './src/pages/vendorPage/vendorShopEdit.jsx';
 import VendorReserve from './src/pages/vendorPage/vendorReserve.jsx';
-import SiteNavbar from './src/components/SiteNavbar.jsx';
-import VendorNavbar from './src/components/VendorNavbar.jsx';
-import SiteFooter from './src/components/SiteFooter.jsx';
+import VendorPageLayout from './src/components/VendorPageLayout.jsx';
 
 //organizer section
 import OrganizerMyEvents from './src/pages/organizerPage/organizerMyEvents.jsx';
@@ -102,48 +100,51 @@ const routes = createElement(
     //event page
     createElement(Route, {
         path: '/vendor-event',
-        element: createElement(vendorEvent),
+        element: createElement(
+            VendorPageLayout,
+            null,
+            createElement(vendorEvent),
+        ),
     }),
 
     //vendor search event page
     createElement(Route, {
         path: '/vendor-search-event',
         element: createElement(
-            'div',
-            {
-                className: 'eh-vendor-shell min-h-screen flex flex-col',
-            },
-
-            createElement(VendorNavbar),
-
-            createElement(
-                'div',
-                { className: 'flex-1' },
-                createElement(VendorSearch),
-            ),
-
-            createElement(SiteFooter, {
-                showContact: false,
-            }),
+            VendorPageLayout,
+            { showFooter: true },
+            createElement(VendorSearch),
         ),
     }),
 
     // Vendor profile and products
     createElement(Route, {
         path: '/vendors/:id',
-        element: createElement(VendorProducts),
+        element: createElement(
+            VendorPageLayout,
+            null,
+            createElement(VendorProducts),
+        ),
     }),
 
     // vendor shop edit
     createElement(Route, {
     path: '/vendors/:id/edit',
-    element: createElement(VendorShopEdit),
+    element: createElement(
+        VendorPageLayout,
+        null,
+        createElement(VendorShopEdit),
+    ),
     }),
 
     // Vendor's reservations
     createElement(Route, {
         path: '/vendors/:id/reservation',
-        element: createElement(VendorReserve),
+        element: createElement(
+            VendorPageLayout,
+            null,
+            createElement(VendorReserve),
+        ),
     }),
 
     // URL เก่า /home ให้กลับหน้า Home ใหม่
