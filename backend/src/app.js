@@ -13,6 +13,9 @@ import { createFavoritesRouter } from './favorites/favorites.routes.js';
 import { createTicketOrdersRouter,createMyTicketOrdersRouter  } from './ticket-orders/ticket-orders.routes.js';
 import { createTicketsRouter} from './tickets/tickets.routes.js';
 
+import { createVendorProfilesRouter } from './vendor-profiles/vendor-profiles.routes.js';
+import { createVendorApplicationsRouter } from './vendorApplication/vendor-applications.routes.js';
+
 export function createApp({
     checkDatabase,
     apiLimit = 300,
@@ -22,6 +25,8 @@ export function createApp({
     authConfig,
     organizerEventsService,
     vendorCategoriesService,
+    vendorProfilesService,
+    vendorApplicationsService,
     publicEventsService,
     favoritesService,
     ticketOrdersService,
@@ -106,6 +111,34 @@ export function createApp({
         }
     });
 
+    //vendor profile service
+    if (vendorProfilesService) {
+        if (!authService) {
+            throw new Error('Vendor profile routes require authService');
+        }
+
+        app.use('/api', createVendorProfilesRouter({
+            authService,
+            vendorProfilesService,
+        }));
+    }
+
+    if (vendorApplicationsService) {
+        if (!authService) {
+            throw new Error(
+                'Vendor application routes require authService',
+            );
+        }
+
+        app.use(
+            '/api/vendor/applications',
+            createVendorApplicationsRouter({
+                authService,
+                vendorApplicationsService,
+            }),
+        );
+    }
+
     if (vendorCategoriesService) {
         app.get('/api/vendor-categories', async (req, res, next) => {
             try {
@@ -116,6 +149,8 @@ export function createApp({
             }
         });
     }
+
+    
 
     // Public Events
     if (publicEventsService) {
@@ -209,6 +244,8 @@ export function createApp({
             }),
         );
     }
+
+    
 
     app.use((req, res, next) => {
         next(
