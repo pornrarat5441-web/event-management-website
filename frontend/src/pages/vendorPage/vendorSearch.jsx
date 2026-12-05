@@ -24,6 +24,15 @@ export default function VendorSearch() {
     <div className="min-h-screen bg-slate-100">
       {/* Hero & Liquid Glass Search Bar Section */}
       {/* Hero & Liquid Glass Search Bar Section */}
+      <section
+          className="eh-hero"
+          aria-labelledby="home-title"
+      >
+          <h1 id="home-title">
+              ค้นหาอีเวนต์ที่คุณสนใจ
+          </h1>
+
+      </section>
       <section className="relative flex p-7 w-full items-center justify-center overflow-hidden bg-gradient-to-br from-[#3C5DA0] via-[#6B7BB8] to-[#A99DD0]">
         {/* แสงฟุ้ง (Ambient Glow) ด้านหลังเพื่อให้เอฟเฟกต์ Liquid Glass ดูมีมิติ */}
         <div className="pointer-events-none absolute -top-16 left-1/4 h-56 w-56 rounded-full bg-white/20 blur-3xl" />
