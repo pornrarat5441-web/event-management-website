@@ -14,6 +14,7 @@ import { createTicketOrdersRouter } from './ticket-orders/ticket-orders.routes.j
 import { createTicketsRouter } from './tickets/tickets.routes.js';
 
 import { createVendorProfilesRouter } from './vendor-profiles/vendor-profiles.routes.js';
+import { createVendorApplicationsRouter } from './vendorApplication/vendor-applications.routes.js';
 
 export function createApp({
     checkDatabase,
@@ -25,6 +26,7 @@ export function createApp({
     organizerEventsService,
     vendorCategoriesService,
     vendorProfilesService,
+    vendorApplicationsService,
     publicEventsService,
     favoritesService,
     ticketOrdersService,
@@ -121,6 +123,22 @@ export function createApp({
         }));
     }
 
+    if (vendorApplicationsService) {
+        if (!authService) {
+            throw new Error(
+                'Vendor application routes require authService',
+            );
+        }
+
+        app.use(
+            '/api/vendor/applications',
+            createVendorApplicationsRouter({
+                authService,
+                vendorApplicationsService,
+            }),
+        );
+    }
+
     if (vendorCategoriesService) {
         app.get('/api/vendor-categories', async (req, res, next) => {
             try {
@@ -131,6 +149,8 @@ export function createApp({
             }
         });
     }
+
+    
 
     // Public Events
     if (publicEventsService) {
