@@ -26,6 +26,7 @@ import VendorShopEdit from './src/pages/vendorPage/vendorShopEdit.jsx';
 import VendorReserve from './src/pages/vendorPage/vendorReserve.jsx';
 import VendorPageLayout from './src/components/VendorPageLayout.jsx';
 import VendorHistory from './src/pages/vendorPage/vendorHistory.jsx';
+import VendorPayment from './src/pages/vendorPage/vendorPayment.jsx';
 
 //organizer section
 import OrganizerMyEvents from './src/pages/organizerPage/organizerMyEvents.jsx';
@@ -155,6 +156,16 @@ const routes = createElement(
             VendorPageLayout,
             null,
             createElement(VendorHistory),
+        ),
+    }),
+
+    // Vendor's payment
+    createElement(Route, {
+        path: '/vendors/:id/payment',
+        element: createElement(
+            VendorPageLayout,
+            null,
+            createElement(VendorPayment),
         ),
     }),
 
