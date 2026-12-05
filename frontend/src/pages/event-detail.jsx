@@ -379,7 +379,7 @@ function Details({ event: e }) {
 // โหลดข้อมูลจาก API
 // ========================================
 
-function DetailPage({ slug }) {
+function DetailPage({ slug, readAsVendor }) {
 
     const [result, setResult] = useState(null);
     const [attempt, setAttempt] = useState(0);
@@ -388,7 +388,7 @@ function DetailPage({ slug }) {
 
         const controller = new AbortController();
 
-        getEventDetail(slug, controller.signal).then(
+        getEventDetail(slug, controller.signal, readAsVendor).then(
 
             event => {
                 if (!controller.signal.aborted) {
@@ -405,7 +405,7 @@ function DetailPage({ slug }) {
 
         return () => controller.abort();
 
-    }, [slug, attempt]);
+    }, [slug, attempt, readAsVendor]);
 
     return (
         <article className="ed-page">
@@ -469,11 +469,15 @@ function DetailPage({ slug }) {
 export default function EventDetail() {
 
     const { slug } = useParams();
+    const { user, authStatus, authenticatedFetch } = useAuth();
+
+    if (authStatus === 'checking') return <p role="status">กำลังโหลดรายละเอียดอีเวนต์…</p>;
 
     return (
         <DetailPage
-            key={slug}
+            key={`${slug}:${user?.id ?? 'public'}`}
             slug={slug}
+            readAsVendor={user?.role === 'VENDOR' ? authenticatedFetch : undefined}
         />
     );
 }

@@ -40,6 +40,7 @@ export async function getMyOrders(
         page = 1,
         pageSize = 10,
         status = '',
+        eventId,
         signal,
     } = {},
 ) {
@@ -54,6 +55,7 @@ export async function getMyOrders(
     if (status) {
         params.set('status', status);
     }
+    if (eventId) params.set('eventId', eventId);
 
     return request(
         authenticatedFetch,

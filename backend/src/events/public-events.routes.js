@@ -105,7 +105,7 @@ export function createPublicEventsRouter({
             const result =
                 await publicEventsService.listEvents(
                     res.locals.filters,
-                    req.auth?.user.id,
+                    req.auth?.user,
                 );
 
             res.status(200).json(result);
@@ -129,6 +129,7 @@ export function createPublicEventsRouter({
             const result =
                 await publicEventsService.listTicketTypes(
                     input,
+                    req.auth?.user,
                 );
 
             res.status(200).json(result);
@@ -152,6 +153,7 @@ export function createPublicEventsRouter({
             const result =
                 await publicEventsService.listBooths(
                     input,
+                    req.auth?.user,
                 );
 
             res.status(200).json(result);

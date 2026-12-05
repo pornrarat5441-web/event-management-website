@@ -1,5 +1,6 @@
 import { AppError } from '../utils/app-error.js';
 import { runIdempotent } from '../services/idempotency.service.js';
+import { vendorVisibility } from '../events/public-events.service.js';
 
 const HOLD_MINUTES = 15;
 
@@ -293,7 +294,7 @@ export function createVendorApplicationsService({ prisma }) {
                 const event = await tx.events.findFirst({
                     where: {
                         id: eventId,
-                        status: { not: 'DRAFT' },
+                        ...vendorVisibility,
                     },
                     select: {
                         id: true,

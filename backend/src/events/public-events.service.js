@@ -8,7 +8,6 @@ const publicVisibility = {
         {
             status: {
                 in: [
-                    'VENDOR_OPEN',
                     'PUBLISHED',
                     'ONGOING',
                     'COMPLETED',
@@ -23,6 +22,12 @@ const publicVisibility = {
         },
     ],
 };
+
+const vendorVisibility = { OR: [...publicVisibility.OR, { status: 'VENDOR_OPEN' }] };
+
+function visibilityFor(user) {
+    return user?.role === 'VENDOR' ? vendorVisibility : publicVisibility;
+}
 
 // ตรวจสอบว่างานนี้เปิดให้ Vendor คนนี้จองบูธได้หรือไม่
 function vendorBookingFilter(userId, now, availableBooth) {
@@ -87,8 +92,8 @@ function vendorBookingFilter(userId, now, availableBooth) {
 }
 
 // สร้างเงื่อนไขค้นหาจาก Query ที่ Frontend ส่งมา
-function buildWhere(query, userId, now, availableBooth) {
-    const conditions = [publicVisibility];
+function buildWhere(query, user, now, availableBooth) {
+    const conditions = [visibilityFor(user)];
 
     // กรองสถานะอีเวนต์
     if (query.status) {
@@ -164,10 +169,14 @@ function buildWhere(query, userId, now, availableBooth) {
         });
     }
 
+    if (query.endFrom) {
+        conditions.push({ end_at: { gte: new Date(query.endFrom) } });
+    }
+
     // แสดงเฉพาะงานที่ Vendor สามารถจองพื้นที่ได้
     if (query.bookableForMe) {
         conditions.push(
-            vendorBookingFilter(userId, now, availableBooth),
+            vendorBookingFilter(user.id, now, availableBooth),
         );
     }
 
@@ -252,7 +261,7 @@ function toSummary(event) {
 
 export function createPublicEventsService({ prisma }) {
 
-    async function listEvents(query, userId) {
+    async function listEvents(query, user) {
         const { page, pageSize } = query;
 
         const now = new Date();
@@ -275,7 +284,7 @@ export function createPublicEventsService({ prisma }) {
 
         const where = buildWhere(
             query,
-            userId,
+            user,
             now,
             availableBooth,
         );
@@ -323,28 +332,41 @@ export function createPublicEventsService({ prisma }) {
         });
     }
 
+    async function listCategories() {
+        const categories = await prisma.event_categories.findMany({
+            select: { id: true, name: true, icon: true },
+            orderBy: [{ name: 'asc' }, { id: 'asc' }],
+        });
+
+        return {
+            data: categories.map(category => ({ ...category, id: String(category.id) })),
+            meta: { total: categories.length },
+        };
+    }
+
     return {
         listEvents,
+        listCategories,
 
         // ดึงประเภทตั๋วของอีเวนต์
-        listTicketTypes: (input) =>
+        listTicketTypes: (input, user) =>
             listTicketTypes(
                 prisma,
-                publicVisibility,
+                visibilityFor(user),
                 input,
             ),
 
         // ดึงรายการบูธของอีเวนต์
-        listBooths: (input) =>
+        listBooths: (input, user) =>
             listEventBooths({
                 prisma,
-                publicVisibility,
+                publicVisibility: visibilityFor(user),
                 input,
             }),
 
         ...createDetailMethods({
             prisma,
-            publicVisibility,
+            visibilityFor,
             summarySelect,
             toSummary,
         }),
@@ -353,6 +375,7 @@ export function createPublicEventsService({ prisma }) {
 
 export {
     publicVisibility,
+    vendorVisibility,
     summarySelect,
     toSummary,
 };

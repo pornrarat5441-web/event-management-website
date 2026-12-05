@@ -58,6 +58,8 @@ export const listPublicEventsQuerySchema = z.strictObject({
 
     startTo: dateTimeSchema.optional(),
 
+    endFrom: dateTimeSchema.optional(),
+
     bookableForMe: z.enum(['true', 'false'])
         .transform((value) => value === 'true')
         .optional()

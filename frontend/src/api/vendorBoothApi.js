@@ -14,7 +14,7 @@ function buildApiError(response, result, fallbackMessage) {
 
 export async function getEventBooths(
     eventId,
-    { page = 1, pageSize = 100, status, zoneId, boothTypeId, signal } = {},
+    { page = 1, pageSize = 100, status, zoneId, boothTypeId, signal, authenticatedFetch } = {},
 ) {
     const params = new URLSearchParams({
         page: String(page),
@@ -25,10 +25,10 @@ export async function getEventBooths(
     if (zoneId) params.set('zoneId', String(zoneId));
     if (boothTypeId) params.set('boothTypeId', String(boothTypeId));
 
-    const response = await fetch(
-        `${base}/api/events/${encodeURIComponent(eventId)}/booths?${params}`,
-        { signal },
-    );
+    const path = `/api/events/${encodeURIComponent(eventId)}/booths?${params}`;
+    const response = authenticatedFetch
+        ? await authenticatedFetch(path, { signal })
+        : await fetch(base + path, { signal });
 
     const result = await response.json().catch(() => null);
     if (!response.ok || !Array.isArray(result?.data)) {

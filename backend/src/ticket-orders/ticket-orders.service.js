@@ -108,12 +108,17 @@ async function checkBooking(
         where: {
             ...owner,
 
-            status: {
-                in: [
-                    'CONFIRMED',
-                    'REFUNDED',
-                ],
-            },
+            OR: [
+                { status: { in: ['CONFIRMED', 'REFUNDED'] } },
+                { paid_at: { not: null } },
+                {
+                    payments_ticket_order_id_back: {
+                        some: {
+                            OR: [{ status: 'PAID' }, { paid_at: { not: null } }],
+                        },
+                    },
+                },
+            ],
         },
 
         select: {
@@ -500,6 +505,7 @@ async function createOrder(
         ],
 
         paymentId: null,
+        paymentStatus: null,
 
         ticketId: ticket?.id ?? null,
 

@@ -12,6 +12,7 @@ export async function getPublicEvents({
     status,
     startFrom,
     startTo,
+    endFrom,
     signal,
     bookableForMe = false,
     authenticatedFetch,
@@ -52,6 +53,10 @@ export async function getPublicEvents({
         params.set('startTo', startTo);
     }
 
+    if (endFrom) {
+        params.set('endFrom', endFrom);
+    }
+
     const path = `/api/events?${params.toString()}`;
     const response = authenticatedFetch
         ? await authenticatedFetch(path, { signal })
@@ -66,5 +71,17 @@ export async function getPublicEvents({
         );
     }
 
-    return response.json();
+    const result = await response.json();
+    if (!Array.isArray(result?.data) || !Number.isInteger(result.meta?.totalPages)
+        || !Number.isInteger(result.meta?.totalItems)) {
+        throw new Error('รูปแบบข้อมูลอีเวนต์ไม่ถูกต้อง');
+    }
+    return result;
+}
+export async function getEventCategories(signal) {
+    const response = await fetch(`${API_URL}/api/event-categories`, { signal });
+    if (!response.ok) throw new Error('โหลดหมวดหมู่อีเวนต์ไม่สำเร็จ');
+    const { data } = await response.json();
+    if (!Array.isArray(data)) throw new Error('รูปแบบข้อมูลหมวดหมู่อีเวนต์ไม่ถูกต้อง');
+    return data;
 }

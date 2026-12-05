@@ -119,7 +119,7 @@ describe('Public Ticket Types', () => {
     });
 
 
-    it('allows booking again when held tickets expire', () => {
+    it('does not reopen a ticket type explicitly marked SOLD_OUT', () => {
 
         const result = ticketSummary(
             event,
@@ -135,8 +135,8 @@ describe('Public Ticket Types', () => {
             now,
         );
 
-        expect(result.status).toBe('ON_SALE');
-        expect(result.canBook).toBe(true);
+        expect(result.status).toBe('SOLD_OUT');
+        expect(result.canBook).toBe(false);
 
     });
 

@@ -7,6 +7,7 @@ import {
 import {
     Link,
     useParams,
+    useSearchParams,
 } from 'react-router-dom';
 
 import { useAuth } from '../api/AuthProvider.jsx';
@@ -52,6 +53,14 @@ const statusStyles = {
 
     REFUNDED:
         'bg-blue-100 text-blue-700',
+};
+
+const paymentStatusLabels = {
+    PENDING: 'รอดำเนินการ',
+    PAID: 'บันทึกรับชำระแล้ว',
+    FAILED: 'ไม่สำเร็จ',
+    EXPIRED: 'หมดอายุ',
+    CANCELLED: 'ยกเลิกแล้ว',
 };
 
 
@@ -108,17 +117,20 @@ function formatDate(value) {
 export default function Orders() {
 
     const { user, authenticatedFetch } = useAuth();
+    const [params] = useSearchParams();
+    const eventId = params.get('eventId');
 
     return (
         <OrdersContent
-            key={user?.id ?? 'guest'}
+            key={`${user?.id}:${eventId}`}
             authenticatedFetch={authenticatedFetch}
+            eventId={eventId}
         />
     );
 }
 
 
-function OrdersContent({ authenticatedFetch }) {
+function OrdersContent({ authenticatedFetch, eventId }) {
 
     const [orders, setOrders] = useState([]);
 
@@ -149,6 +161,7 @@ function OrdersContent({ authenticatedFetch }) {
             pageSize: 10,
 
             status,
+            eventId,
 
             signal: controller.signal,
 
@@ -179,6 +192,7 @@ function OrdersContent({ authenticatedFetch }) {
 
     }, [
         authenticatedFetch,
+        eventId,
         page,
         status,
         reload,
@@ -201,11 +215,16 @@ function OrdersContent({ authenticatedFetch }) {
 
             </p>
 
+            {eventId && (
+                <Link to="/orders" className="mb-5 block text-indigo-700 underline">
+                    แสดงคำสั่งซื้อทุกอีเวนต์
+                </Link>
+            )}
 
             {/* Status Filter */}
 
             <select
-
+                aria-label="กรองตามสถานะคำสั่งซื้อ"
                 value={status}
 
                 onChange={(event) => {
@@ -443,6 +462,7 @@ export function OrderDetail() {
     return (
         <OrderDetailContent
             key={`${user?.id}:${orderId}`}
+            userId={user.id}
             orderId={orderId}
             authenticatedFetch={authenticatedFetch}
         />
@@ -451,6 +471,7 @@ export function OrderDetail() {
 
 
 function OrderDetailContent({
+    userId,
     orderId,
     authenticatedFetch,
 }) {
@@ -460,6 +481,7 @@ function OrderDetailContent({
     const [loading, setLoading] = useState(true);
 
     const [error, setError] = useState('');
+    const [attempt, setAttempt] = useState(0);
 
     const [cancelError, setCancelError] = useState('');
 
@@ -514,32 +536,38 @@ function OrderDetailContent({
 
         return () => controller.abort();
 
-    }, [authenticatedFetch, orderId]);
-
-
-    // Countdown
-
-    useEffect(() => {
-
-        if (order?.status !== 'PENDING_PAYMENT') {
-
-            return;
-        }
-
-        const timer = setInterval(() => {
-
-            setNow(Date.now());
-
-        }, 1000);
-
-        return () => clearInterval(timer);
-
-    }, [order?.status]);
+    }, [authenticatedFetch, orderId, attempt]);
 
 
     const deadline = Date.parse(
         order?.paymentDueAt || '',
     );
+
+    useEffect(() => {
+        if (order?.status !== 'PENDING_PAYMENT' || !Number.isFinite(deadline)) return undefined;
+
+        function refreshWhenVisible() {
+            if (document.visibilityState === 'visible') {
+                setNow(Date.now());
+                setAttempt(value => value + 1);
+            }
+        }
+
+        const timer = setInterval(() => {
+            const currentTime = Date.now();
+            setNow(currentTime);
+            if (currentTime >= deadline) {
+                clearInterval(timer);
+                setAttempt(value => value + 1);
+            }
+        }, 1000);
+        document.addEventListener('visibilitychange', refreshWhenVisible);
+
+        return () => {
+            clearInterval(timer);
+            document.removeEventListener('visibilitychange', refreshWhenVisible);
+        };
+    }, [order?.status, deadline]);
 
     const remainingSeconds = Number.isFinite(deadline)
 
@@ -564,9 +592,13 @@ function OrderDetailContent({
         String(seconds).padStart(2, '0');
 
 
+    const displayStatus = order?.status === 'PENDING_PAYMENT' && remainingSeconds === 0
+        ? 'EXPIRED'
+        : order?.status;
+
     const canCancel =
 
-        order?.status === 'PENDING_PAYMENT' &&
+        !order?.paidAt && order?.paymentStatus !== 'PAID' && order?.status === 'PENDING_PAYMENT' &&
 
         remainingSeconds > 0;
 
@@ -592,10 +624,16 @@ function OrderDetailContent({
         setCancelling(true);
         setCancelError('');
 
-        // ใช้ Key เดิมเมื่อ Retry Request
-
-        idempotencyKey.current ??=
-            crypto.randomUUID();
+        // ใช้ Key เดิมเมื่อ Retry Request แม้เปิดหน้าขึ้นมาใหม่
+        const storageKey = `eventhub:cancel-ticket-order:${userId}:${orderId}`;
+        if (!idempotencyKey.current) {
+            try {
+                idempotencyKey.current = sessionStorage.getItem(storageKey) ?? crypto.randomUUID();
+                sessionStorage.setItem(storageKey, idempotencyKey.current);
+            } catch {
+                idempotencyKey.current ??= crypto.randomUUID();
+            }
+        }
 
         try {
 
@@ -609,10 +647,18 @@ function OrderDetailContent({
             );
 
             setOrder(result.data);
+            try {
+                sessionStorage.removeItem(storageKey);
+            } catch {
+                // คำสั่งซื้อยกเลิกสำเร็จแล้ว แม้ browser ปิดการใช้ storage
+            }
 
         } catch (error) {
 
             setCancelError(error.message);
+            if (['RESERVATION_EXPIRED', 'INVALID_STATE'].includes(error.code)) {
+                setAttempt(value => value + 1);
+            }
 
         } finally {
 
@@ -648,6 +694,9 @@ function OrderDetailContent({
 
                 </p>
 
+                <button type="button" className="eh-primary mt-4 mr-3" onClick={() => setAttempt(value => value + 1)}>
+                    ลองอีกครั้ง
+                </button>
                 <Link
                     to="/orders"
                     className="mt-4 inline-block text-indigo-600"
@@ -699,7 +748,7 @@ function OrderDetailContent({
 
                     </div>
 
-                    <StatusBadge status={order.status} />
+                    <StatusBadge status={displayStatus} />
 
                 </div>
 
@@ -712,6 +761,9 @@ function OrderDetailContent({
 
                 </h2>
 
+                <Link to={`/orders?eventId=${encodeURIComponent(order.eventId)}`} className="text-sm text-indigo-700 underline">
+                    ดูคำสั่งซื้อของอีเวนต์นี้
+                </Link>
 
                 <p className="mt-2 text-sm text-gray-500">
 
@@ -772,12 +824,17 @@ function OrderDetailContent({
 
                 </div>
 
+                {order.paymentStatus && (
+                    <p className="mt-4 text-sm text-slate-600">
+                        สถานะรายการชำระเงิน: {paymentStatusLabels[order.paymentStatus] ?? order.paymentStatus}
+                    </p>
+                )}
             </section>
 
 
             {/* Pending Payment */}
 
-            {order.status === 'PENDING_PAYMENT' && (
+            {displayStatus === 'PENDING_PAYMENT' && (
 
                 <section className="mt-6 rounded-xl border border-amber-200 bg-amber-50 p-6">
 
@@ -795,11 +852,7 @@ function OrderDetailContent({
 
                     <p className="mt-4 text-center text-sm text-gray-600">
 
-                        {remainingSeconds > 0
-
-                            ? 'ระบบชำระเงินอยู่ระหว่างพัฒนา'
-
-                            : 'หมดเวลาชำระเงินแล้ว กรุณาตรวจสอบสถานะล่าสุด'}
+                        การชำระเงินค่าตั๋วปิดอยู่จนกว่าระบบ Sandbox จะพร้อมใช้งาน
                     </p>
 
 
@@ -838,6 +891,12 @@ function OrderDetailContent({
                 </section>
             )}
 
+
+            {displayStatus === 'EXPIRED' && (
+                <p className="mt-6 rounded-xl border bg-white p-6 text-slate-600">
+                    เวลาถือสิทธิ์หมดลง หากยังเปิดขายและบัญชีมีสิทธิ์จอง คุณสามารถเลือกตั๋วที่ยังว่างได้
+                </p>
+            )}
 
             {/* Confirmed Order */}
 

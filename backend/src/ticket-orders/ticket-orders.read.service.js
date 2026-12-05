@@ -72,6 +72,7 @@ const orderSelect = {
         select: {
             id: true,
             status: true,
+            qr_expires_at: true,
         },
     },
 };
@@ -86,16 +87,10 @@ function toDate(value) {
 
 // เลือก Payment ตาม API Contract
 // ให้ความสำคัญกับ PAID ตามด้วย PENDING และรายการล่าสุด
-function getPaymentId(payments) {
-
-    const payment =
-        payments.find((item) => item.status === 'PAID') ??
+function getPayment(payments) {
+    return payments.find((item) => item.status === 'PAID') ??
         payments.find((item) => item.status === 'PENDING') ??
         payments[0];
-
-    return payment
-        ? String(payment.id)
-        : null;
 }
 
 
@@ -104,8 +99,7 @@ function getOrderStatus(order, now) {
 
     if (
         order.status === 'PENDING_PAYMENT' &&
-        order.payment_due_at &&
-        order.payment_due_at <= now
+        (!order.payment_due_at || order.payment_due_at <= now)
     ) {
         return 'EXPIRED';
     }
@@ -127,6 +121,11 @@ function toOrderResponse(order, now) {
         .find(
             (item) => item.owner_user_id === order.user_id,
         );
+    const status = getOrderStatus(order, now);
+    const payment = getPayment(order.payments_ticket_order_id_back);
+    const paymentExpired = payment?.status === 'PENDING' && (
+        status === 'EXPIRED' || (payment.qr_expires_at && payment.qr_expires_at <= now)
+    );
 
     return {
 
@@ -154,7 +153,7 @@ function toOrderResponse(order, now) {
         endAt:
             toDate(order.event_relation.end_at),
 
-        status: getOrderStatus(order, now),
+        status,
 
         subtotal: Number(order.subtotal),
 
@@ -162,9 +161,8 @@ function toOrderResponse(order, now) {
 
         paymentDueAt: toDate(order.payment_due_at),
 
-        paymentId: getPaymentId(
-            order.payments_ticket_order_id_back,
-        ),
+        paymentId: payment ? String(payment.id) : null,
+        paymentStatus: paymentExpired ? 'EXPIRED' : payment?.status ?? null,
 
         ticketId: ticket
             ? String(ticket.id)
@@ -224,9 +222,10 @@ function buildOrderWhere(userId, query, now) {
             {
                 status: 'PENDING_PAYMENT',
 
-                payment_due_at: {
-                    lte: now,
-                },
+                OR: [
+                    { payment_due_at: null },
+                    { payment_due_at: { lte: now } },
+                ],
             },
         ];
 
@@ -234,16 +233,7 @@ function buildOrderWhere(userId, query, now) {
 
         where.status = 'PENDING_PAYMENT';
 
-        where.OR = [
-            {
-                payment_due_at: null,
-            },
-            {
-                payment_due_at: {
-                    gt: now,
-                },
-            },
-        ];
+        where.payment_due_at = { gt: now };
 
     } else if (query.status) {
 

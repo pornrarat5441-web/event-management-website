@@ -864,7 +864,7 @@ function VendorDetailPage({ slug }) {
     useEffect(() => {
         const controller = new AbortController();
 
-        getEventDetail(slug, controller.signal).then(
+        getEventDetail(slug, controller.signal, authenticatedFetch).then(
             (event) => {
                 if (!controller.signal.aborted) {
                     setResult({ event });
@@ -878,7 +878,7 @@ function VendorDetailPage({ slug }) {
         );
 
         return () => controller.abort();
-    }, [slug, attempt]);
+    }, [slug, attempt, authenticatedFetch]);
 
     const eventId = result?.event?.id;
 
@@ -892,6 +892,7 @@ function VendorDetailPage({ slug }) {
             page: 1,
             pageSize: 100,
             signal: controller.signal,
+            authenticatedFetch,
         })
             .then((res) => {
                 if (!controller.signal.aborted) {
@@ -910,7 +911,7 @@ function VendorDetailPage({ slug }) {
             });
 
         return () => controller.abort();
-    }, [eventId, boothReloadTick]);
+    }, [eventId, boothReloadTick, authenticatedFetch]);
 
     useEffect(() => {
         if (!eventId || user?.role !== 'VENDOR') return undefined;

@@ -129,12 +129,12 @@ function formatShops(event) {
 
 export function createDetailMethods({
     prisma,
-    publicVisibility,
+    visibilityFor,
     summarySelect,
     toSummary
 }) {
 
-    async function read(key, includeShops) {
+    async function read(key, includeShops, user) {
 
         const available = {
             OR: [
@@ -148,7 +148,7 @@ export function createDetailMethods({
 
         const e = await prisma.events.findFirst({
             where: {
-                AND: [publicVisibility, key]
+                AND: [visibilityFor(user), key]
             },
 
             select: {
@@ -235,7 +235,7 @@ export function createDetailMethods({
 
     return {
 
-        getEventById(value) {
+        getEventById(value, user) {
 
             if (
                 !/^[1-9][0-9]{0,18}$/.test(value) ||
@@ -248,10 +248,10 @@ export function createDetailMethods({
                 );
             }
 
-            return read({ id: BigInt(value) }, false);
+            return read({ id: BigInt(value) }, false, user);
         },
 
-        getEventBySlug(slug) {
+        getEventBySlug(slug, user) {
 
             if (
                 !slug?.trim() ||
@@ -266,7 +266,7 @@ export function createDetailMethods({
                 );
             }
 
-            return read({ slug }, true);
+            return read({ slug }, true, user);
         },
     };
 }
@@ -285,6 +285,7 @@ export function registerDetailRoutes(
         async (req, res) => {
             const event = await service.getEventBySlug(
                 req.params.slug,
+                req.auth?.user,
             );
 
             res.status(200).json({
@@ -301,6 +302,7 @@ export function registerDetailRoutes(
         async (req, res) => {
             const event = await service.getEventById(
                 req.params.eventId,
+                req.auth?.user,
             );
 
             res.status(200).json({

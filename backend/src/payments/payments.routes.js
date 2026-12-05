@@ -51,6 +51,14 @@ export function createPaymentsRouter({
         requireIdempotencyKey,
         validateBody(createPaymentSchema),
         async (req, res) => {
+            if (req.auth.user.role === 'VISITOR' && req.body.ticketOrderId) {
+                throw new AppError(
+                    503,
+                    'PAYMENT_PROVIDER_UNAVAILABLE',
+                    'Ticket payments are temporarily disabled',
+                );
+            }
+
             const result = await paymentsService.createPayment({
                 userId: req.auth.user.id,
                 role: req.auth.user.role,

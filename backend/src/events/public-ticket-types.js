@@ -114,18 +114,10 @@ export function ticketSummary(
             ticketType.sale_end_at,
         );
 
-    let status = ticketType.status;
-
-    // คำนวณสถานะขายใหม่
-    // เพราะรายการที่กำลังรอชำระเงินอาจหมดเวลาแล้ว
-    if (
-        duringSale &&
-        ['ON_SALE', 'SOLD_OUT'].includes(status)
-    ) {
-        status = hasSpace
-            ? 'ON_SALE'
-            : 'SOLD_OUT';
-    }
+    // SOLD_OUT ที่บันทึกไว้จะไม่เปิดขายเองเมื่อ reservation หมดเวลา
+    const status = ticketType.status === 'ON_SALE' && duringSale && !hasSpace
+        ? 'SOLD_OUT'
+        : ticketType.status;
 
     // ตรวจสอบว่าประเภทตั๋วนี้เปิดให้จองหรือไม่
     const canBook =

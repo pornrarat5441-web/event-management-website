@@ -203,6 +203,10 @@ export function createApp({
 
     // Public Events
     if (publicEventsService) {
+        app.get('/api/event-categories', async (req, res) => {
+            res.json(await publicEventsService.listCategories());
+        });
+
         app.use('/api/events', createPublicEventsRouter({
             authService,
             publicEventsService,
