@@ -48,9 +48,6 @@ import OrganizerEventAnalytics from './src/pages/organizerPage/myEvent/organizer
 import OrganizerHistory from './src/pages/organizerPage/organizerHistory.jsx';
 import OrganizerProfile from './src/pages/organizerPage/organizerProfile.jsx';
 
-import organizerPayments from './src/pages/organizerPage/myEvent/payments/organizerPayments.jsx';
-import organizerPayouts from './src/pages/organizerPage/myEvent/payments/organizerPayments.jsx';
-import organizerRefunds from './src/pages/organizerPage/myEvent/payments/organizerPayments.jsx';
 import SiteNavbar from './src/components/SiteNavbar.jsx';
 import VendorNavbar from './src/components/VendorNavbar.jsx';
 import SiteFooter from './src/components/SiteFooter.jsx';

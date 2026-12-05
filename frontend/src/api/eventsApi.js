@@ -13,11 +13,20 @@ export async function getPublicEvents({
     startFrom,
     startTo,
     signal,
+    bookableForMe = false,
+    authenticatedFetch,
 } = {}) {
     const params = new URLSearchParams();
 
     params.set('page', String(page));
     params.set('pageSize', String(pageSize));
+
+    if (bookableForMe) {
+        if (!authenticatedFetch) {
+            throw new Error('ต้องเข้าสู่ระบบเพื่อค้นหางานที่จองได้');
+        }
+        params.set('bookableForMe', 'true');
+    }
 
     if (q?.trim()) {
         params.set('q', q.trim());
@@ -43,10 +52,10 @@ export async function getPublicEvents({
         params.set('startTo', startTo);
     }
 
-    const response = await fetch(
-        `${API_URL}/api/events?${params.toString()}`,
-        { signal },
-    );
+    const path = `/api/events?${params.toString()}`;
+    const response = authenticatedFetch
+        ? await authenticatedFetch(path, { signal })
+        : await fetch(`${API_URL}${path}`, { signal });
 
     if (!response.ok) {
         const error = await response.json().catch(() => null);
