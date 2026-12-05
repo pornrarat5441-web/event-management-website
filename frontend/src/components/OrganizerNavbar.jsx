@@ -3,7 +3,7 @@ import { Link, NavLink } from 'react-router-dom';
 import SiteNavbar from './SiteNavbar.jsx';
 import { useAuth } from '../api/AuthProvider.jsx';
 
-export default function OrganizerNavbar({ organizerProfileId }) {
+export default function OrganizerNavbar({ organizerProfileId, headerRef, searchButton }) {
 
     const { user } = useAuth();
 
@@ -29,11 +29,13 @@ export default function OrganizerNavbar({ organizerProfileId }) {
     }
 
     return (
-        <SiteNavbar className="eh-nav">
+        <SiteNavbar headerRef={headerRef} className="eh-nav">
 
-            <NavLink to="/home">
+            <NavLink to="/">
                 หน้าหลัก
             </NavLink>
+
+            {searchButton}
 
             {organizerProfileId ? (
                 <NavLink

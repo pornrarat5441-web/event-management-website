@@ -4,8 +4,8 @@ set -euo pipefail
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 mode=${1:-all}
 case "$mode" in
-    integration|browser|all) ;;
-    *) printf 'Usage: %s [integration|browser|all]\n' "$0" >&2; exit 2 ;;
+    integration|browser|m3-browser|all) ;;
+    *) printf 'Usage: %s [integration|browser|m3-browser|all]\n' "$0" >&2; exit 2 ;;
 esac
 
 run_dir=$(mktemp -d /tmp/eventhub-m2.XXXXXX)
@@ -62,7 +62,7 @@ npx --no-install prisma migrate deploy --config prisma.test.config.ts
 npx --no-install prisma migrate status --config prisma.test.config.ts
 npx --no-install prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code --config prisma.test.config.ts
 
-if [ "$mode" != browser ]; then
+if [ "$mode" = integration ] || [ "$mode" = all ]; then
     env NODE_ENV=test PAYMENT_WEBHOOK_SECRET= npm test
     npm run lint
     npx --no-install vitest run --config vitest.integration.config.js
@@ -87,5 +87,7 @@ if [ "$mode" != integration ]; then
         curl --silent --fail "$endpoint" >/dev/null
     done
 
-    node "$run_dir/backend/integration/m2-browser.mjs" "$run_dir" "$api_port" "$vite_port" "$browser_port"
+    suite=m2
+    if [ "$mode" = m3-browser ]; then suite=m3; fi
+    node "$run_dir/backend/integration/m2-browser.mjs" "$run_dir" "$api_port" "$vite_port" "$browser_port" "$suite"
 fi

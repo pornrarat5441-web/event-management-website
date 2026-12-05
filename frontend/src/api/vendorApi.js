@@ -36,6 +36,16 @@ export async function updateMyVendorProfile(authenticatedFetch, payload) {
     });
     const result = await response.json().catch(() => null);
     if (!response.ok || !result?.data) {
+        if (response.status === 422) {
+            const fields = result?.details ?? [];
+            if (fields.some(({ field }) => field?.startsWith('categoryIds'))) {
+                throw new Error('กรุณาเลือกหมวดหมู่ร้านค้าที่เปิดใช้งานและเลือกได้');
+            }
+            if (fields.some(({ field }) => ['logoUrl', 'coverImageUrl'].includes(field))) {
+                throw new Error('URL รูปภาพต้องเป็น HTTPS');
+            }
+            throw new Error('กรุณาตรวจสอบข้อมูลร้านค้าที่กรอก');
+        }
         throw new Error(
             result?.message || 'บันทึกข้อมูลร้านค้าไม่สำเร็จ',
         );
@@ -61,8 +71,8 @@ export async function getVendorApplicationsDetail(authenticatedFetch, signal) {
     return result;
 }
 
-export async function getMyVendorProducts(authenticatedFetch, { isActive, signal } = {}) {
-    const params = new URLSearchParams({ page: '1', pageSize: '100' });
+export async function getMyVendorProducts(authenticatedFetch, { page = 1, isActive, signal } = {}) {
+    const params = new URLSearchParams({ page, pageSize: 12 });
     if (isActive !== undefined) {
         params.set('isActive', String(isActive));
     }
@@ -71,7 +81,7 @@ export async function getMyVendorProducts(authenticatedFetch, { isActive, signal
     if (!response.ok || !Array.isArray(result?.data)) {
         throw new Error('โหลดรายการสินค้าไม่สำเร็จ');
     }
-    return result.data;
+    return result;
 }
 
 export async function createVendorProduct(authenticatedFetch, payload) {

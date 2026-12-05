@@ -6,10 +6,13 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { connectLocalTestDatabase } from './local-test-database.js';
 import { startChrome, waitFor } from './chrome-test-client.mjs';
 import { createBrowserScenario } from './seed-m2-browser.mjs';
+import { createOrganizerVendorBrowserScenario } from './seed-m3-browser.mjs';
+import { runOrganizerVendorBrowser } from './m3-organizer-vendor-browser.mjs';
 
-const [runDirectory, apiPort, vitePort, browserPort] = process.argv.slice(2);
+const [runDirectory, apiPort, vitePort, browserPort, suite = 'm2'] = process.argv.slice(2);
 const prisma = await connectLocalTestDatabase();
-const { fixture, cleanup } = await createBrowserScenario(prisma).catch(async error => {
+const seed = suite === 'm3' ? createOrganizerVendorBrowserScenario : createBrowserScenario;
+const { fixture, cleanup } = await seed(prisma).catch(async error => {
     await prisma.$disconnect();
     throw error;
 });
@@ -20,6 +23,7 @@ const cancellationKeys = [];
 const observedQr = new Set();
 const favoriteMethods = [];
 const eventReads = new Map();
+const browserControls = { failPath: null, losePublicationResponse: false, publicationKeys: [], reads: new Map() };
 let loseBookingResponse = false;
 let failDiscovery = false;
 let failFavorite;
@@ -29,6 +33,11 @@ let orderReads = 0;
 
 const gateway = createServer(async (incoming, response) => {
     const path = incoming.url;
+    if (suite === 'm3' && browserControls.failPath === path) {
+        incoming.resume();
+        response.writeHead(503, { 'Content-Type': 'application/json' }).end('{}');
+        return;
+    }
     const authAction = /^\/api\/auth\/(refresh|logout)$/.exec(path)?.[1];
     if (authAction) refreshTimeline.push(`${authAction}:received`);
     if (authAction === 'refresh') await delay(230);
@@ -62,6 +71,8 @@ const gateway = createServer(async (incoming, response) => {
     }
 
     const isBooking = path === '/api/ticket-orders' && incoming.method === 'POST';
+    const isPublication = /^\/api\/organizer\/events\/\d+\/publish$/.test(path) && incoming.method === 'POST';
+    if (isPublication) browserControls.publicationKeys.push(incoming.headers['idempotency-key']);
     const isTicketDetail = /^\/api\/tickets\/\d+$/.test(path);
     const headers = { ...incoming.headers };
     if (isTicketDetail || path === '/login?m2-return=unsafe') delete headers['accept-encoding'];
@@ -71,6 +82,13 @@ const gateway = createServer(async (incoming, response) => {
         port: api ? apiPort : vitePort,
         method: incoming.method, path, headers,
     }, upstream => {
+        if (suite === 'm3' && api) browserControls.reads.set(path, upstream.statusCode);
+        if (isPublication && browserControls.losePublicationResponse && upstream.statusCode === 200) {
+            browserControls.losePublicationResponse = false;
+            upstream.resume();
+            upstream.once('end', () => response.writeHead(502, { 'Content-Type': 'application/json' }).end('{}'));
+            return;
+        }
         if (api && upstream.statusCode === 429) {
             console.warn('Loopback browser reached an API rate limit');
         }
@@ -125,7 +143,7 @@ const gateway = createServer(async (incoming, response) => {
 });
 
 let chrome;
-try {
+async function runBrowser() {
     gateway.listen(Number(browserPort), '127.0.0.1');
     await once(gateway, 'listening');
     chrome = await startChrome(runDirectory + '/chrome');
@@ -229,6 +247,13 @@ try {
                 await text(tab, status === 200 ? event.title : 'ไม่พบอีเวนต์');
             }
         }
+    }
+
+    if (suite === 'm3') {
+        await runOrganizerVendorBrowser({
+            chrome, fixture, prisma, browserControls, go, text, route, click, button, field, login, logout, openWithinApp,
+        });
+        return;
     }
 
     const visitorContext = await chrome.context();
@@ -547,6 +572,10 @@ try {
     }
     pass('Final database state: free issued once, no Payment rows, paid seat released and rebooked');
     console.log(`M2 browser checks: ${passed} passed`);
+}
+
+try {
+    await runBrowser();
 } finally {
     chrome?.close();
     gateway.closeAllConnections();

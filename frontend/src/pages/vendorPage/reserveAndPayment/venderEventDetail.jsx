@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 
 import { useAuth } from '../../../api/AuthProvider.jsx';
@@ -67,20 +67,6 @@ function formatCountdown(targetIso, nowMs) {
     const minutes = Math.floor(totalSeconds / 60);
     const seconds = totalSeconds % 60;
     return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
-}
-
-function isBoothBookingOpen(event) {
-    const now = Date.now();
-    if (!event) return false;
-    if (!['VENDOR_OPEN', 'PUBLISHED'].includes(event.status)) return false;
-    if (Date.parse(event.startAt) <= now) return false;
-    if (event.boothBookingStartAt && Date.parse(event.boothBookingStartAt) > now) {
-        return false;
-    }
-    if (event.boothBookingEndAt && Date.parse(event.boothBookingEndAt) <= now) {
-        return false;
-    }
-    return true;
 }
 
 // ========================================
@@ -320,13 +306,12 @@ function BoothBookingSection({
     booths,
     boothsLoading,
     boothsError,
+    boothControls,
     onReloadBooths,
     myApplications,
     user,
     authenticatedFetch,
 }) {
-    const [zoneFilter, setZoneFilter] = useState('ALL');
-    const [onlyAvailable, setOnlyAvailable] = useState(false);
     const [selectedBoothId, setSelectedBoothId] = useState(null);
     const [applicationMessage, setApplicationMessage] = useState('');
     const [submitError, setSubmitError] = useState('');
@@ -351,53 +336,39 @@ function BoothBookingSection({
         }
     }, [myApplications, activeApp]);
 
-    const zones = useMemo(() => {
-        const map = new Map();
-        for (const booth of booths) {
-            if (booth.zone) {
-                map.set(booth.zone.id, booth.zone.name);
-            }
-        }
-        return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
-    }, [booths]);
+    const { filters, zones, totalPages, change } = boothControls;
+    const selectedBooth = booths.find(booth => booth.id === selectedBoothId) ?? null;
 
-    const filteredBooths = useMemo(() => {
-        return booths.filter((booth) => {
-            if (zoneFilter !== 'ALL' && booth.zone?.id !== zoneFilter) {
-                return false;
-            }
-            if (onlyAvailable && booth.status !== 'AVAILABLE') {
-                return false;
-            }
-            return true;
-        });
-    }, [booths, zoneFilter, onlyAvailable]);
+    function updateFilter(values) {
+        change(values);
+        setSelectedBoothId(null);
+        setSubmitError('');
+    }
 
-    const selectedBooth = useMemo(
-        () => booths.find((b) => b.id === selectedBoothId) || null,
-        [booths, selectedBoothId],
-    );
-
-    const bookingOpen = isBoothBookingOpen(event);
+    const bookingBlockedBy = boothControls.vendorBooking
+        ? boothControls.vendorBooking.blockedBy
+        : event.vendorBooking?.blockedBy;
+    const bookingOpen = bookingBlockedBy === null;
     const isVendor = user?.role === 'VENDOR';
 
     async function handleBookBooth(e) {
         e.preventDefault();
-        if (!selectedBooth || submitting) return;
+        if (!selectedBooth?.canBook || submitting) return;
 
         setSubmitError('');
         setSubmitting(true);
 
-        if (!applyKeyRef.current) {
-            applyKeyRef.current = crypto.randomUUID();
+        const message = applicationMessage.trim();
+        if (applyKeyRef.current?.boothId !== selectedBooth.id || applyKeyRef.current.message !== message) {
+            applyKeyRef.current = { boothId: selectedBooth.id, message, key: crypto.randomUUID() };
         }
 
         try {
             const createdApp = await createVendorApplication(authenticatedFetch, {
                 eventId: event.id,
                 boothId: selectedBooth.id,
-                applicationMessage,
-                idempotencyKey: applyKeyRef.current,
+                applicationMessage: message,
+                idempotencyKey: applyKeyRef.current.key,
             });
 
             applyKeyRef.current = null;
@@ -412,11 +383,11 @@ function BoothBookingSection({
                     ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
             }, 100);
         } catch (err) {
-            if (err.code !== 'REQUEST_IN_PROGRESS') {
+            if (err.status >= 400 && err.status < 500 && err.code !== 'REQUEST_IN_PROGRESS') {
                 applyKeyRef.current = null;
             }
             setSubmitError(err.message || 'จองบูธไม่สำเร็จ');
-            if (err.code === 'BOOTH_UNAVAILABLE') {
+            if (['BOOTH_UNAVAILABLE', 'BOOKING_NOT_OPEN', 'VENDOR_CATEGORY_NOT_ALLOWED'].includes(err.code)) {
                 onReloadBooths();
             }
         } finally {
@@ -481,11 +452,11 @@ function BoothBookingSection({
                     {zones.length > 0 && (
                         <select
                             aria-label="กรองตามโซน"
-                            value={zoneFilter}
-                            onChange={(e) => setZoneFilter(e.target.value)}
+                            value={filters.zoneId}
+                            onChange={(e) => updateFilter({ zoneId: e.target.value, page: 1 })}
                             className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
                         >
-                            <option value="ALL">ทุกโซน</option>
+                            <option value="">ทุกโซน</option>
                             {zones.map((z) => (
                                 <option key={z.id} value={z.id}>
                                     {z.name}
@@ -497,11 +468,11 @@ function BoothBookingSection({
                     <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-700">
                         <input
                             type="checkbox"
-                            checked={onlyAvailable}
-                            onChange={(e) => setOnlyAvailable(e.target.checked)}
+                            checked={filters.bookableForMe}
+                            onChange={(e) => updateFilter({ bookableForMe: e.target.checked, page: 1 })}
                             className="h-4 w-4 accent-indigo-600"
                         />
-                        แสดงเฉพาะบูธว่าง
+                        แสดงเฉพาะบูธที่จองได้
                     </label>
                 </div>
             </div>
@@ -518,7 +489,9 @@ function BoothBookingSection({
 
             {!bookingOpen && (
                 <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-                    ขณะนี้อีเวนต์ไม่ได้อยู่ในช่วงเปิดรับจองบูธ
+                    {bookingBlockedBy === 'VENDOR_CATEGORY_NOT_ALLOWED'
+                        ? 'หมวดหมู่ร้านค้าของคุณไม่ตรงกับหมวดหมู่ที่อีเวนต์เปิดรับ'
+                        : 'ขณะนี้อีเวนต์ไม่ได้อยู่ในช่วงเปิดรับจองบูธ'}
                 </div>
             )}
 
@@ -541,18 +514,16 @@ function BoothBookingSection({
                 </div>
             )}
 
-            {!boothsLoading && !boothsError && filteredBooths.length === 0 && (
+            {!boothsLoading && !boothsError && booths.length === 0 && (
                 <p className="rounded-xl border border-slate-200 bg-slate-50 p-6 text-center text-slate-600">
                     ไม่พบบูธที่ตรงตามเงื่อนไข
                 </p>
             )}
 
-            {!boothsLoading && !boothsError && filteredBooths.length > 0 && (
+            {!boothsLoading && !boothsError && booths.length > 0 && (
                 <div className="ed-grid">
-                    {filteredBooths.map((booth) => {
-                        const isAvailable =
-                            booth.status === 'AVAILABLE' &&
-                            booth.boothType.price > 0;
+                    {booths.map((booth) => {
+                        const isAvailable = booth.canBook;
                         const canSelect = isVendor && bookingOpen && isAvailable;
                         const isSelected = selectedBoothId === booth.id;
 
@@ -636,8 +607,18 @@ function BoothBookingSection({
                 </div>
             )}
 
+            {!boothsLoading && (filters.page > 1 || filters.page < totalPages) && (
+                <nav aria-label="แบ่งหน้าบูธ" className="flex items-center gap-4">
+                    <button type="button" className="underline" disabled={filters.page === 1}
+                        onClick={() => updateFilter({ page: filters.page - 1 })}>ก่อนหน้า</button>
+                    <span>หน้า {filters.page}</span>
+                    <button type="button" className="underline" disabled={filters.page >= totalPages}
+                        onClick={() => updateFilter({ page: filters.page + 1 })}>ถัดไป</button>
+                </nav>
+            )}
+
             {/* ฟอร์มยืนยันการเลือกบูธ */}
-            {selectedBooth && isVendor && bookingOpen && (
+            {selectedBooth?.canBook && isVendor && bookingOpen && (
                 <form
                     onSubmit={handleBookBooth}
                     className="rounded-2xl border border-indigo-200 bg-white p-6 shadow-sm"
@@ -717,6 +698,7 @@ function VendorDetails({
     booths,
     boothsLoading,
     boothsError,
+    boothControls,
     onReloadBooths,
     myApplications,
     user,
@@ -835,6 +817,7 @@ function VendorDetails({
                 booths={booths}
                 boothsLoading={boothsLoading}
                 boothsError={boothsError}
+                boothControls={boothControls}
                 onReloadBooths={onReloadBooths}
                 myApplications={myApplications}
                 user={user}
@@ -854,7 +837,8 @@ function VendorDetailPage({ slug }) {
     const [result, setResult] = useState(null);
     const [attempt, setAttempt] = useState(0);
 
-    const [booths, setBooths] = useState([]);
+    const [boothResult, setBoothResult] = useState(null);
+    const [filters, setFilters] = useState({ page: 1, zoneId: '', bookableForMe: false });
     const [boothsLoading, setBoothsLoading] = useState(false);
     const [boothsError, setBoothsError] = useState('');
     const [boothReloadTick, setBoothReloadTick] = useState(0);
@@ -889,14 +873,14 @@ function VendorDetailPage({ slug }) {
         setBoothsError('');
 
         getEventBooths(eventId, {
-            page: 1,
-            pageSize: 100,
+            ...filters,
+            pageSize: 20,
             signal: controller.signal,
             authenticatedFetch,
         })
             .then((res) => {
                 if (!controller.signal.aborted) {
-                    setBooths(res.data);
+                    setBoothResult(res);
                 }
             })
             .catch((err) => {
@@ -911,7 +895,7 @@ function VendorDetailPage({ slug }) {
             });
 
         return () => controller.abort();
-    }, [eventId, boothReloadTick, authenticatedFetch]);
+    }, [eventId, boothReloadTick, authenticatedFetch, filters]);
 
     useEffect(() => {
         if (!eventId || user?.role !== 'VENDOR') return undefined;
@@ -966,7 +950,14 @@ function VendorDetailPage({ slug }) {
             {result?.event && (
                 <VendorDetails
                     event={result.event}
-                    booths={booths}
+                    booths={boothResult?.data ?? []}
+                    boothControls={{
+                        filters,
+                        zones: boothResult?.zones ?? [],
+                        totalPages: boothResult?.meta.totalPages ?? 0,
+                        vendorBooking: boothResult?.vendorBooking,
+                        change: values => setFilters(previous => ({ ...previous, ...values })),
+                    }}
                     boothsLoading={boothsLoading}
                     boothsError={boothsError}
                     onReloadBooths={handleReloadBooths}

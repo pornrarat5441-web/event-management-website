@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { useAuth } from "../../api/AuthProvider.jsx";
 import {
@@ -9,11 +9,21 @@ import {
 import SidebarLayout from "../../components/sidebarLayout";
 
 export default function VendorShopEdit() {
+  const { user } = useAuth();
+  return <VendorShopForm key={user.id} />;
+}
+
+function VendorShopForm() {
   const { authenticatedFetch } = useAuth();
 
   const [categories, setCategories] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const [savedCategories, setSavedCategories] = useState([]);
+  const [savedImages, setSavedImages] = useState({ logoUrl: "", coverImageUrl: "" });
+  const [brokenLogo, setBrokenLogo] = useState(null);
+  const pending = useRef(false);
 
   const [shopName, setShopName] = useState("");
   const [shopDescription, setShopDescription] = useState("");
@@ -43,6 +53,8 @@ export default function VendorShopEdit() {
       .then(([profile, allCategories]) => {
         if (controller.signal.aborted) return;
         setCategories(allCategories);
+        setSavedCategories(profile.categories ?? []);
+        setSavedImages({ logoUrl: profile.logoUrl ?? "", coverImageUrl: profile.coverImageUrl ?? "" });
         setShopName(profile.shopName ?? "");
         setShopDescription(profile.shopDescription ?? "");
         setSelectedCategoryIds((profile.categories ?? []).map((c) => c.id));
@@ -67,7 +79,7 @@ export default function VendorShopEdit() {
       });
 
     return () => controller.abort();
-  }, [authenticatedFetch]);
+  }, [authenticatedFetch, attempt]);
 
   function toggleCategory(catId) {
     setSelectedCategoryIds((prev) =>
@@ -79,6 +91,7 @@ export default function VendorShopEdit() {
 
   async function handleSubmit(e) {
     e.preventDefault();
+    if (pending.current) return;
     setSaveError("");
     setSaveSuccess("");
 
@@ -86,40 +99,46 @@ export default function VendorShopEdit() {
       setSaveError("กรุณากรอกชื่อร้าน");
       return;
     }
-    if (selectedCategoryIds.length === 0) {
-      setSaveError("กรุณาเลือกหมวดหมู่ร้านค้าอย่างน้อย 1 หมวดหมู่");
+    if (selectedCategoryIds.length < 1 || selectedCategoryIds.length > 20) {
+      setSaveError("เลือกหมวดหมู่ร้านค้า 1–20 หมวดหมู่");
       return;
     }
 
+    pending.current = true;
     setSaving(true);
+    const categoriesChanged = selectedCategoryIds.length !== savedCategories.length
+      || savedCategories.some(category => !selectedCategoryIds.includes(category.id));
     try {
       const updated = await updateMyVendorProfile(authenticatedFetch, {
         shopName: shopName.trim(),
         shopDescription: shopDescription.trim() || null,
-        categoryIds: selectedCategoryIds,
+        ...(categoriesChanged && { categoryIds: selectedCategoryIds }),
         contactEmail: contactEmail.trim() || null,
         contactPhone: contactPhone.trim() || null,
         province: province.trim() || null,
         addressLine: addressLine.trim() || null,
-        logoUrl: logoUrl.trim() || null,
-        coverImageUrl: coverImageUrl.trim() || null,
+        ...(logoUrl.trim() !== savedImages.logoUrl && { logoUrl: logoUrl.trim() || null }),
+        ...(coverImageUrl.trim() !== savedImages.coverImageUrl && { coverImageUrl: coverImageUrl.trim() || null }),
         businessRegistrationNo: businessRegistrationNo.trim() || null,
         taxId: taxId.trim() || null,
       });
 
       setShopName(updated.shopName ?? "");
+      setSavedCategories(updated.categories ?? []);
+      setSavedImages({ logoUrl: updated.logoUrl ?? "", coverImageUrl: updated.coverImageUrl ?? "" });
       setSelectedCategoryIds((updated.categories ?? []).map((c) => c.id));
       setSaveSuccess("บันทึกข้อมูลร้านค้าเรียบร้อยแล้ว");
     } catch (err) {
       setSaveError(err.message || "บันทึกข้อมูลร้านค้าไม่สำเร็จ");
     } finally {
+      pending.current = false;
       setSaving(false);
     }
   }
 
-  const selectedCategoryObjects = categories.filter((c) =>
-    selectedCategoryIds.includes(c.id),
-  );
+  const categoryChoices = new Map(categories.map(category => [category.id, category]));
+  savedCategories.forEach(category => { if (!categoryChoices.has(category.id)) categoryChoices.set(category.id, category); });
+  const selectedCategoryObjects = selectedCategoryIds.map(id => categoryChoices.get(id)).filter(Boolean);
 
   return (
     <SidebarLayout>
@@ -134,19 +153,21 @@ export default function VendorShopEdit() {
             กำลังโหลดข้อมูลร้านค้า...
           </p>
         ) : loadError ? (
-          <p role="alert" className="rounded-xl bg-red-50 p-4 text-red-700">
-            {loadError}
-          </p>
+          <div role="alert" className="rounded-xl bg-red-50 p-4 text-red-700">
+            <p>{loadError}</p>
+            <button type="button" className="underline" onClick={() => setAttempt(attempt + 1)}>ลองอีกครั้ง</button>
+          </div>
         ) : (
           <form
             onSubmit={handleSubmit}
             className="w-full max-w-4xl space-y-5 rounded-2xl bg-white p-8 shadow-lg"
           >
             <div className="flex flex-wrap items-center gap-4">
-              {logoUrl ? (
+              {logoUrl.startsWith("https://") && brokenLogo !== logoUrl ? (
                 <img
                   src={logoUrl}
                   alt={shopName}
+                  onError={() => setBrokenLogo(logoUrl)}
                   className="mr-3 h-24 w-24 shrink-0 rounded-full border border-gray-200 object-cover"
                 />
               ) : (
@@ -199,12 +220,14 @@ export default function VendorShopEdit() {
                 หมวดหมู่ร้านค้า * (เลือกได้มากกว่า 1 หมวดหมู่)
               </span>
               <div className="flex flex-wrap gap-2">
-                {categories.map((cat) => {
+                {[...categoryChoices.values()].filter(cat => !cat.parentId || savedCategories.some(saved => saved.id === cat.id)).map((cat) => {
                   const active = selectedCategoryIds.includes(cat.id);
                   return (
                     <button
                       key={cat.id}
                       type="button"
+                      aria-pressed={active}
+                      disabled={saving || (!active && (!categories.some(category => category.id === cat.id) || selectedCategoryIds.length >= 20))}
                       onClick={() => toggleCategory(cat.id)}
                       className={`rounded-full border px-3.5 py-1.5 text-sm font-medium transition ${
                         active

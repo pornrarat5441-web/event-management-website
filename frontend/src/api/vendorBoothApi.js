@@ -14,7 +14,7 @@ function buildApiError(response, result, fallbackMessage) {
 
 export async function getEventBooths(
     eventId,
-    { page = 1, pageSize = 100, status, zoneId, boothTypeId, signal, authenticatedFetch } = {},
+    { page = 1, pageSize = 100, status, zoneId, boothTypeId, bookableForMe, signal, authenticatedFetch } = {},
 ) {
     const params = new URLSearchParams({
         page: String(page),
@@ -24,6 +24,7 @@ export async function getEventBooths(
     if (status) params.set('status', status);
     if (zoneId) params.set('zoneId', String(zoneId));
     if (boothTypeId) params.set('boothTypeId', String(boothTypeId));
+    if (bookableForMe) params.set('bookableForMe', 'true');
 
     const path = `/api/events/${encodeURIComponent(eventId)}/booths?${params}`;
     const response = authenticatedFetch
