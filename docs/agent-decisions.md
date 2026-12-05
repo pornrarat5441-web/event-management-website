@@ -1,0 +1,25 @@
+# EventHub Owner Decisions
+
+บันทึกหลังเจ้าของอนุมัติ M1 วันที่ 6 ธันวาคม 2026 (Asia/Bangkok). อ้างอิง M1 Implementation Authorization และ [M0 conflict register](agent-audit.md#conflict-register-และข้อเสนอรอเจ้าของยืนยัน).
+
+## การตัดสินใจที่มีผลกับ M1
+
+| ID | อนุมัติ / ขอบเขต | ที่ใช้และหลักฐาน | งานต่อ |
+| --- | --- | --- | --- |
+| C17 | เจ้าของรับ M0 และอนุมัติ `2e198cf` / audited source `c0c04b7` / functional base `8835884` สำหรับ M1 | ตรวจ GitHub heads 10 refs ตรงกับ M0 รวม latest intended Developer B บน main; ชุดงาน Gemini ไม่ได้ยืนยันชื่อผู้สร้างแยกจาก ancestry ของ accepted baseline | ถ้ามี Gemini ref ใหม่ ให้เทียบเฉพาะ diff ตั้งแต่ baseline ที่อนุมัติ |
+| C06 | เจ้าของอนุมัติการ guard และให้ป้องกันหรือ retire legacy Vendor URL | คง URL ของ Organizer 14 เส้นทางไว้หลัง role guard; legacy `/vendor-event` redirect ผ่าน VENDOR guard ไป `/vendor-search-event` หลังตรวจว่าไม่มี in-app link โดยตรง; safe returnTo ใช้ได้กับ Vendor deep link ด้วย. T10 | ยืนยันเฉพาะ URL เพิ่มเติมเมื่อมี caller ใหม่ |
+| C05 | เลื่อน forgot/reset UI ออกไปจาก M1 | Backend recovery คงตามสัญญาเดิมและผ่าน regression T08 | กำหนดขอบเขต UI ใน milestone ถัดไปตามที่เจ้าของอนุมัติ |
+| C09 | เจ้าของอนุมัติให้ปิด payment confirmation ชั่วคราวทุก environment จนกว่า M5 ผ่าน | `POST /api/payments/webhook` ตอบ 503 `PAYMENT_PROVIDER_UNAVAILABLE` ทั้งกรณีมีและไม่มี secret; Vendor UI แสดงสถานะและการถือบูธโดยไม่เริ่ม payment attempt จากหน้า; T39 negative HTTP cases | Sandbox adapter, signed/trusted events, dedupe, late compensation และ locking ต้องผ่าน M4–M5 ก่อนเปิด confirmation |
+| C15 | เจ้าของอนุมัติแก้ auth เฉพาะ defect ที่มีหลักฐาน | Browser ทำซ้ำปัญหา multi-tab reuse ได้. ใช้ Web Locks เพื่อจัดคิว cookie operations และส่งเพียงข้อความ logout ข้ามแท็บ. Server session/rotation/reuse/expiry และ token storage architecture เดิม. T05–09 | Browser ที่ไม่มี Web Locks มีคิวในแท็บเดียว; ทดสอบ platform เพิ่มใน T56 |
+
+## กติกาธุรกิจที่รอยืนยัน
+
+| ID | นโยบายที่รอเจ้าของ | ช่วงที่ต้องตัดสิน |
+| --- | --- | --- |
+| C01 / C02 | Favorites roles และ matrix visibility ของ `VENDOR_OPEN`/CANCELLED รวม direct slug, list, favorites, ticket type และ booths | M2 (T13/T15/T18/T27) |
+| C03 / C11 | จองหลัง publish, active category/allowlist และขอบเวลา, จำนวนบูธต่อร้านกับ reapply | M3–M4 (T27/T32–35) |
+| C04 / C18 | Organizer account provisioning, first-login policy, ผู้มีสิทธิ์แก้ event/inventory | M3 (T28–31) |
+| C08 / C10 | Persisted expiry, legacy null deadline, SOLD_OUT reopen, refund/rebook | M2/M4 (T18–25/T44) |
+| C09 / C13 | Trusted sandbox model, currency/exact amount, late captures, refund/release/payout/cancellation/fees | M4–M6 (T35–45) |
+| C12 | QR validity window, check-in states, scan method/attendee fields | M7 (T46–47) |
+| C07 / C14 / C16 / C19 | Pagination และ legacy Vendor list migration, analytics/contact scope, deployment/SMTP | ดูข้อเสนอและ affected test IDs ใน M0 audit |

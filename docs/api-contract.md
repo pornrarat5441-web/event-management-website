@@ -1008,6 +1008,7 @@ GET /api/payments/{paymentId}
 
 # Gateway confirmation — Backend เท่านั้น
 POST /api/payments/webhook
+- ข้อจำกัด M1: endpoint ตอบ 503 PAYMENT_PROVIDER_UNAVAILABLE ในทุก environment สำหรับ request ที่ผ่านตัวตรวจ HTTP/JSON ทั่วไป การตั้ง webhook secret ไม่เปิดการยืนยัน ข้อกำหนดด้านล่างใช้สำหรับเปิด sandbox เมื่อ M5 ได้รับอนุมัติ
 - ไม่ใช้ access token ของผู้ใช้ ต้องตรวจ signature/หลักฐานของ gateway จาก raw request body และ headers ตามผู้ให้บริการ
 - รูปแบบ Request และ acknowledgement ภายนอกขึ้นอยู่กับ gateway ที่เลือก ไม่ใช้ JSON ตัวอย่างของเราแทนเอกสาร gateway
 - Adapter ต้องแปลงข้อมูลที่ตรวจแล้วให้มี event/reference ที่ระบุซ้ำได้, payment reference, สถานะ, amount, currency, เวลาจ่าย; Refund event ต้องมี refund reference และสถานะคืนเงินด้วย

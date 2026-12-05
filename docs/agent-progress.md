@@ -1,4 +1,57 @@
-# EventHub Agent Progress — M0 checkpoint
+# EventHub Agent Progress
+
+## M1 — Stabilize Foundation
+
+อัปเดต 6 ธันวาคม 2026 (Asia/Bangkok). M1 ผ่าน exit gate และหยุดที่ checkpoint พร้อมข้อจำกัดด้าน tooling ที่บันทึกไว้. Branch `feat/agent-final-integration`. เริ่มจาก M0 checkpoint `2e198cf4da56e0a76b865459c410cbd2748358ff`. เจ้าของยอมรับ audited source `c0c04b7` และ functional base `8835884a5fbd0f9f8f0be8e21f0135825c4faab6`. ผล `git ls-remote --heads origin` ตรงกับ cached refs ทั้ง 10 heads. `main` ล่าสุดยังอยู่ที่ `8835884` ซึ่งรวมงานล่าสุดของนิหน่อยในขอบเขตที่อนุมัติ. ไม่มี functional diff ระหว่าง source กับ M0 checkpoint. Implementation SHA `aaf5af9712606a52e651bbb9da5cfdad425a212e`; ดูเอกสาร checkpoint ล่าสุดด้วย `git log -1 -- docs/agent-progress.md`.
+
+### สิ่งที่ส่งมอบใน M1
+
+| ขอบเขต | งานและไฟล์ |
+| --- | --- |
+| A/B — routes และ lint | `frontend/index.js` ใช้ `ProtectedRoute` เดิมครอบ Organizer ทั้ง 14 URL และ redirect legacy `/vendor-event` หลังผ่าน Vendor guard. แก้ 13 lint errors ที่ `frontend/index.js`, `frontend/src/components/{ogSidebarLayout,vendorEventPreview}.jsx`, `frontend/src/pages/organizerPage/{organizerHistory,myEvent/organizerEventTicket}.jsx`, `frontend/src/pages/vendorPage/vendorEvent.jsx`. Organizer ticket options เป็นตัวอย่างแบบอ่านอย่างเดียวพร้อมข้อความแจ้งข้อจำกัด ไม่มี Organizer write API ใหม่ |
+| C — auth regression | `frontend/src/api/{AuthProvider.jsx,authApi.js}`, `frontend/src/components/SiteNavbar.jsx`, `frontend/src/pages/{home,login}.jsx` แก้ browser reuse race ด้วย Web Locks สำหรับ cookie operations, logout ข้ามแท็บด้วยข้อความสถานะ, normalize/ตรวจ same-origin returnTo และแสดง Contact Us เฉพาะ guest บน Home. JWT ยังอยู่ใน memory, cookie/session/rotation/reuse/expiry และ password-reset revocation ฝั่ง backend ใช้ชุดเดิม |
+| D — containment | `backend/src/app.js`, `backend/src/payments/payments.routes.js`, `backend/tests/payments-confirmation.http.test.js` ให้ webhook ตอบ `503 PAYMENT_PROVIDER_UNAVAILABLE` ทุก environment และไม่เรียก service; 5 HTTP negative cases. `frontend/src/pages/vendorPage/{reserveAndPayment/venderEventDetail,vendorReserve}.jsx` แจ้งการพักชำระเงิน, ใช้ใบสมัครจริงเป็นที่มาของ status, คงตรวจสถานะ/ยกเลิกการถือบูธตาม flow เดิม และหยุดสร้าง/แสดง QR ใน UI |
+| E — dependencies | `backend/package.json`, `backend/package-lock.json` override เฉพาะ `cross-spawn` และ Effect ใน `@prisma/config`. Clean install และ Prisma validate/generate ผ่านที่ version เดิม |
+| เอกสาร | `docs/agent-progress.md`, `docs/agent-decisions.md`, `docs/agent-audit.md`, `docs/api-contract.md`. Endpoint เดิม 45 รายการ, routes เดิม 40 paths. ไม่มี schema/migration ใหม่และไม่มีการรัน seed ไปยัง Neon |
+
+### ผล regression M1
+
+Node 26.9.0, npm 11.19.1, PostgreSQL 18.6, Chrome 158.0.8127.108. Backend run จากสำเนา source/lockfile เดียวกับ implementation, Chrome ใช้ Vite dev (React StrictMode) → local proxy → Express/Prisma → PostgreSQL ชั่วคราวจริง. รัน production frontend build แยก. Test credentials เป็น fixture ในคลัสเตอร์ชั่วคราว และไม่มี SMTP delivery หรือเงินจริง.
+
+| คำสั่งที่รัน | Exit / ผล |
+| --- | --- |
+| `git status -sb -uall`, `git branch -vv`, `git log -5 --oneline --decorate`, `git diff --name-status 2e198cf..HEAD` | 0; เริ่มสะอาดจาก branch ที่อนุมัติ |
+| `git ls-remote --heads origin` | 128 จาก DNS ใน sandbox → 0 เมื่อรันแบบอ่านอย่างเดียว; 10 heads ตรงกับ M0 |
+| `npm install --package-lock-only --ignore-scripts --no-audit --no-fund --fetch-retries=0 --cache /private/tmp/eventhub-m0.5bmL8y/npm-cache` (backend) | 0; lockfile เปลี่ยนเพียงสอง package entries |
+| `npm --userconfig=/dev/null --globalconfig=/private/tmp/eventhub-m1.lkEQuL/empty-npmrc --registry=https://registry.npmjs.org ci --ignore-scripts --no-audit --no-fund --fetch-retries=0 --cache /private/tmp/eventhub-m0.5bmL8y/npm-cache` (สำเนา backend) | 0; 351 packages; offline attempt ก่อนหน้าขาด tarballs ใหม่และ exit 1 |
+| `npm ls cross-spawn effect` (สำเนา backend) | 0; cross-spawn 7.1.1, effect 3.22.1, Prisma 7.10.1 |
+| `npm --userconfig=/dev/null --globalconfig=/private/tmp/eventhub-m1.lkEQuL/empty-npmrc --registry=https://registry.npmjs.org audit --omit=dev --json --fetch-retries=0 --cache /private/tmp/eventhub-m0.5bmL8y/npm-cache` | 0; backend production 0 advisories |
+| คำสั่ง audit เดิมโดยตัด `--omit=dev` | 1; backend full พบ 3 moderate เฉพาะ lint tree (รายละเอียดด้านล่าง) |
+| `env -u DATABASE_URL -u TEST_DATABASE_URL -u SHADOW_DATABASE_URL NODE_ENV=test DOTENV_CONFIG_PATH=/dev/null npm test -- tests/payments-confirmation.http.test.js tests/auth-http.test.js tests/organizer-events.http.test.js` | 0; 3 suites, 46 ผ่าน / 0 failed / 0 skipped (HTTP กับ service doubles) |
+| `env -u DATABASE_URL -u TEST_DATABASE_URL -u SHADOW_DATABASE_URL NODE_ENV=test PAYMENT_WEBHOOK_SECRET= DOTENV_CONFIG_PATH=/dev/null npm test` (สำเนา backend) | 0; 25 suites, **298 ผ่าน / 0 failed / 0 skipped**, รวม 293 เดิมและ 5 containment cases |
+| `npm run lint` (backend) | 0; 0 errors |
+| `npm run lint` (frontend) | 0; 0 errors (M0 มี 13) |
+| `VITE_API_URL=http://127.0.0.1:3000 npm run build -- --mode audit` (frontend) | 0; 94 modules; JS 567.00 kB / gzip 145.52 kB, chunk-size warning |
+| `npx --no-install prisma validate --config prisma.test.config.ts`, `npx --no-install prisma generate --config prisma.test.config.ts`, `npx --no-install prisma migrate status --config prisma.test.config.ts` | 0 ทั้งสาม; schema valid, Prisma 7.10.1 generated, isolated DB มี 3 migrations เดิมครบ |
+| `npx --no-install vitest run --config vitest.integration.config.js` | 0; **10 ผ่าน / 0 failed / 0 skipped** ใน 1 suite บน PostgreSQL จริง ใช้ fake mailer |
+| `/bin/bash /private/tmp/eventhub-m1.lkEQuL/run-local.sh baseline` | 0 หลังแก้ test harness DNS; ยืนยัน defect เดิม: Chrome สองแท็บส่ง refresh พร้อมกันและได้ 200/401 |
+| `/bin/bash /private/tmp/eventhub-m1.lkEQuL/run-local.sh browser` | 0; **13 checks ผ่าน / 0 failed / 0 skipped** บน Chrome และแอปจริงกับ isolated PG |
+| `git diff --check -- . ':(exclude)docs/api-contract.md'`, `git -c core.whitespace=cr-at-eol diff --check` | 0; contract เก็บรูปแบบ CRLF เดิมและเพิ่มหนึ่งบรรทัด |
+
+สคริปต์รันใน `/private/tmp/eventhub-m1.lkEQuL` ชั่วคราว: `run-local.sh regression` รวม PG integration และ browser; รอบรวมจบ exit 1 ที่ browser harness หลัง PG suite จบ exit 0; รอบ browser แยกที่ยืนยันผลใช้ `run-local.sh browser`. สคริปต์ยืนยัน `current_database()`, data directory และ IP loopback ก่อนเปิดบริการ; รัน `node src/server.js` และ `VITE_API_URL=http://127.0.0.1:55465 node node_modules/vite/bin/vite.js --mode audit --host 127.0.0.1 --port 55466 --strictPort`. Browser automation ใช้ `node /private/tmp/eventhub-m1.lkEQuL/browser.mjs browser` กับ Chrome DevTools Protocol. รอบ intermediate browser มี test-harness failures จาก DNS, การ inject history state, StrictMode ยกเลิก request ก่อนรับ HTTP 401 fixture และการส่ง DOM object ผ่าน CDP; แก้ harness ก่อนเก็บผลยืนยัน. Chrome ยังพบว่า logout จากหน้าที่มี guard ได้ 204 แล้วแต่ redirect ไป Login เพราะ auth state เปลี่ยนก่อน BrowserRouter transition; แก้ให้ navigation ไป Home และ clear session ใช้ transition เดียวกันแล้วทดสอบซ้ำจนผ่าน.
+
+- **T05–09/T11/T12** — Backend regressions ทำงานตามเดิม รวม ACTIVE checks, allowlisted Origin, cookie flags, reuse revoke, fixed expiry, concurrent refresh, logout isolation และ password-reset revocation. PG suite ยืนยัน strict backend reuse ยังเพิกถอน session จริงเมื่อ token ตัวเดิมถูกส่งซ้ำ. Browser T09 ใช้สองแท็บสลับ cookie ภายใต้ lock และจงใจหน่วง refresh กับ logout.
+- **T10/R22** — Direct URL ครบ 14 Organizer routes และ role matrix, authorized deep link/reload/navigation, legacy Vendor redirect, Visitor/Vendor/Organizer navbar และ guest-only footer, unsafe returnTo, guard network failure. Organizer UI ยังใช้ fixture; server ownership tests เป็นหลักฐานคนละชั้น.
+- **T39/R15** — HTTP cases ส่ง valid JSON ใน production/test mode จำลอง ทั้งตั้ง/ไม่ตั้ง secret และส่งค่าเดียวกับที่ตั้งไว้. ยืนยัน 503, no-store และไม่มีการเรียก confirmation/auth service. Browser เปิด Vendor pending fixture เพื่อตรวจข้อความและตรวจว่าไม่มีคำขอสร้าง payment หรือ QR display.
+- **T50** — Lint/build/tests ตามตารางและ baseline scope. OTP ผ่าน SMTP จริง, forgot/reset UI, browser อื่น, cross-origin deployed cookies และ E2E ธุรกิจ T51–T56 ยังไม่ตรวจ. Frontend `npm test` เป็น placeholder.
+- **Dependency findings** — `cross-spawn` ผ่าน ESLint และ `prisma → @prisma/dev → foreground-child` มี Windows command/argument injection advisories; `effect` ผ่าน `prisma → @prisma/config` มี ReDoS ใน schema matching. ทั้งสองเวอร์ชันแก้ไขอยู่ใน clean lockfile และ production audit ที่เคยรายงาน 4 รายการเหลือ 0. [cross-spawn patch](https://github.com/moxystudio/node-cross-spawn/releases/tag/v7.1.1), [Effect patch](https://github.com/Effect-TS/effect/releases/tag/effect@3.22.1)
+- **Tooling ที่ยังค้าง** — Full backend audit พบ 3 moderate ใน `eslint@10.14.0 → @eslint/config-array@0.23.5 → minimatch@10.2.6` และ direct ESLint minimatch dependency. รุ่นแก้ใหม่อยู่ใน minimatch 11.x นอกช่วง 10.x ที่ tooling ปัจจุบันรับ; npm เสนอ ESLint 10.16.0. ให้ทดสอบ compatibility ของ lint toolchain ก่อนเปลี่ยน และจำกัดการรัน lint ให้ใช้ config/patterns ที่เชื่อถือได้. สำหรับ runtime deploy ใช้ production-only install แยกจาก tooling. [GHSA-g3hv-75wg-m249](https://github.com/isaacs/minimatch/security/advisories/GHSA-g3hv-75wg-m249), [GHSA-c859-jr93-m5j4](https://github.com/isaacs/minimatch/security/advisories/GHSA-c859-jr93-m5j4)
+
+### Resume M2 เมื่อได้รับอนุมัติ
+
+ยืนยัน C01 และ C02 ก่อนปรับ Favorites/visibility และ C08/C10 ส่วนที่กระทบการจอง. เริ่มจาก `public-events`, `favorites`, `ticket-orders`, `ticket-issuance` และ frontend clients เดิม โดยเพิ่มหลักฐาน real DB สำหรับ free booking, same-account/event capacity, cancel และ QR privacy ตาม T13–25/T47. ดู [policy ที่ยังรอยืนยัน](agent-decisions.md) และ [M0/M1 findings](agent-audit.md). Payment webhook จะคงอยู่ในโหมดปิดยืนยันจนกว่า M5 จะผ่าน. Forgot/reset UI และ Organizer data wiring ยังอยู่ใน backlog. Browser ที่ไม่มี Web Locks จะจัดคิวภายในแท็บ; cross-tab behavior นอก Chrome ยังไม่ได้ทดสอบ.
+
+## M0 — Historical checkpoint
 
 - อัปเดต 5 ธันวาคม 2026 (Asia/Bangkok). M0 audit เสร็จสำหรับ ref ที่ตรวจแล้ว และหยุดรอเจ้าของยืนยัน base / เลือก milestone.
 - Branch `feat/agent-final-integration` สะอาดก่อนเริ่มจาก `c0c04b7e881638efe2d6a7580c94a549ca46be0e` ซึ่งเป็น SHA ที่ใช้ทดสอบ. Functional base และ current GitHub `main` คือ `8835884a5fbd0f9f8f0be8e21f0135825c4faab6`. Branch นำ main 1 commit เอกสารก่อน M0.

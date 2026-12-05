@@ -264,3 +264,16 @@ Contract entries with no mounted handler: `GET /api/event-categories`; `GET /api
 | M8 | Regression, role E2E, accessibility, sanitized env/runbook and approved staging smoke T50–56 |
 
 หยุดที่ M0 checkpoint. งานที่เปลี่ยน behavior เริ่มเมื่อเจ้าของยืนยัน base และ milestone ที่จะเปิด.
+
+## M1 — ผลที่ตรวจเฉพาะส่วนจาก baseline เดิม
+
+ตารางก่อนหน้านี้เก็บหลักฐาน M0 ณ `c0c04b7`; สถานะปัจจุบันของส่วนที่แก้ใน M1 อยู่ด้านล่าง. เจ้าของอนุมัติฐาน `8835884` และ checkpoint `2e198cf`. ผลคำสั่งและสถานะทดสอบปัจจุบันอยู่ใน [agent-progress.md](agent-progress.md); การอนุมัติและ policy ที่รออยู่ใน [agent-decisions.md](agent-decisions.md).
+
+| ขอบเขต | หลัง M1 | Status / evidence |
+| --- | --- | --- |
+| R22 / Organizer frontend | ครบ 14 routes ภายใต้ `ProtectedRoute` parent role ORGANIZER; guard รอ checking และแสดง session error. Organizer Ticket แสดงข้อมูลตัวอย่างพร้อมระบุว่า actions ยังไม่เปิดใช้ | **Partially implemented** สำหรับ R22 ทั้งหมด; T10 guard ผ่านตามหลักฐาน M1, Organizer data wiring/ownership ของข้อมูลจริงเป็น M3 |
+| Legacy `/vendor-event` | VENDOR-only alias ไปที่หน้าค้นหา API จริง; route count ยัง 40 | **Complete and verified** สำหรับ alias และ role gate T10 |
+| R03 / Auth & Navbar | ใช้ Web Locks จัดลำดับ login/refresh/logout ใน browser; logout broadcast ข้ามแท็บไม่มี credential; safe returnTo, guest-only Contact Us. Auth backend และ recovery routes คงอยู่ | **Partially implemented** เพราะ forgot/reset UI รอขอบเขต; ดู T05–10 ใน progress |
+| R15 / Webhook | `POST /api/payments/webhook` ยังมี 503 route, ไม่มีการเรียก `handleWebhook`; ข้อจำกัดใช้ทุก environment. Vendor detail แสดงสถานะจากใบสมัคร, ตรวจสถานะ/ยกเลิกตามเดิมและงด QR/auto-create payment ที่หน้า | **Complete and verified** เฉพาะ containment T39; R15 sandbox ยัง **Partially implemented**, M4–M5 |
+| R23 / Backend dependencies | Scoped overrides ของ transitive dependencies ที่ M0 ตรวจพบคือ `cross-spawn` 7.1.1 และ `effect` 3.22.1; Prisma คง 7.10.1 | **Partially implemented** สำหรับ R23; backend production `npm audit --omit=dev` เหลือ 0 reported, full backend มี tooling findings ตาม progress |
+| C01/C02/C03/C04/C08/C10–C14/C18/C19 | กติกาของ Public/Visitor/Vendor/Organizer สำหรับ M2+ ตาม decision log | รอเจ้าของตาม milestone; T13–T56 ส่วนที่อยู่นอก M1 ยังต้องเก็บหลักฐาน |
