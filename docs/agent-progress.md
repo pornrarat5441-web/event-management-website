@@ -1,5 +1,63 @@
 # EventHub Agent Progress
 
+## M2 — Complete Public & Visitor
+
+อัปเดต 6 ธันวาคม 2026 (Asia/Bangkok). M2 ผ่านการตรวจในขอบเขต Public & Visitor และหยุดที่ checkpoint. เริ่มบน `feat/agent-final-integration` จาก checkpoint `f5f8807c74398e0a67897b6b016eed99e99ceb7a` ซึ่งรวม M1 implementation `aaf5af9712606a52e651bbb9da5cfdad425a212e`. ยืนยัน GitHub 10 heads ก่อนแก้และก่อน checkpoint รอบสุดท้าย โดย `main` อยู่ที่ functional base `8835884a5fbd0f9f8f0be8e21f0135825c4faab6`. Working tree สะอาดก่อนเริ่มและไม่มี commit ของทีมเพิ่มจาก checkpoint ที่อนุมัติ. Implementation SHA `85184f80657546600f1e4739dfbc1eafac796980`. ใช้ `git log -1 -- docs/agent-progress.md` ดู SHA ของ documentation checkpoint.
+
+### งานและไฟล์ส่งมอบ
+
+- **C01/C02** คง Favorites router/service/provider/button, owner scope และ composite PK เดิม. ใช้ public visibility subset กับ Favorites และ Visitor booking. `backend/src/events/public-events.{routes,schemas,service}.js`, `public-event-detail.js` และ `app.js` บังคับ matrix ก่อน count/การอ่าน และเพิ่ม `GET /api/event-categories` จาก table ที่ถูกต้อง. `vendorApplication/vendor-applications.service.js` คืน 404 บน hidden events เพื่อให้ direct apply ใช้ขอบเขตเดียวกับ Vendor discovery. คงพฤติกรรมการจองหลัง publish ตาม source ระหว่างรอมติ C03.
+- **Public UI** `frontend/src/api/{eventsApi,eventDetailApi,upcomingEvents,vendorBoothApi}.js`, `components/EventResults.jsx`, `pages/{events,event-detail}.jsx` และ `pages/vendorPage/reserveAndPayment/venderEventDetail.jsx` ใช้ role-aware API, server pagination/counts, filter category/province/Bangkok start-date, Home preview และ authorized direct slug. Runtime public/Visitor ไม่มี fallback เป็น mock; JSX/URLs เดิม 40 paths.
+- **C08/C10** `backend/src/events/public-ticket-types.js` คง stored SOLD_OUT และแยก projected sold out จาก capacity. `ticket-orders/ticket-orders.{service,read.service}.js` fail closed สำหรับประวัติที่มีการชำระ/ออกตั๋ว, อ่าน overdue/null-deadline pending เป็น EXPIRED และเพิ่ม `paymentStatus` จาก attempt เดียวกับ `paymentId`; บันทึกจริงยังคงตาม M4 boundary. ใช้ order/cancel/issuance/idempotency infrastructure เดิม. `payments/payments.routes.js` ปิดการเริ่มชำระค่าตั๋วของ Visitor; M1 webhook ยังคืน 503.
+- **Visitor UI** `frontend/src/pages/{select-ticket,orders}.jsx` และ `api/orderHistoryApi.js` รักษา key/payload หลัง reload และ lost response, อ่าน Order Detail หลัง replay, ส่ง stale key ไปตรวจประวัติโดยไม่สร้างรายการใหม่, ใช้ deadline เดิมและ refetch ตอนครบกำหนด/กลับแท็บ, retry cancellation ด้วย key เดิม และเปิด order history ที่กรองตาม event. `/profile` ใช้ authenticated read เดิม และ My Tickets/QR ใช้ service/renderer เดิม.
+- **เทสต์และเอกสาร** แก้ assertion ที่ชนกับ C08 ใน `backend/tests/public-ticket-types.test.js`. เพิ่ม `backend/integration/{public-visitor.integration.js,public-visitor-fixtures.js,local-test-database.js,run-local-m2.sh,seed-m2-browser.mjs,chrome-test-client.mjs,m2-browser.mjs}`. อัปเดต `README.md`, `docs/{agent-progress,agent-audit,agent-decisions,api-contract}.md` และเพิ่ม [local-integration-testing.md](local-integration-testing.md). ไม่มีการลบไฟล์, เพิ่ม package, เปลี่ยน schema/migrations หรือรัน migration บน shared DB.
+
+### ผลการตรวจ
+
+Node 26.9.0, npm 11.19.1, PostgreSQL 18.6, Prisma 7.10.1, Chrome 158.0.8127.108. Backend ใช้ copy ของ source และ clean install จาก lockfile; Vite/Express/Chrome เชื่อม loopback และ PostgreSQL ชั่วคราว. Directory/host/name guard และ cleanup ของ test fixtures ผ่าน.
+
+| Exact command | Exit / ผล |
+| --- | --- |
+| `git status -sb -uall`, `git log -1 --format='%H %s' -- docs/agent-progress.md`, `git diff --name-status f5f8807..HEAD` | 0; baseline ที่ตรวจตรงกับ M1 |
+| `git ls-remote --heads origin` | 128 จาก DNS ใน sandbox ก่อน rerun; หลังอนุญาตอ่าน remote ออก 0 และตรง cached refs ทั้งก่อนและหลังงาน |
+| `npm_config_cache=/private/tmp/eventhub-m0.5bmL8y/npm-cache bash backend/integration/run-local-m2.sh integration` (รอบแรก) | 0; ordinary 298, PostgreSQL 26 ก่อนเพิ่ม cases จาก Final Authorization |
+| `npm_config_cache=/private/tmp/eventhub-m0.5bmL8y/npm-cache bash backend/integration/run-local-m2.sh all` (รอบยืนยัน) | 0; backend 298 tests, PostgreSQL 35 tests, Chrome 14 กลุ่ม ผ่านครบ |
+| `npm ci --prefer-offline --ignore-scripts --no-audit --no-fund --fetch-retries=0` (runner, backend copy) | 0; 351 packages ตาม lockfile เดิม |
+| `npx --no-install prisma validate --config prisma.test.config.ts` และ `npx --no-install prisma generate --config prisma.test.config.ts` (runner) | 0 ทั้งคู่ |
+| `npx --no-install prisma migrate deploy --config prisma.test.config.ts` และ `npx --no-install prisma migrate status --config prisma.test.config.ts` (runner) | 0 ทั้งคู่; apply 3/3 migrations เดิม, schema up to date |
+| `npx --no-install prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code --config prisma.test.config.ts` (runner) | 0; schema diff ว่าง |
+| `env NODE_ENV=test PAYMENT_WEBHOOK_SECRET= npm test` (runner, backend) | 0; **298 ผ่าน / 0 failed / 0 skipped** ใน 25 files |
+| `npm run lint` (runner, backend) | 0; ผ่าน |
+| `npx --no-install vitest run --config vitest.integration.config.js` (runner, PostgreSQL จริง) | 0; **35 ผ่าน / 0 failed / 0 skipped** ใน 2 files, แบ่งเป็น 10 Auth และ 25 Public/Visitor tests |
+| `node backend/integration/m2-browser.mjs <run-directory> <api-port> <vite-port> <browser-port>` (เรียกจาก runner หลัง start Express/Vite) | 0; 14 กลุ่มผ่าน / 0 failed / 0 skipped. ผ่าน visibility ทั้ง 5 กลุ่มผู้ใช้, keyboard และ mobile viewport 390px |
+| `npm --prefix frontend run lint` | 0; ผ่าน |
+| `VITE_API_URL=http://127.0.0.1:3000 npm --prefix frontend run build -- --mode audit` | 0; 94 modules; JS 571.87 kB / gzip 146.77 kB, Vite warning chunk > 500 kB |
+| `git diff --check -- . ':(exclude)docs/api-contract.md'`, `git -c core.whitespace=cr-at-eol diff --check` | 0; รักษา CRLF เดิมของ API contract |
+
+รอบ Chrome ระหว่างพัฒนาจบด้วย exit 1 จาก selector countdown, จาก API 429 เมื่อเปิดเอกสารใหม่ทุกสถานะใน matrix และจากการรอ URL ก่อน redirect. รอบยืนยันแก้ test harness ให้ตรวจ countdown จาก DOM จริง, ใช้การนำทางใน SPA สำหรับ matrix, รอ URL ปลายทาง และแยก direct URL/reload ไว้ใน journeys ของตัวเอง. การทดสอบยังใช้ rate limit เดิมของแอป. PostgreSQL integration มี driver deprecation warning ของ `pg` เรื่อง query ซ้อนบน client เดียว.
+
+### Acceptance และข้อจำกัด
+
+| ID | สถานะ | หลักฐาน |
+| --- | --- | --- |
+| T13/T14 | Complete and verified | HTTP/PG matrix, count/page/filter search/category/province/date, category IDs แยก, public DTO/confirmed vendors; Chrome Home/search/empty/retry และ direct/in-app navigation |
+| T15/T16 | Complete and verified | PG duplicate saves คงหนึ่งคู่, visible-only list + paging/tie order, 204 ซ้ำและ Account ACTIVE; Chrome save/remove failures, duplicate clicks, reload และ account switch |
+| T17 | Complete and verified สำหรับ authorized read | API และ Chrome ตรวจข้อมูล Visitor ของตนเองและไม่คืน secret; ไม่ได้อนุมัติ profile edit |
+| T18–T21 | Complete and verified สำหรับ M2 | Sale boundary เปิดแบบ inclusive/ปิดและ event start แบบ exclusive; free transaction, paid deadline/ผูก capacity; PostgreSQL เปิด lock แข่งขันหลายบัญชี/ประเภทและตรวจ row counts จริง |
+| T22 | Complete and verified | PostgreSQL same-key concurrency/different payload/user-operation scope/expiry/auth replay guard; item/issuance failure rollback; Chrome lost response, stale key และ retry เหมือนเดิมหลัง reload |
+| T23/T24 | Complete and verified | History/detail scopes, event/status/page filters, safe private DTO; cancellation same/new key, pending attempt update, rollback, reject unpaid misuse และ release/rebook. Chrome countdown ไม่ reset และแสดงล่าสุดจาก API |
+| T25 | Partially implemented | PostgreSQL overdue/ไม่มี deadline ไม่กันความจุและไม่รับ cancellation; Chrome รอ deadline และจองใหม่. Persisted expiry/restart/reconciliation เป็น M4 |
+| T27 | Partially implemented | Visibility regression: real Vendor discovery และ bookableForMe บน VENDOR_OPEN/PUBLISHED ตาม behavior เดิม, Guest/Visitor 401/403 และ hidden apply 404. Policy C03/C11 และ booking flow เต็มยังค้าง |
+| T39 | Complete and verified สำหรับ M2 containment | M1 negative tests 5 cases ยังคงผ่าน; PG/HTTP untrusted webhook และ Visitor payment initiator ตอบ 503 โดยไม่มี payment/issuance |
+| T40 | Out of scope | Trusted payment pipeline และ cross-domain races ต้องรอ M4/M5 |
+| T47 | Complete and verified | PG ownership/no-store/eligible states/รายการไม่ส่ง QR; Chrome browser-only render, no storage/URL/browser/server log และ mobile viewport |
+| T50/T55 | Complete and verified สำหรับ M2 | Regression suites, lint/build, M1 auth scenarios, isolated fixture identity/guard/cleanup และ Prisma consistency |
+| T51/T56 | Partially implemented | Chrome Visitor flow จากบัญชี fixture, free/QR และ paid reservation/cancel ผ่าน. OTP delivery, paid fulfillment, staging, release-wide usability และ cross-browser QA ยังเป็น scope ถัดไป |
+
+### M3 resume
+
+หลัง owner อนุมัติ M3 ให้ยืนยัน C03/C04/C18 ตาม [agent-decisions.md](agent-decisions.md). เริ่มจาก Organizer list/detail owner scope ที่มี และ Vendor discovery/eligibility เดิม. ดู [coverage และ lock ordering](agent-audit.md#m2--public-และ-visitor-หลังอนุมัติ-c01c02c08c10) ก่อนเพิ่ม write operations. คง T25 persisted expiry ใน M4, T40/payment fulfillment ใน M5, C09/C13 finance ใน M5–M6 และ C12 check-in ใน M7. Forgot/reset UI และ tooling advisories ที่บันทึกตั้งแต่ M1 ยังอยู่นอก scope นี้.
+
 ## M1 — Stabilize Foundation
 
 อัปเดต 6 ธันวาคม 2026 (Asia/Bangkok). M1 ผ่าน exit gate และหยุดที่ checkpoint พร้อมข้อจำกัดด้าน tooling ที่บันทึกไว้. Branch `feat/agent-final-integration`. เริ่มจาก M0 checkpoint `2e198cf4da56e0a76b865459c410cbd2748358ff`. เจ้าของยอมรับ audited source `c0c04b7` และ functional base `8835884a5fbd0f9f8f0be8e21f0135825c4faab6`. ผล `git ls-remote --heads origin` ตรงกับ cached refs ทั้ง 10 heads. `main` ล่าสุดยังอยู่ที่ `8835884` ซึ่งรวมงานล่าสุดของนิหน่อยในขอบเขตที่อนุมัติ. ไม่มี functional diff ระหว่าง source กับ M0 checkpoint. Implementation SHA `aaf5af9712606a52e651bbb9da5cfdad425a212e`; ดูเอกสาร checkpoint ล่าสุดด้วย `git log -1 -- docs/agent-progress.md`.

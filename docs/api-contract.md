@@ -311,6 +311,7 @@ Success 200:
 
 # Get Current User
 GET /api/auth/me
+- Visitor Profile M2 ใช้ข้อมูลบัญชีจาก endpoint นี้แบบอ่านอย่างเดียว; contract ยังไม่มี approved Visitor profile mutation
 Authentication: ต้อง Login ทุก role ที่ ACTIVE
 - Success 200: data: User ตาม Login
 - Errors: error กลาง Authentication
@@ -378,8 +379,15 @@ Query optional:
 - province: ชื่อจังหวัด
 - status: VENDOR_OPEN, PUBLISHED, ONGOING, COMPLETED หรือ CANCELLED ค่าเดียว
 - startFrom, startTo: ISO 8601 กรอง startAt แบบรวมขอบเขต; startFrom ต้องไม่เกิน startTo
+- endFrom: ISO 8601 กรอง endAt แบบรวมขอบเขต ใช้แสดงงาน PUBLISHED ที่ยังไม่จบบน Home
 - bookableForMe=true|false: default false; true ใช้ได้เฉพาะ VENDOR ที่ ACTIVE กรองงานที่ category ตรง ยังอยู่ในช่วงจอง และมีบูธ AVAILABLE จริง
-- Public ไม่เห็น DRAFT; CANCELLED เห็นได้เฉพาะงานที่เคยเผยแพร่แล้ว
+- Visibility (C02) ใช้ก่อนนับและแบ่งหน้า รวม list, detail, ticket types และ booths
+  - PUBLISHED, ONGOING และ COMPLETED เป็น public
+  - CANCELLED เป็น public เมื่อ published_at มีค่า
+  - VENDOR_OPEN เพิ่มเฉพาะเมื่อส่ง bearer ของ ACTIVE VENDOR ที่ผ่านการยืนยัน
+  - DRAFT และ CANCELLED ที่ไม่มี published_at อ่านได้จาก Organizer management ของเจ้าของงานเท่านั้น; เจ้าของใช้ management เพื่ออ่าน VENDOR_OPEN ได้ด้วย
+- เมื่อส่ง bearer ที่ตรวจไม่ผ่านให้คืน error การยืนยันตัวตนหรือสิทธิ์; การมองเห็นไม่รับประกันสิทธิ์ซื้อหรือจอง
+- รายการและรายละเอียดที่ใช้สิทธิ์ตาม role ตอบ Cache-Control: no-store
 - Default เรียง startAt ใกล้ก่อน แล้ว id น้อยก่อน
 - Success 200: data: EventSummary[] พร้อม meta
 - ค้นแล้วไม่มีงาน → 200 พร้อม data: [] ไม่ใช่ 404
@@ -421,7 +429,7 @@ organizer	{ id, organizationName, organizationDescription, logoUrl, websiteUrl, 
 publishedAt	datetime หรือ null
 createdAt, updatedAt	datetime
 - coverImageUrl = รูปปกงาน; floorPlanImageUrl = รูปแผนผัง; images = รูปบรรยากาศ/รูปเพิ่มเติมจาก event_images คนละหน้าที่กัน
-- Errors: 401 เมื่อส่ง token ที่ใช้ไม่ได้; 422 VALIDATION_ERROR เมื่อ eventId ไม่ถูกต้อง; 404 EVENT_NOT_FOUND รวม DRAFT และ CANCELLED ที่ไม่เคยเผยแพร่
+- Errors: 401 เมื่อส่ง token ที่ใช้ไม่ได้; 403 เมื่อบัญชีไม่ ACTIVE; 422 VALIDATION_ERROR เมื่อ eventId ไม่ถูกต้อง; 404 EVENT_NOT_FOUND เมื่อไม่พบหรือ role ไม่มีสิทธิ์เห็นตาม C02
 
 # Get event detail by slug
 GET /api/events/by-slug/{slug}
@@ -456,7 +464,7 @@ shops:
 - ไม่มีร้านค้าที่ได้รับการยืนยัน → shops: []
 - ร้านค้าไม่มีสินค้าที่เปิดแสดง → products: []
 - ไม่ส่งข้อมูลบัญชีผู้ใช้ ข้อมูลการชำระเงิน หรือข้อมูลภายในของร้านค้า
-- Errors: 401 เมื่อส่ง token ที่ใช้ไม่ได้; 422 VALIDATION_ERROR เมื่อ slug ไม่ถูกต้อง; 404 EVENT_NOT_FOUND รวม DRAFT และ CANCELLED ที่ไม่เคยเผยแพร่
+- Errors: 401 เมื่อส่ง token ที่ใช้ไม่ได้; 403 เมื่อบัญชีไม่ ACTIVE; 422 VALIDATION_ERROR เมื่อ slug ไม่ถูกต้อง; 404 EVENT_NOT_FOUND เมื่อไม่พบหรือ role ไม่มีสิทธิ์เห็นตาม C02
 
 # Organizer view
 GET /api/organizer/events
@@ -471,7 +479,7 @@ GET /api/organizer/events/{eventId}
 # Get categories
 GET /api/event-categories
 - Authentication: Public
-- Success 200: data เป็นรายการ { id, name, icon } พร้อม meta; icon nullable; เรียง name แล้ว id
+- Success 200: data เป็นรายการ { id, name, icon } จาก event_categories พร้อม meta { total }; id เป็น string, icon nullable; เรียง name แล้ว id; ID แยกจาก vendor_categories
 GET /api/vendor-categories
 - Authentication: Public
 - แสดงเฉพาะ active เพื่อใช้สมัคร Vendor; เรียง name แล้ว id
@@ -488,7 +496,8 @@ Authentication: ต้องเข้าสู่ระบบด้วยบั�
 
 # Get booths information
 GET /api/events/{eventId}/booths
-Authentication: Public
+Authentication: Public; VENDOR_OPEN ใช้ bearer ของ ACTIVE VENDOR ตาม C02
+- Event ที่ไม่พบหรือมองไม่เห็นตอบ 404 EVENT_NOT_FOUND
 - ใช้แสดงรายการบูธของอีเวนต์ เพื่อให้ Vendor ดูราคาและสถานะก่อนเลือกบูธจากรายการ
 - Query optional: status, zoneId, boothTypeId
 - เรียง boothCode แล้ว id; ใช้รูปแบบเดียวกันทั้ง Public และ Organizer
@@ -773,8 +782,8 @@ Ticket Types
 
 # Get ticket types สำหรับการเลือกประเภทตั๋วของ Visitor
 GET /api/events/{eventId}/ticket-types
-Authentication: Public
-- Event ต้องมองเห็นแบบ Public
+Authentication: Public; VENDOR_OPEN ใช้ bearer ของ ACTIVE VENDOR ตาม C02
+- Event ต้องมองเห็นได้ตาม C02 และ canBook จะเป็น false นอกสถานะ PUBLISHED
 - ไม่แสดงประเภท DRAFT
 - เรียง price น้อยก่อน แล้ว id น้อยก่อน
 - Success 200: data: TicketType[] พร้อม meta
@@ -799,12 +808,12 @@ TicketType:
 }
 - description, saleStartAt, saleEndAt nullable; eventAvailableQuantity nullable ถ้า event ไม่กำหนด maxAttendees
 - confirmedQuantity = ผลรวม quantity ของ items ที่ order เป็น CONFIRMED รวมตั๋วฟรีและเสียเงิน ตั๋ว USED ยังนับเพราะ order ยัง CONFIRMED
-- pendingQuantity = ผลรวม quantity ของ items ที่ order PENDING_PAYMENT และ paymentDueAt ยังไม่ถึง
+- pendingQuantity = ผลรวม quantity ของ items ที่ order PENDING_PAYMENT, paymentDueAt มีค่า และยังไม่ถึงกำหนด
 - availableQuantity = max(0, quantityTotal − confirmedQuantity − pendingQuantity) ของประเภทนี้
 - eventAvailableQuantity คำนวณแบบเดียวกันข้ามทุกประเภท โดยใช้ maxAttendees แทน quantityTotal
 - จำนวนที่จองได้จริงต้องไม่เกินทั้ง availableQuantity และ eventAvailableQuantity ถ้ามีเพดานรวม
 - ตัวอย่างมีทั้งหมด 100 ใบ ยืนยันแล้ว 60 ใบ และกำลังรอจ่าย 5 ใบ จึงยังจองได้ 35 ใบ; เมื่อ 5 ใบจ่ายสำเร็จ ย้ายจาก pending ไป confirmed จำนวนว่างไม่ลดซ้ำ
-- status ใช้ DRAFT, ON_SALE, SOLD_OUT, CLOSED; Response ให้ SOLD_OUT เมื่อจำนวนว่างที่ใช้จองได้เป็น 0 ในช่วงขาย และกลับ ON_SALE ได้เมื่อ hold หมดอายุ ทั้งนี้ไม่เปิด CLOSED/DRAFT อัตโนมัติ
+- status ใช้ DRAFT, ON_SALE, SOLD_OUT, CLOSED; สถานะ SOLD_OUT ที่บันทึกไว้จะคงอยู่. ประเภท ON_SALE อาจแสดง SOLD_OUT ชั่วคราวเมื่อเต็ม และแสดง ON_SALE เมื่อมีที่ว่างอีกครั้ง โดยไม่เปลี่ยนสถานะที่บันทึกหรือ quantityTotal (C08)
 - canBook ใน Public หมายถึงงาน/ประเภท/เวลา/จำนวนพร้อมให้จอง ไม่ใช่ผลตรวจสิทธิ์ส่วนบุคคล
 - canBook=true เมื่อ event PUBLISHED, อยู่ในช่วงขาย, ก่อนเริ่มงาน, ticket type เปิดขาย และยังมีที่ว่าง
 - ใช้เวลาเปิดที่ช้าที่สุดและเวลาปิดที่เร็วที่สุดระหว่าง Event กับ TicketType; ขอบที่ null หมายถึงไม่มีข้อจำกัดขอบนั้น แต่ไม่เกิน startAt ของงาน
@@ -822,16 +831,17 @@ POST /api/ticket-orders
 Authentication: VISITOR ที่ ACTIVE; ส่ง Idempotency-Key
 { "eventId": "10", "ticketTypeId": "401" }
 - ไม่ส่ง quantity เพราะระบบกำหนดให้ 1 ใบ ไม่ส่งราคา userId หรือ status
-- Backend ตรวจประเภทตั๋วว่าอยู่ในงานนี้, งาน PUBLISHED, ช่วงขายเปิด, ตั๋วไม่ DRAFT/CLOSED และมีจำนวนเหลือจริง
-- ตรวจว่าบัญชีนี้ไม่มี order CONFIRMED, ไม่มีตั๋วที่เคยยืนยันแล้ว และไม่มี order PENDING_PAYMENT ที่ยังไม่หมดอายุในงานเดียวกัน
+- Backend ตรวจประเภทตั๋วว่าอยู่ในงานนี้, งาน PUBLISHED, ช่วงขายเปิด, ประเภทตั๋ว ON_SALE และมีจำนวนเหลือจริงทั้งในประเภทและทั้งงาน
+- บัญชีที่มี CONFIRMED, REFUNDED, หลักฐานการชำระแล้ว หรือตั๋วที่เคยออกในงานนั้น รวม USED จองซ้ำไม่ได้. Pending ที่ยังมีผลกันการจองใหม่. รายการไม่ได้ชำระที่ยกเลิกหรือหมดอายุอนุญาตให้จองใหม่เมื่อผ่านเงื่อนไข (C10)
 - ตรวจหนึ่งตั๋วต่อบัญชีต่ออีเวนต์และจำนวนเหลือใน transaction เดียวกัน แม้เปิดหลายแท็บก็จองเกินไม่ได้
+- เมื่อ retry ให้ใช้ Idempotency-Key และ payload เดิม แล้วอ่าน Order Detail ล่าสุดหลังได้รับผล replay. เมื่อพ้นหน้าต่าง replay ให้ตรวจประวัติก่อนเริ่มจองใหม่
 2. Backend สร้าง ticket_orders และ ticket_order_items พร้อมสรุปยอด
    - order มี 1 item, quantity=1, unitPrice จาก ticket type, subtotal=unitPrice และ totalAmount=subtotal
    - ไม่ให้หน้าเว็บ POST ticket_order_items หรือ PATCH จำนวนคงเหลือเอง
    - ตั๋วเสียเงิน: order PENDING_PAYMENT; paymentDueAt = เวลาสร้าง +15 นาที แต่ไม่เกินปิดขาย/เริ่มงาน
    - ตั๋วฟรี: order CONFIRMED ทันที, totalAmount=0, paymentDueAt=null, paidAt=null และออก Ticket ACTIVE ใน transaction เดียวกัน ไม่มี payment row
 3. Visitor ชำระเงิน
-   - ตั๋วเสียเงินเรียก POST /api/payments พร้อม ticketOrderId
+   - ระหว่าง M2 ผู้ใช้ทำได้ถึงการสร้าง paid pending reservation. การเริ่มและยืนยันการชำระเงินค่าตั๋วปิดไว้จนกว่า M5 จะผ่าน
    - เมื่อ Backend ตรวจผล gateway ว่าจ่ายสำเร็จ จึงเปลี่ยน order เป็น CONFIRMED และออก Ticket ACTIVE เพียงใบเดียว
    - การคำนวณจำนวนว่างย้ายจากรายการรอจ่ายไปเป็นรายการยืนยัน ไม่หักซ้ำสองครั้ง
    - Backend สร้าง notifications เอง ส่วน payout_items สร้างเมื่อทำ settlement
@@ -861,16 +871,17 @@ TicketOrder:
     }
   ],
   "paymentId": null,
+  "paymentStatus": null,
   "ticketId": null,
   "createdAt": "2027-03-01T03:00:00Z",
   "confirmedAt": null,
   "paidAt": null,
   "cancelledAt": null
 }
-- paymentDueAt, paymentId, ticketId, confirmedAt, paidAt, cancelledAt nullable
-- paymentId เลือกแบบเดียวกับ Application; orderNo เป็นเลขอ้างอิง unique ที่ server สร้าง ไม่ให้ frontend แยกข้อความไปใช้เป็นกติกา
+- paymentDueAt, paymentId, paymentStatus, ticketId, confirmedAt, paidAt, cancelledAt nullable
+- paymentId เลือกแบบเดียวกับ Application; paymentStatus แสดงสถานะของ attempt เดียวกัน (PENDING ที่เลยเวลาจะอ่านเป็น EXPIRED) แยกจาก order status และไม่คืน payment QR; orderNo เป็นเลขอ้างอิง unique ที่ server สร้าง ไม่ให้ frontend แยกข้อความไปใช้เป็นกติกา
 - สถานะ: PENDING_PAYMENT, CONFIRMED, EXPIRED, CANCELLED, REFUNDED
-- เมื่อครบกำหนดและยังไม่จ่าย เปลี่ยน PENDING_PAYMENT → EXPIRED และคืนจำนวนที่กันไว้
+- EXPIRED หมายถึงการถือสิทธิ์สิ้นสุดและรายการไม่กันความจุตั๋ว
 - REFUNDED ใช้กรณีคืนเงินของ order ที่เคยยืนยันแล้วจากกระบวนการหลังบ้าน ไม่ใช่แค่กดขอคืนเงิน; ตั๋วต้องใช้เข้างานไม่ได้
 
 # Get my orders
@@ -879,6 +890,7 @@ GET /api/me/ticket-orders
 - Query optional: eventId, status
 - Success 200: data: TicketOrder[] พร้อม meta เฉพาะบัญชีตัวเอง
 GET /api/ticket-orders/{orderId}
+- List และ Detail แสดง pending ที่ครบกำหนดหรือไม่มี paymentDueAt เป็น EXPIRED. รายการดังกล่าวไม่กันความจุและใช้ยกเลิกหรือชำระไม่ได้. การแก้สถานะจริงในฐานข้อมูลอยู่ใน M4 (C08)
 - Authentication: VISITOR เจ้าของ order
 - Success 200: data: TicketOrder
 - Errors: 404 ORDER_NOT_FOUND
@@ -955,6 +967,7 @@ Authentication: ORGANIZER เจ้าของงาน
 # Create payment
 POST /api/payments
 Authentication: VENDOR เจ้าของ application หรือ VISITOR เจ้าของ order; ส่ง Idempotency-Key
+- ข้อจำกัด M2: การเริ่ม ticketOrder payment ตอบ 503 PAYMENT_PROVIDER_UNAVAILABLE จนกว่า M5 ผ่าน; การยืนยัน webhook ยังปิดตาม M1
 Request ของบูธ:
 { "vendorApplicationId": "301" }
 Request ของตั๋ว:
@@ -1091,6 +1104,7 @@ Payout:
 - Errors ของ endpoint กลุ่มนี้: 404 EVENT_NOT_FOUND, 404 PAYOUT_NOT_FOUND สำหรับ payout detail
 
 ## Favorites
+- C01: เฉพาะ ACTIVE VISITOR; Guest เห็นปุ่มเพื่อเข้าสู่ระบบ. Vendor/Organizer ไม่เห็นปุ่มและเข้า personal Favorites UI/API ไม่ได้. ใช้ public subset ตาม C02 และลบความสัมพันธ์ของตนได้แม้ event ซ่อนแล้ว
 # Get my favorite events
 GET /api/me/favorites
 - Authentication: VISITOR ที่ ACTIVE
@@ -1124,12 +1138,6 @@ DELETE /api/me/favorites/{eventId}
 - สามารถนำอีเวนต์ออกจาก Favorites ได้แม้ Event จะไม่สามารถมองเห็นแบบ Public แล้ว
 - ใช้ eventId ไม่ใช่ favoriteId เพราะ favorites ใช้คู่ user_id + event_id
 - Errors: 401, 403, 422
-
-# Remove favorites event
-DELETE /api/me/favorites/{eventId}
-- Authentication: VISITOR ที่ ACTIVE
-- Success 204; ไม่เคยบันทึกไว้หรือเอาออกไปแล้วก็ตอบ 204
-- ใช้ eventId ไม่ใช่ favoriteId เพราะ favorites ใช้คู่ user_id + event_id
 
 ## Analytics
   #Event statistics

@@ -12,14 +12,23 @@
 | C09 | เจ้าของอนุมัติให้ปิด payment confirmation ชั่วคราวทุก environment จนกว่า M5 ผ่าน | `POST /api/payments/webhook` ตอบ 503 `PAYMENT_PROVIDER_UNAVAILABLE` ทั้งกรณีมีและไม่มี secret; Vendor UI แสดงสถานะและการถือบูธโดยไม่เริ่ม payment attempt จากหน้า; T39 negative HTTP cases | Sandbox adapter, signed/trusted events, dedupe, late compensation และ locking ต้องผ่าน M4–M5 ก่อนเปิด confirmation |
 | C15 | เจ้าของอนุมัติแก้ auth เฉพาะ defect ที่มีหลักฐาน | Browser ทำซ้ำปัญหา multi-tab reuse ได้. ใช้ Web Locks เพื่อจัดคิว cookie operations และส่งเพียงข้อความ logout ข้ามแท็บ. Server session/rotation/reuse/expiry และ token storage architecture เดิม. T05–09 | Browser ที่ไม่มี Web Locks มีคิวในแท็บเดียว; ทดสอบ platform เพิ่มใน T56 |
 
+## มติที่เจ้าของอนุมัติสำหรับ M2
+
+อนุมัติวันที่ 6 ธันวาคม 2026 (Asia/Bangkok) ตาม M2 Final Implementation Authorization. ฐานที่ใช้ต่อคือ `f5f8807` ซึ่งรวม implementation M1 `aaf5af9` และ functional base `8835884`.
+
+| ID | มติที่อนุมัติ | จุดบังคับและหลักฐาน |
+| --- | --- | --- |
+| C01 | Favorites เฉพาะ ACTIVE VISITOR และใช้ identity ที่ backend ตรวจแล้ว. Guest เห็นหัวใจเพื่อเข้าสู่ระบบ; Vendor/Organizer ไม่เห็นและเข้า personal routes/API ไม่ได้. บันทึก/อ่านได้เฉพาะ public event; ลบความสัมพันธ์ของตนได้แม้ event ซ่อนแล้ว, ซ้ำได้และคง 204. คง uniqueness, pagination, ลำดับ และแยก state ต่อบัญชี | Favorites router/service, shared provider/button/Visitor guard, composite PK. T15/T16 |
+| C02 | DRAFT และ CANCELLED ที่ไม่เคยเผยแพร่ให้เจ้าของอ่านผ่าน Organizer management เท่านั้น. VENDOR_OPEN ให้ ACTIVE Vendor ค้นและอ่านได้ และเจ้าของอ่านผ่าน management. PUBLISHED/ONGOING/COMPLETED และ CANCELLED ที่ `published_at` ไม่เป็น null เป็น public. แยก visibility จาก booking eligibility และปฏิเสธ credential ที่ส่งมาแล้วไม่ผ่าน | visibility predicate ใช้ร่วมใน events list/ID/slug/tickets/booths, Favorites และ Visitor booking ใช้ public subset. T13/T15/T18/T27 |
+| C08 | จองได้เมื่อประเภท ON_SALE และผ่านช่วงขาย event/type, event start และ capacity ทั้งสองระดับ. คงสถานะ SOLD_OUT ที่บันทึกไว้. นับ CONFIRMED + pending ที่ deadline ยังไม่ถึงและไม่ปรับ quantity_total. Paid pending ใหม่ใช้ deadline backend; deadline ที่ถึงหรือขาดให้ปฏิเสธ payment/fulfillment/cancel และไม่กันความจุ. Legacy anomalies แสดงสถานะหมดอายุสำหรับการอ่านโดยไม่แก้ row | ticket-order/ticket-type queries และ order history/detail/countdown. T18/T20/T21/T24/T25 เฉพาะพฤติกรรมก่อน persisted worker M4 |
+| C10 | หนึ่งใบต่อ ACTIVE Visitor ต่อ event แม้เปลี่ยน ticket type หรือ key. Live pending กันคำขอใหม่; unpaid cancelled/expired อนุญาตให้จองใหม่เมื่อมีที่ว่าง. Confirmed/issued/used/refunded และประวัติที่พบการชำระแล้วกันการจองซ้ำ. เก็บประวัติและรอมติ refund/rebooking ใน M6 | booking checks ภายใต้ event/type locks, ticket issuance เดิม. T19/T20/T21/T22/T24 |
+
 ## กติกาธุรกิจที่รอยืนยัน
 
 | ID | นโยบายที่รอเจ้าของ | ช่วงที่ต้องตัดสิน |
 | --- | --- | --- |
-| C01 / C02 | Favorites roles และ matrix visibility ของ `VENDOR_OPEN`/CANCELLED รวม direct slug, list, favorites, ticket type และ booths | M2 (T13/T15/T18/T27) |
 | C03 / C11 | จองหลัง publish, active category/allowlist และขอบเวลา, จำนวนบูธต่อร้านกับ reapply | M3–M4 (T27/T32–35) |
 | C04 / C18 | Organizer account provisioning, first-login policy, ผู้มีสิทธิ์แก้ event/inventory | M3 (T28–31) |
-| C08 / C10 | Persisted expiry, legacy null deadline, SOLD_OUT reopen, refund/rebook | M2/M4 (T18–25/T44) |
 | C09 / C13 | Trusted sandbox model, currency/exact amount, late captures, refund/release/payout/cancellation/fees | M4–M6 (T35–45) |
 | C12 | QR validity window, check-in states, scan method/attendee fields | M7 (T46–47) |
 | C07 / C14 / C16 / C19 | Pagination และ legacy Vendor list migration, analytics/contact scope, deployment/SMTP | ดูข้อเสนอและ affected test IDs ใน M0 audit |

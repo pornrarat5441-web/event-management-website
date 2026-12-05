@@ -277,3 +277,28 @@ Contract entries with no mounted handler: `GET /api/event-categories`; `GET /api
 | R15 / Webhook | `POST /api/payments/webhook` ยังมี 503 route, ไม่มีการเรียก `handleWebhook`; ข้อจำกัดใช้ทุก environment. Vendor detail แสดงสถานะจากใบสมัคร, ตรวจสถานะ/ยกเลิกตามเดิมและงด QR/auto-create payment ที่หน้า | **Complete and verified** เฉพาะ containment T39; R15 sandbox ยัง **Partially implemented**, M4–M5 |
 | R23 / Backend dependencies | Scoped overrides ของ transitive dependencies ที่ M0 ตรวจพบคือ `cross-spawn` 7.1.1 และ `effect` 3.22.1; Prisma คง 7.10.1 | **Partially implemented** สำหรับ R23; backend production `npm audit --omit=dev` เหลือ 0 reported, full backend มี tooling findings ตาม progress |
 | C01/C02/C03/C04/C08/C10–C14/C18/C19 | กติกาของ Public/Visitor/Vendor/Organizer สำหรับ M2+ ตาม decision log | รอเจ้าของตาม milestone; T13–T56 ส่วนที่อยู่นอก M1 ยังต้องเก็บหลักฐาน |
+
+## M2 — Public และ Visitor หลังอนุมัติ C01/C02/C08/C10
+
+Checkpoint เริ่ม `f5f8807` หลัง M1. หลักฐานในส่วนนี้อัปเดตเฉพาะ route/requirement ที่ได้รับผลใน M2. ผลคำสั่งอยู่ที่ [agent-progress.md](agent-progress.md) และนโยบายอยู่ที่ [agent-decisions.md](agent-decisions.md).
+
+| Requirement | ก่อน M2 | หลัง M2 | Source / API / หลักฐาน | คงค้าง |
+| --- | --- | --- | --- | --- |
+| R01 Public discovery | Conflicting implementation | Complete and verified ใน scope M2 | `events/public-events*`, `public-event-detail.js`, `app.js`, Events/EventResults/Home. C02 ก่อน query count/pagination; server filters และ `GET /api/event-categories` จาก event_categories; T13/T14 และ Chrome | Organizer edit/publish M3 |
+| R04 Favorites | Conflicting implementation | Complete and verified | Favorites router/service/provider/button เดิมและ public subset ใหม่; GET/PUT/DELETE และ Visitor guard, T15/T16. PostgreSQL ยืนยันหนึ่งคู่ต่อผู้ใช้/อีเวนต์และ 204 ซ้ำ; Chrome save/remove, failure recovery และ account switch | — |
+| R05 Visitor profile | Partially implemented | Complete and verified เฉพาะ profile read ที่อนุมัติ | `/profile` แสดง authenticated user จาก `GET /api/auth/me`; T17 integration/Chrome ยืนยัน identity และ response redaction | ยังไม่มี contract สำหรับ Visitor profile mutation |
+| R06 Ticket types | Conflicting implementation | Complete and verified | `GET /api/events/:eventId/ticket-types`, `public-ticket-types.js`, ticket selector; T18/T20/T25. Visibility ตาม C02; SOLD_OUT ที่บันทึกไว้คงเดิม | — |
+| R07 Orders/cancel | Partially implemented | Complete and verified ใน scope M2 | `ticket-orders/*.service.js`, existing routes + Order History/Detail/Select Ticket; T19–T24. Actual rollback, lock races, lost-response retry, stale key, own filtering/cancellation ตรวจแล้ว | Payment fulfillment/refunds M5–M6 |
+| R08 My Tickets/QR | Implemented but not verified | Complete and verified ใน scope M2 | Ticket APIs, list/detail และ local QR renderer เดิม; T23/T47 เห็นเฉพาะ owned eligible ticket, no-store, API redaction/log/storage/URL, invalid/used/refunded/cancelled/expired fixtures | Organizer check-in M7 |
+| R09 Vendor discovery | Conflicting implementation | Partially implemented | Protected Vendor clients ใช้ authenticated fetch; list/detail/booths ใช้ C02. Existing `bookableForMe` filter เปิด VENDOR_OPEN/PUBLISHED เมื่อผ่าน predicate เดิม. Hidden DRAFT/never-published CANCELLED ใน application creation ตอบ 404 เช่นเดียวกับ event ที่ไม่มี | T27 ครอบเฉพาะ visibility regression; C03/C11 ยังไม่อนุมัติ |
+| R15 Payments | Conflicting implementation | Partially implemented | M1 webhook ยังคง 503 ทุก environment; M2 gate การสร้าง Visitor ticket payment ที่ `POST /api/payments`; order status แยกจาก paymentStatus และไม่มี QR ของ payment ใน order DTO | T39 containment ผ่าน; T40/payment sandbox M4–M5 |
+| R16 Expiry | Partially implemented | Partially implemented | C08 live pending ก่อน deadline เท่านั้นที่นับ capacity. History/detail คืน EXPIRED สำหรับ overdue/null deadline; countdown refetch เมื่อถึงกำหนดและเมื่อแท็บกลับมา. T25 ยืนยัน row ไม่ถูกเปลี่ยนจากการอ่าน | Persisted worker/restart/reconciliation M4 |
+| R22/R23 Role UI/shared infrastructure | Partially implemented | Partially implemented | M1 AuthProvider/Web Locks/guards เดิม, Chrome retest; HTTP no-store role reads, reused idempotency/cookie/UUID. Tests T10/T22/T39/T50/T55 | Auth recovery UI, cross-browser และ release QA M8 |
+
+เพิ่ม mounted endpoint เดียว `GET /api/event-categories` รวมเป็น 46 รายการ. Visibility ใช้กับ 5 เส้นทาง discovery เดิมโดยรักษารูปแบบ 404 สำหรับ resource ที่ผู้เรียกไม่มีสิทธิ์เห็น. Order reads เพิ่ม `paymentStatus` โดยเลือก attempt เดียวกับ `paymentId`; field นี้ไม่มีข้อมูล QR หรือ credential. คงเส้นทาง React เดิมทั้งหมด.
+
+### Transaction evidence
+
+- Booking ได้ advisory key → event row → ticket type row → ตรวจช่วงขาย/สถานะ/ประวัติผู้ใช้และความจุ → สร้าง order/item → issuer ล็อก order ใน transaction เดียว. PostgreSQL suite รอให้สอง transaction ติด event lock จริงก่อนปล่อย และตรวจ order/item/ticket คง 1 ใบสำหรับ same account, last type และ last event-wide seat.
+- Cancellation ได้ advisory key → order row → pending/payment rows ตามลำดับ ID → recheck ขอบเวลา/paid status → เปลี่ยน payment/order และเก็บ replay. ทดสอบ same key ชนกัน, different keys, rollback หลังแก้ attempt, capacity release และ late/paid/wrong-owner rejection. ลำดับข้าม reservation/payment เมื่อ pipeline เปิดยังเป็นงาน M4/M5.
+- ไม่มี schema หรือ migration ใหม่. Unpaid legacy pending ที่ไม่มี deadline ใช้การฉายสถานะในการอ่านและ fail closed สำหรับการชำระ/ออกตั๋ว/ยกเลิก การทดสอบใช้ fixture เท่านั้น จึงไม่มีการนับหรือแก้ legacy rows บน Neon.
