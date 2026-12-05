@@ -18,8 +18,38 @@ import {
 
 import {
     createTicketOrderSchema,
+    listMyTicketOrdersQuerySchema,
+    ticketOrderParamsSchema,
+    emptyBodySchema,
 } from './ticket-orders.schemas.js';
 
+import { AppError } from '../utils/app-error.js';
+
+// ตรวจสอบ Query หรือ Params ด้วย Zod
+function parseRequest(schema, value) {
+
+    const result = schema.safeParse(value);
+
+    if (!result.success) {
+
+        const details = result.error.issues.map(
+            (issue) => ({
+                field: issue.path.join('.') || 'request',
+                code: issue.code,
+                message: issue.message,
+            }),
+        );
+
+        throw new AppError(
+            422,
+            'VALIDATION_ERROR',
+            'Request validation failed',
+            details,
+        );
+    }
+
+    return result.data;
+}
 
 export function createTicketOrdersRouter({
     authService,
@@ -87,6 +117,105 @@ export function createTicketOrdersRouter({
         },
     );
 
+        // GET /api/ticket-orders/:orderId
+    router.get(
+        '/:orderId',
+
+        async (req, res) => {
+
+            const { orderId } = parseRequest(
+                ticketOrderParamsSchema,
+                req.params,
+            );
+
+            const result =
+                await ticketOrdersService.getMyTicketOrder({
+
+                    userId: req.auth.user.id,
+
+                    orderId,
+                });
+
+            res.status(200).json(result);
+        },
+    );
+
+        // POST /api/ticket-orders/:orderId/cancel
+    // ยกเลิกคำสั่งซื้อที่ยังไม่ได้ชำระเงิน
+    router.post(
+        '/:orderId/cancel',
+
+        requireIdempotencyKey,
+
+        validateBody(emptyBodySchema),
+
+        async (req, res) => {
+
+            const { orderId } = parseRequest(
+                ticketOrderParamsSchema,
+                req.params,
+            );
+
+            const result =
+                await ticketOrdersService.cancelTicketOrder({
+
+                    userId: req.auth.user.id,
+
+                    orderId,
+
+                    idempotencyKey: req.idempotencyKey,
+                });
+
+            return res
+                .status(result.status)
+                .json(result.body);
+        },
+    );
+
+
+    return router;
+}
+
+export function createMyTicketOrdersRouter({
+    authService,
+    ticketOrdersService,
+}) {
+
+    const router = Router();
+
+    router.use((req, res, next) => {
+
+        res.setHeader(
+            'Cache-Control',
+            'no-store',
+        );
+
+        next();
+    });
+
+    router.use(requireAuth(authService));
+
+    router.use(requireRole('VISITOR'));
+
+
+    // GET /api/me/ticket-orders
+    router.get('/', async (req, res) => {
+
+        const query = parseRequest(
+            listMyTicketOrdersQuerySchema,
+            req.query,
+        );
+
+        const result =
+            await ticketOrdersService.listMyTicketOrders({
+
+                userId: req.auth.user.id,
+
+                query,
+            });
+
+        res.status(200).json(result);
+    });
 
     return router;
 }

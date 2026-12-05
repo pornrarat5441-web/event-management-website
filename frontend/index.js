@@ -20,9 +20,11 @@ import VisitorLayout from './src/components/VisitorLayout.jsx';
 import EventDetail from './src/pages/event-detail.jsx';
 import Events from './src/pages/events.jsx';
 import MyTickets from './src/pages/my-tickets.jsx';
-import Orders from './src/pages/orders.jsx';
+import Orders, {OrderDetail,} from './src/pages/orders.jsx';
 import ErrorPage from './src/pages/error-page.jsx';
 import Favorites from './src/pages/favorites.jsx';
+import SelectTicket from './src/pages/select-ticket.jsx';
+import TicketDetail from './src/pages/ticket-detail.jsx';
 
 // Vendor section
 import vendorEvent from './src/pages/vendorPage/vendorEvent.jsx';
@@ -171,13 +173,29 @@ const routes = createElement(
         }),
 
         createElement(Route, {
+            path: '/my-tickets/:ticketId',
+            element: createElement(TicketDetail),
+        }),
+
+        createElement(Route, {
             path: '/orders',
             element: createElement(Orders),
         }),
 
         createElement(Route, {
+            path: '/orders/:orderId',
+            element: createElement(OrderDetail),
+        }),
+
+        createElement(Route, {
             path: '/favorites',
             element: createElement(Favorites),
+        }),
+
+        // Visitor เลือกประเภทตั๋ว
+        createElement(Route, {
+            path: '/events/:slug/tickets',
+            element: createElement(SelectTicket),
         }),
     ),
 

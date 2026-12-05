@@ -10,8 +10,8 @@ import { createAuthRouter } from './auth/auth.routes.js';
 import { createOrganizerEventsRouter } from './events/organizer-events.routes.js';
 import { createPublicEventsRouter } from './events/public-events.routes.js';
 import { createFavoritesRouter } from './favorites/favorites.routes.js';
-import { createTicketOrdersRouter } from './ticket-orders/ticket-orders.routes.js';
-import { createTicketsRouter } from './tickets/tickets.routes.js';
+import { createTicketOrdersRouter,createMyTicketOrdersRouter  } from './ticket-orders/ticket-orders.routes.js';
+import { createTicketsRouter} from './tickets/tickets.routes.js';
 
 export function createApp({
     checkDatabase,
@@ -154,6 +154,15 @@ export function createApp({
             '/api/ticket-orders',
 
             createTicketOrdersRouter({
+                authService,
+                ticketOrdersService,
+            }),
+        );
+
+        app.use(
+            '/api/me/ticket-orders',
+
+            createMyTicketOrdersRouter({
                 authService,
                 ticketOrdersService,
             }),

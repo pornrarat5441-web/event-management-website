@@ -1,0 +1,364 @@
+import { AppError } from '../utils/app-error.js';
+
+
+// เลือกข้อมูลที่ใช้แสดงประวัติและรายละเอียดคำสั่งซื้อ
+const orderSelect = {
+
+    id: true,
+    order_no: true,
+    user_id: true,
+    event_id: true,
+    status: true,
+
+    subtotal: true,
+    total_amount: true,
+
+    payment_due_at: true,
+    created_at: true,
+    confirmed_at: true,
+    paid_at: true,
+    cancelled_at: true,
+
+    event_relation: {
+        select: {
+            title: true,
+            slug: true,
+            cover_image_url: true,
+            venue_name: true,
+            start_at: true,
+            end_at: true,
+        },
+    },
+
+    ticket_order_items_order_id_back: {
+
+        orderBy: {
+            id: 'asc',
+        },
+
+        select: {
+            id: true,
+            ticket_type_id: true,
+            quantity: true,
+            unit_price: true,
+            subtotal: true,
+
+            ticket_type_relation: {
+                select: {
+                    name: true,
+                },
+            },
+
+            tickets_order_item_id_back: {
+                orderBy: {
+                    id: 'asc',
+                },
+
+                select: {
+                    id: true,
+                    owner_user_id: true,
+                },
+            },
+        },
+    },
+
+    payments_ticket_order_id_back: {
+
+        orderBy: [
+            { created_at: 'desc' },
+            { id: 'desc' },
+        ],
+
+        select: {
+            id: true,
+            status: true,
+        },
+    },
+};
+
+
+// แปลงวันที่เป็น ISO String
+function toDate(value) {
+
+    return value?.toISOString() ?? null;
+}
+
+
+// เลือก Payment ตาม API Contract
+// ให้ความสำคัญกับ PAID ตามด้วย PENDING และรายการล่าสุด
+function getPaymentId(payments) {
+
+    const payment =
+        payments.find((item) => item.status === 'PAID') ??
+        payments.find((item) => item.status === 'PENDING') ??
+        payments[0];
+
+    return payment
+        ? String(payment.id)
+        : null;
+}
+
+
+// ตรวจสอบว่าคำสั่งซื้อหมดเวลาชำระเงินแล้วหรือไม่
+function getOrderStatus(order, now) {
+
+    if (
+        order.status === 'PENDING_PAYMENT' &&
+        order.payment_due_at &&
+        order.payment_due_at <= now
+    ) {
+        return 'EXPIRED';
+    }
+
+    return order.status;
+}
+
+
+// จัดรูปแบบข้อมูลให้ Frontend ใช้งาน
+function toOrderResponse(order, now) {
+
+    const items =
+        order.ticket_order_items_order_id_back;
+
+    const ticket = items
+        .flatMap(
+            (item) => item.tickets_order_item_id_back,
+        )
+        .find(
+            (item) => item.owner_user_id === order.user_id,
+        );
+
+    return {
+
+        id: String(order.id),
+
+        orderNo: order.order_no,
+
+        userId: String(order.user_id),
+
+        eventId: String(order.event_id),
+
+        eventTitle: order.event_relation.title,
+
+        eventSlug: order.event_relation.slug,
+
+        coverImageUrl:
+            order.event_relation.cover_image_url,
+
+        venueName:
+            order.event_relation.venue_name,
+
+        startAt:
+            toDate(order.event_relation.start_at),
+
+        endAt:
+            toDate(order.event_relation.end_at),
+
+        status: getOrderStatus(order, now),
+
+        subtotal: Number(order.subtotal),
+
+        totalAmount: Number(order.total_amount),
+
+        paymentDueAt: toDate(order.payment_due_at),
+
+        paymentId: getPaymentId(
+            order.payments_ticket_order_id_back,
+        ),
+
+        ticketId: ticket
+            ? String(ticket.id)
+            : null,
+
+        items: items.map((item) => ({
+
+            id: String(item.id),
+
+            ticketTypeId:
+                String(item.ticket_type_id),
+
+            ticketTypeName:
+                item.ticket_type_relation.name,
+
+            quantity: item.quantity,
+
+            unitPrice: Number(item.unit_price),
+
+            subtotal: Number(item.subtotal),
+
+        })),
+
+        createdAt: toDate(order.created_at),
+
+        confirmedAt: toDate(order.confirmed_at),
+
+        paidAt: toDate(order.paid_at),
+
+        cancelledAt: toDate(order.cancelled_at),
+    };
+}
+
+
+// สร้างเงื่อนไขค้นหาคำสั่งซื้อ
+function buildOrderWhere(userId, query, now) {
+
+    const where = {
+
+        // ใช้ ID จากบัญชีที่ผ่านการตรวจสอบแล้ว
+        user_id: BigInt(userId),
+    };
+
+    if (query.eventId) {
+
+        where.event_id = BigInt(query.eventId);
+    }
+
+
+    // รวมรายการรอชำระเงินที่หมดเวลาแล้ว
+    if (query.status === 'EXPIRED') {
+
+        where.OR = [
+            {
+                status: 'EXPIRED',
+            },
+            {
+                status: 'PENDING_PAYMENT',
+
+                payment_due_at: {
+                    lte: now,
+                },
+            },
+        ];
+
+    } else if (query.status === 'PENDING_PAYMENT') {
+
+        where.status = 'PENDING_PAYMENT';
+
+        where.OR = [
+            {
+                payment_due_at: null,
+            },
+            {
+                payment_due_at: {
+                    gt: now,
+                },
+            },
+        ];
+
+    } else if (query.status) {
+
+        where.status = query.status;
+    }
+
+    return where;
+}
+
+
+export function createTicketOrdersReadService({ prisma }) {
+
+    // ดูประวัติคำสั่งซื้อทั้งหมดของตัวเอง
+    async function listMyTicketOrders({
+        userId,
+        query,
+    }) {
+
+        const {
+            page = 1,
+            pageSize = 20,
+        } = query;
+
+        const now = new Date();
+
+        const where = buildOrderWhere(
+            userId,
+            query,
+            now,
+        );
+
+        const skip = (page - 1) * pageSize;
+
+        return prisma.$transaction(async (tx) => {
+
+            const totalItems =
+                await tx.ticket_orders.count({
+                    where,
+                });
+
+            const orders = skip >= totalItems
+                ? []
+                : await tx.ticket_orders.findMany({
+
+                    where,
+
+                    select: orderSelect,
+
+                    orderBy: [
+                        { created_at: 'desc' },
+                        { id: 'desc' },
+                    ],
+
+                    skip,
+
+                    take: pageSize,
+                });
+
+            return {
+
+                data: orders.map(
+                    (order) => toOrderResponse(order, now),
+                ),
+
+                meta: {
+                    page,
+                    pageSize,
+                    totalItems,
+
+                    totalPages: Math.ceil(
+                        totalItems / pageSize,
+                    ),
+                },
+            };
+
+        }, {
+            isolationLevel: 'RepeatableRead',
+        });
+    }
+
+
+    // ดูรายละเอียดคำสั่งซื้อเฉพาะของเจ้าของบัญชี
+    async function getMyTicketOrder({
+        userId,
+        orderId,
+    }) {
+
+        const order =
+            await prisma.ticket_orders.findFirst({
+
+                where: {
+                    id: BigInt(orderId),
+                    user_id: BigInt(userId),
+                },
+
+                select: orderSelect,
+            });
+
+        if (!order) {
+
+            throw new AppError(
+                404,
+                'ORDER_NOT_FOUND',
+                'Ticket order was not found',
+            );
+        }
+
+        return {
+            data: toOrderResponse(order, new Date()),
+        };
+    }
+
+
+    return {
+        listMyTicketOrders,
+        getMyTicketOrder,
+    };
+}

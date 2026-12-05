@@ -1,129 +1,252 @@
-import { useState } from 'react';
-import { mockEvents } from '../../../backend/src/mocks/vendorMock.js';
+import { useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 
-const demoTickets = [
-    {
-        id: 'demo-ticket-1',
-        ticketCode: 'DEMO-001',
-        eventId: '101',
-        ticketTypeName: 'General Admission',
-        status: 'ACTIVE',
-    },
-    {
-        id: 'demo-ticket-2',
-        ticketCode: 'DEMO-002',
-        eventId: '102',
-        ticketTypeName: 'VIP',
-        status: 'ACTIVE',
-    },
+import { useAuth } from '../api/AuthProvider.jsx';
+import { getMyTickets } from '../api/myTicketsApi.js';
+
+import TicketStatusBadge from '../components/TicketStatusBadge.jsx';
+
+const filters = [
+    { value: '', label: 'ทั้งหมด' },
+    { value: 'ACTIVE', label: 'พร้อมใช้งาน' },
+    { value: 'USED', label: 'ใช้แล้ว' },
+    { value: 'EXPIRED', label: 'หมดอายุ' },
+    { value: 'CANCELLED', label: 'ยกเลิก' },
+    { value: 'REFUNDED', label: 'คืนเงินแล้ว' },
 ];
 
 const dateFormatter = new Intl.DateTimeFormat('th-TH', {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
+    dateStyle: 'medium',
     timeZone: 'Asia/Bangkok',
 });
 
-const filters = [
-    { value: 'upcoming', label: 'กำลังจะมาถึง' },
-    { value: 'past', label: 'งานที่ผ่านมา' },
-];
-
 export default function MyTickets() {
-    const [filter, setFilter] = useState('upcoming');
-    const now = Date.now();
+    const { user } = useAuth();
 
-    const visibleTickets = demoTickets.flatMap((ticket) => {
-        const event = mockEvents.find((item) => item.id === ticket.eventId);
-        if (!event) return [];
+    const [params, setParams] = useSearchParams();
 
-        const hasEnded = Date.parse(event.endAt) <= now;
-        const matchesFilter = filter === 'past' ? hasEnded : !hasEnded;
+    const requestedStatus = params.get('status') ?? '';
 
-        return matchesFilter ? [{ ticket, event }] : [];
-    });
+    const status = filters.some(
+        (item) => item.value === requestedStatus,
+    ) ? requestedStatus : '';
+
+    const requestedPage = Number(params.get('page'));
+
+    const page = Number.isSafeInteger(requestedPage)
+        && requestedPage > 0
+        ? requestedPage
+        : 1;
+
+    function changeFilter(nextStatus, nextPage = 1) {
+        const next = new URLSearchParams();
+
+        if (nextStatus) {
+            next.set('status', nextStatus);
+        }
+
+        if (nextPage > 1) {
+            next.set('page', String(nextPage));
+        }
+
+        setParams(next);
+    }
 
     return (
-        <section aria-labelledby="my-tickets-heading">
-            <h1
-                id="my-tickets-heading"
-                className="text-2xl font-semibold text-slate-900 sm:text-3xl"
-            >
-                บัตรของฉัน
+        <section className="mx-auto min-h-[65vh] max-w-5xl px-4 py-12">
+            <h1 className="text-3xl font-bold text-slate-900">
+                ตั๋วของฉัน
             </h1>
 
-            <p className="mt-2 text-sm text-slate-600">
-                ข้อมูลตัวอย่างสำหรับทดสอบหน้าแสดงบัตร
+            <p className="mt-2 text-slate-500">
+                ดูรายละเอียดตั๋วและแสดง QR Code สำหรับเข้างาน
             </p>
 
-            <div
-                role="group"
-                aria-label="ช่วงเวลาของงาน"
-                className="mt-6 inline-flex gap-1 rounded-full border border-slate-200 bg-white p-1"
-            >
-                {filters.map((item) => (
+            <div className="my-8 flex flex-wrap gap-2">
+                {filters.map((filter) => (
                     <button
-                        key={item.value}
+                        key={filter.value}
                         type="button"
-                        aria-pressed={filter === item.value}
-                        onClick={() => setFilter(item.value)}
-                        className={`rounded-full px-4 py-2 text-sm font-medium ${
-                            filter === item.value
-                                ? 'bg-indigo-100 text-indigo-800'
-                                : 'text-slate-600 hover:bg-slate-50'
-                        }`}
+                        aria-pressed={status === filter.value}
+                        onClick={() => changeFilter(filter.value)}
+                        className={`
+                            rounded-full px-4 py-2 text-sm font-medium
+                            ${status === filter.value
+                                ? 'bg-[#3C5DA0] text-white'
+                                : 'border border-slate-200 bg-white text-slate-600'
+                            }
+                        `}
                     >
-                        {item.label}
+                        {filter.label}
                     </button>
                 ))}
             </div>
 
-            {visibleTickets.length === 0 ? (
-                <p className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 text-slate-600">
-                    {filter === 'past'
-                        ? 'ยังไม่มีบัตรสำหรับงานที่ผ่านมา'
-                        : 'ยังไม่มีบัตรสำหรับงานที่กำลังจะมาถึง'}
-                </p>
+            <TicketList
+                key={`${user?.id}-${status}-${page}`}
+                status={status}
+                page={page}
+                search={params.toString()}
+                onPageChange={(nextPage) =>
+                    changeFilter(status, nextPage)
+                }
+            />
+        </section>
+    );
+}
+
+function TicketList({
+    status,
+    page,
+    search,
+    onPageChange,
+}) {
+    const { authenticatedFetch } = useAuth();
+
+    const [result, setResult] = useState(null);
+    const [error, setError] = useState('');
+    const [retry, setRetry] = useState(0);
+
+    useEffect(() => {
+        const controller = new AbortController();
+
+        async function loadTickets() {
+            try {
+                const response = await getMyTickets(
+                    authenticatedFetch,
+                    {
+                        page,
+                        status,
+                        signal: controller.signal,
+                    },
+                );
+
+                if (!controller.signal.aborted) {
+                    setResult(response);
+                }
+            } catch (err) {
+                if (!controller.signal.aborted) {
+                    setError(err.message);
+                }
+            }
+        }
+
+        loadTickets();
+
+        return () => controller.abort();
+    }, [authenticatedFetch, page, status, retry]);
+
+    if (error) {
+        return (
+            <div role="alert">
+                <p className="text-red-600">{error}</p>
+
+                <button
+                    type="button"
+                    className="eh-primary mt-4"
+                    onClick={() => {
+                        setError('');
+                        setResult(null);
+                        setRetry((value) => value + 1);
+                    }}
+                >
+                    ลองอีกครั้ง
+                </button>
+            </div>
+        );
+    }
+
+    if (!result) {
+        return <p role="status">กำลังโหลดตั๋ว…</p>;
+    }
+
+    const { data: tickets, meta } = result;
+
+    return (
+        <>
+            <p className="mb-5 text-sm text-slate-500">
+                พบทั้งหมด {meta.totalItems} ใบ
+            </p>
+
+            {tickets.length === 0 ? (
+                <div className="rounded-3xl bg-white p-12 text-center">
+                    <h2 className="text-xl font-semibold">
+                        {status
+                            ? 'ไม่พบตั๋วในสถานะนี้'
+                            : 'ยังไม่มีตั๋วในหน้านี้'}
+                    </h2>
+
+                    <Link to="/events" className="eh-primary mt-5">
+                        ค้นหาอีเวนต์
+                    </Link>
+                </div>
             ) : (
-                <ul className="mt-6 grid gap-4 md:grid-cols-2">
-                    {visibleTickets.map(({ ticket, event }) => (
+                <ul className="grid gap-5 md:grid-cols-2">
+                    {tickets.map((ticket) => (
                         <li
                             key={ticket.id}
-                            className="overflow-hidden rounded-2xl border border-slate-200 bg-white"
+                            className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm"
                         >
-                            <div className="flex">
-                                <img
-                                    src={event.coverImageUrl}
-                                    alt=""
-                                    className="w-20 shrink-0 bg-slate-100 object-cover sm:w-28"
-                                />
+                            <TicketStatusBadge
+                                status={ticket.status}
+                            />
 
-                                <div className="min-w-0 flex-1 p-4">
-                                    <h2 className="font-semibold text-slate-900">
-                                        {event.title}
-                                    </h2>
-                                    <p className="mt-1 text-sm text-slate-600">
-                                        {dateFormatter.format(new Date(event.startAt))}
-                                    </p>
-                                    <p className="mt-2 text-sm">
-                                        {ticket.ticketTypeName}
-                                    </p>
-                                </div>
-                            </div>
+                            <h2 className="mt-4 text-xl font-bold">
+                                {ticket.eventTitle}
+                            </h2>
 
-                            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-dashed border-slate-200 px-4 py-3 text-sm">
-                                <span className="text-slate-600">
-                                    รหัสบัตร {ticket.ticketCode}
-                                </span>
-                                <span className="font-medium text-slate-700">
-                                    {ticket.status}
-                                </span>
+                            <p className="mt-2 text-slate-600">
+                                {ticket.ticketTypeName}
+                            </p>
+
+                            <p className="mt-4 text-sm text-slate-500">
+                                เลขที่ตั๋ว {ticket.ticketCode}
+                            </p>
+
+                            <p className="text-sm text-slate-500">
+                                วันที่ออกตั๋ว{' '}
+                                {dateFormatter.format(
+                                    new Date(ticket.issuedAt),
+                                )}
+                            </p>
+
+                            <div className="mt-5 border-t border-dashed border-slate-200 pt-5">
+                                <Link
+                                    to={`/my-tickets/${ticket.id}`}
+                                    state={{ ticketSearch: search }}
+                                    className="eh-primary"
+                                >
+                                    ดูรายละเอียดตั๋ว
+                                </Link>
                             </div>
                         </li>
                     ))}
                 </ul>
             )}
-        </section>
+
+            {(meta.totalPages > 1 || page > 1) && (
+                <div className="mt-8 flex items-center justify-center gap-5">
+                    <button
+                        type="button"
+                        disabled={page <= 1}
+                        className="disabled:opacity-40"
+                        onClick={() => onPageChange(page - 1)}
+                    >
+                        ก่อนหน้า
+                    </button>
+
+                    <span>หน้า {page}</span>
+
+                    <button
+                        type="button"
+                        disabled={page >= meta.totalPages}
+                        className="disabled:opacity-40"
+                        onClick={() => onPageChange(page + 1)}
+                    >
+                        ถัดไป
+                    </button>
+                </div>
+            )}
+        </>
     );
 }

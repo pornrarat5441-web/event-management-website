@@ -11,7 +11,8 @@
     "lint:fix": "eslint . --fix",
     "test:watch": "vitest",
     "seed:organizer": "node prisma/seeds/organizer.js",
-    "seed:events": "node prisma/seeds/events.js"
+    "seed:events": "node prisma/seeds/events.js",
+    "seed:tickets": "node prisma/seeds/tickets.js"
   },
   "keywords": [],
   "author": "",

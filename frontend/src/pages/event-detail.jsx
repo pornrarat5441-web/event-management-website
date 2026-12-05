@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { useAuth } from '../api/AuthProvider.jsx';
 
 import { getEventDetail } from '../api/eventDetailApi.js';
 import FavoriteButton from '../components/FavoriteButton.jsx';
@@ -25,6 +26,53 @@ const labels = {
     CANCELLED: 'ยกเลิกงานแล้ว',
 };
 
+// ปุ่มเข้าสู่หน้าเลือกตั๋ว
+function TicketPurchaseSection({ event }) {
+
+    const { user, authStatus } = useAuth();
+
+    if (authStatus === 'checking') {
+        return null;
+    }
+
+    // แสดงให้ Guest และ Visitor
+    if (user && user.role !== 'VISITOR') {
+        return null;
+    }
+
+    if (event.status !== 'PUBLISHED') {
+        return null;
+    }
+
+    const ticketPath =
+        `/events/${encodeURIComponent(event.slug)}/tickets`;
+
+    return (
+        <section
+            className="
+                rounded-2xl border border-indigo-100
+                bg-indigo-50 p-6
+            "
+        >
+
+            <h2 className="text-xl font-bold">
+                ตั๋วเข้าร่วมงาน
+            </h2>
+
+            <p className="mt-2 text-slate-600">
+                ดูประเภทตั๋ว ราคา และจำนวนตั๋วคงเหลือ
+            </p>
+
+            <Link
+                to={ticketPath}
+                className="eh-primary mt-5"
+            >
+                เลือกประเภทตั๋ว
+            </Link>
+
+        </section>
+    );
+}
 
 // ========================================
 // ร้านค้าและสินค้าภายในงาน
@@ -317,7 +365,8 @@ function Details({ event: e }) {
 
             )}
 
-
+            {/* ซื้อบัตรเข้าร่วมงาน */}
+            <TicketPurchaseSection event={e} />
             {/* ร้านค้าภายในงาน */}
             <EventShops shops={e.shops} />
 

@@ -17,9 +17,26 @@ import {
     calculatePaymentDueAt,
 } from './ticket-order.utils.js';
 
+import {
+    createTicketOrdersReadService,
+} from './ticket-orders.read.service.js';
+
+import {
+    createTicketOrdersCancelService,
+} from './ticket-orders.cancel.service.js';
+
 
 // ตรวจสอบสถานะและช่วงเวลาเปิดขายตั๋ว
 function checkSale(event, type, now) {
+
+    if (type.status === 'SOLD_OUT') {
+
+        throw new AppError(
+            409,
+            'TICKET_SOLD_OUT',
+            'No tickets available',
+        );
+    }
 
     // เวลาเริ่มขายของงานและประเภทตั๋ว
     const starts = [
@@ -38,7 +55,7 @@ function checkSale(event, type, now) {
     if (
         event.status !== 'PUBLISHED' ||
 
-        !['ON_SALE', 'SOLD_OUT'].includes(type.status) ||
+        type.status !== 'ON_SALE' ||
 
         type.max_per_order < 1 ||
 
@@ -547,7 +564,15 @@ export function createTicketOrdersService({ prisma }) {
     }
 
 
-    return {
+        return {
         createTicketOrder,
+
+        ...createTicketOrdersReadService({
+            prisma,
+        }),
+
+        ...createTicketOrdersCancelService({
+            prisma,
+        }),
     };
 }

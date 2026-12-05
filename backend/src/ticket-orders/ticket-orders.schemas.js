@@ -41,3 +41,30 @@ export const idempotencyKeySchema = z.uuid();
 
 // ใช้สำหรับ Endpoint ที่ไม่ต้องรับข้อมูลเพิ่มเติม
 export const emptyBodySchema = z.strictObject({});
+
+// ตรวจสอบ Query สำหรับหน้าประวัติคำสั่งซื้อ
+export const listMyTicketOrdersQuerySchema = z.strictObject({
+
+    page: z.coerce.number()
+        .int()
+        .min(1)
+        .max(1000000)
+        .default(1),
+
+    pageSize: z.coerce.number()
+        .int()
+        .min(1)
+        .max(100)
+        .default(20),
+
+    eventId: idSchema.optional(),
+
+    status: z.enum([
+        'PENDING_PAYMENT',
+        'CONFIRMED',
+        'EXPIRED',
+        'CANCELLED',
+        'REFUNDED',
+    ]).optional(),
+
+});
