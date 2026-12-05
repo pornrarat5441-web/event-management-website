@@ -17,5 +17,8 @@
   "bugs": {
     "url": "https://github.com/pornrarat5441-web/event-management-website/issues"
   },
-  "homepage": "https://github.com/pornrarat5441-web/event-management-website#readme"
+  "homepage": "https://github.com/pornrarat5441-web/event-management-website#readme",
+  "dependencies": {
+    "qrcode.react": "^4.2.0"
+  }
 }

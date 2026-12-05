@@ -14,7 +14,13 @@ import { createTicketOrdersRouter,createMyTicketOrdersRouter  } from './ticket-o
 import { createTicketsRouter} from './tickets/tickets.routes.js';
 
 import { createVendorProfilesRouter } from './vendor-profiles/vendor-profiles.routes.js';
-import { createVendorApplicationsRouter } from './vendorApplication/vendor-applications.routes.js';
+import { createVendorProductsRouter } from './vendor-products/vendor-products.routes.js';
+import {
+    createVendorApplicationsRouter,
+    createContractVendorApplicationsRouter,
+    createMyVendorApplicationsRouter,
+} from './vendorApplication/vendor-applications.routes.js';
+import { createPaymentsRouter } from './payments/payments.routes.js';
 
 export function createApp({
     checkDatabase,
@@ -26,11 +32,13 @@ export function createApp({
     organizerEventsService,
     vendorCategoriesService,
     vendorProfilesService,
+    vendorProductsService,
     vendorApplicationsService,
     publicEventsService,
     favoritesService,
     ticketOrdersService,
     ticketsService,
+    paymentsService,
 }) {
 
     const app = express();
@@ -123,6 +131,17 @@ export function createApp({
         }));
     }
 
+    if (vendorProductsService) {
+        if (!authService) {
+            throw new Error('Vendor products routes require authService');
+        }
+
+        app.use('/api/me/vendor-products', createVendorProductsRouter({
+            authService,
+            vendorProductsService,
+        }));
+    }
+
     if (vendorApplicationsService) {
         if (!authService) {
             throw new Error(
@@ -135,6 +154,37 @@ export function createApp({
             createVendorApplicationsRouter({
                 authService,
                 vendorApplicationsService,
+            }),
+        );
+
+        app.use(
+            '/api/vendor-applications',
+            createContractVendorApplicationsRouter({
+                authService,
+                vendorApplicationsService,
+            }),
+        );
+
+        app.use(
+            '/api/me/vendor-applications',
+            createMyVendorApplicationsRouter({
+                authService,
+                vendorApplicationsService,
+            }),
+        );
+    }
+
+    if (paymentsService) {
+        if (!authService) {
+            throw new Error('Payments routes require authService');
+        }
+
+        app.use(
+            '/api/payments',
+            createPaymentsRouter({
+                authService,
+                paymentsService,
+                isProduction,
             }),
         );
     }

@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { getPublicEvents } from '../../api/eventsApi.js';
 import { useAuth } from '../../api/AuthProvider.jsx';
 
@@ -231,7 +232,7 @@ export default function VendorSearch() {
 
                     <hr className="border-t border-gray-300" />
 
-                    <div className="px-6 py-4">
+                    <div className="px-6 py-4 space-y-3">
                       <div className="flex items-center justify-between rounded-xl border border-gray-100 bg-gray-50 p-4">
                         <span className="text-base text-gray-700">
                           บูธที่เปิดรับสมัคร
@@ -244,6 +245,13 @@ export default function VendorSearch() {
                           {availableBooths > 0 ? `${availableBooths} บูธ` : 'เต็มแล้ว'}
                         </span>
                       </div>
+
+                      <Link
+                        to={`/vendor/events/${encodeURIComponent(event.slug)}`}
+                        className="block w-full rounded-xl bg-[#3C5DA0] px-4 py-2.5 text-center text-sm font-semibold text-white transition hover:bg-[#2F4A80]"
+                      >
+                        ดูรายละเอียดและเลือกจองบูธ
+                      </Link>
                     </div>
                   </article>
                 );

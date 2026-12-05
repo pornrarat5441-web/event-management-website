@@ -21,7 +21,9 @@ import { createTicketOrdersService } from './ticket-orders/ticket-orders.service
 import { createTicketsService } from './tickets/tickets.service.js';
 
 import { createVendorProfilesService } from './vendor-profiles/vendor-profiles.service.js';
+import { createVendorProductsService } from './vendor-products/vendor-products.service.js';
 import { createVendorApplicationsService } from './vendorApplication/vendor-applications.service.js';
+import { createPaymentsService } from './payments/payments.service.js';
 
 
 const port = Number(process.env.PORT || 3000);
@@ -55,8 +57,13 @@ const vendorCategoriesService =
         prisma,
     });
 
-    const vendorProfilesService =
+const vendorProfilesService =
     createVendorProfilesService({
+        prisma,
+    });
+
+const vendorProductsService =
+    createVendorProductsService({
         prisma,
     });
 
@@ -85,6 +92,11 @@ const ticketsService =
         prisma,
     });
 
+const paymentsService =
+    createPaymentsService({
+        prisma,
+    });
+
 const app = createApp({
     checkDatabase: () =>
         prisma.$queryRaw`SELECT 1`,
@@ -101,11 +113,13 @@ const app = createApp({
     organizerEventsService,
     vendorCategoriesService,
     vendorProfilesService,
+    vendorProductsService,
     vendorApplicationsService,
     publicEventsService,
     favoritesService,
     ticketOrdersService,
     ticketsService,
+    paymentsService,
 });
 
 app.listen(port, 'localhost', (error) => {

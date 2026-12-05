@@ -7,6 +7,7 @@ import { requireAuth } from '../middleware/require-auth.js';
 import { requireRole } from '../middleware/require-role.js';
 import { AppError } from '../utils/app-error.js';
 import { parseTicketRequest } from './public-ticket-types.js';
+import { parseBoothRequest } from './public-booths.js';
 
 import {
     listPublicEventsQuerySchema,
@@ -127,6 +128,29 @@ export function createPublicEventsRouter({
 
             const result =
                 await publicEventsService.listTicketTypes(
+                    input,
+                );
+
+            res.status(200).json(result);
+        },
+    );
+
+    // GET /api/events/:eventId/booths
+    // Public และ Vendor สามารถดูรายการบูธของอีเวนต์ได้
+    router.get(
+        '/:eventId/booths',
+
+        checkDetailAccount,
+
+        async (req, res) => {
+
+            const input = parseBoothRequest(
+                req.params.eventId,
+                req.query,
+            );
+
+            const result =
+                await publicEventsService.listBooths(
                     input,
                 );
 

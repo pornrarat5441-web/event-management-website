@@ -2,6 +2,7 @@
 // เงื่อนไขอีเวนต์ที่บุคคลทั่วไปสามารถมองเห็นได้
 import { createDetailMethods } from './public-event-detail.js';
 import { listTicketTypes } from './public-ticket-types.js';
+import { listEventBooths } from './public-booths.js';
 const publicVisibility = {
     OR: [
         {
@@ -332,6 +333,14 @@ export function createPublicEventsService({ prisma }) {
                 publicVisibility,
                 input,
             ),
+
+        // ดึงรายการบูธของอีเวนต์
+        listBooths: (input) =>
+            listEventBooths({
+                prisma,
+                publicVisibility,
+                input,
+            }),
 
         ...createDetailMethods({
             prisma,

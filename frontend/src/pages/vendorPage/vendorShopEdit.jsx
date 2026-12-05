@@ -1,99 +1,412 @@
-import { useState } from "react";
-import CategorySelect from "../../components/categorySelect";
+import { useEffect, useState } from "react";
+
+import { useAuth } from "../../api/AuthProvider.jsx";
+import {
+  fetchMyVendorProfile,
+  getVendorCategories,
+  updateMyVendorProfile,
+} from "../../api/vendorApi.js";
 import SidebarLayout from "../../components/sidebarLayout";
 
 export default function VendorShopEdit() {
-const [categoryId, setCategoryId] = useState("");
+  const { authenticatedFetch } = useAuth();
 
-  // ข้อมูลตัวเลือก (สามารถดึงมาจากไฟล์ Mock Data หรือ API ได้)
-  const mockVendorCategories = [
-    { id: "1", name: "อาหารและเครื่องดื่ม" },
-    { id: "2", name: "งานคราฟต์และแฮนด์เมด" },
-    { id: "3", name: "ศิลปะและภาพวาดประกอบ" },
-    { id: "4", name: "แฟชั่นและเครื่องประดับ" },
-  ];
+  const [categories, setCategories] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
 
-  const handleSubmit = (e) => {
+  const [shopName, setShopName] = useState("");
+  const [shopDescription, setShopDescription] = useState("");
+  const [selectedCategoryIds, setSelectedCategoryIds] = useState([]);
+  const [contactEmail, setContactEmail] = useState("");
+  const [contactPhone, setContactPhone] = useState("");
+  const [province, setProvince] = useState("");
+  const [addressLine, setAddressLine] = useState("");
+  const [logoUrl, setLogoUrl] = useState("");
+  const [coverImageUrl, setCoverImageUrl] = useState("");
+  const [businessRegistrationNo, setBusinessRegistrationNo] = useState("");
+  const [taxId, setTaxId] = useState("");
+
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const [saveSuccess, setSaveSuccess] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setIsLoading(true);
+    setLoadError("");
+
+    Promise.all([
+      fetchMyVendorProfile(authenticatedFetch, controller.signal),
+      getVendorCategories(controller.signal),
+    ])
+      .then(([profile, allCategories]) => {
+        if (controller.signal.aborted) return;
+        setCategories(allCategories);
+        setShopName(profile.shopName ?? "");
+        setShopDescription(profile.shopDescription ?? "");
+        setSelectedCategoryIds((profile.categories ?? []).map((c) => c.id));
+        setContactEmail(profile.contactEmail ?? "");
+        setContactPhone(profile.contactPhone ?? "");
+        setProvince(profile.province ?? "");
+        setAddressLine(profile.addressLine ?? "");
+        setLogoUrl(profile.logoUrl ?? "");
+        setCoverImageUrl(profile.coverImageUrl ?? "");
+        setBusinessRegistrationNo(profile.businessRegistrationNo ?? "");
+        setTaxId(profile.taxId ?? "");
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted) {
+          setLoadError(err.message || "โหลดข้อมูลร้านค้าไม่สำเร็จ");
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setIsLoading(false);
+        }
+      });
+
+    return () => controller.abort();
+  }, [authenticatedFetch]);
+
+  function toggleCategory(catId) {
+    setSelectedCategoryIds((prev) =>
+      prev.includes(catId)
+        ? prev.filter((id) => id !== catId)
+        : [...prev, catId],
+    );
+  }
+
+  async function handleSubmit(e) {
     e.preventDefault();
-    console.log("หมวดหมู่ที่เลือก ID:", categoryId);
-  };
+    setSaveError("");
+    setSaveSuccess("");
+
+    if (!shopName.trim()) {
+      setSaveError("กรุณากรอกชื่อร้าน");
+      return;
+    }
+    if (selectedCategoryIds.length === 0) {
+      setSaveError("กรุณาเลือกหมวดหมู่ร้านค้าอย่างน้อย 1 หมวดหมู่");
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const updated = await updateMyVendorProfile(authenticatedFetch, {
+        shopName: shopName.trim(),
+        shopDescription: shopDescription.trim() || null,
+        categoryIds: selectedCategoryIds,
+        contactEmail: contactEmail.trim() || null,
+        contactPhone: contactPhone.trim() || null,
+        province: province.trim() || null,
+        addressLine: addressLine.trim() || null,
+        logoUrl: logoUrl.trim() || null,
+        coverImageUrl: coverImageUrl.trim() || null,
+        businessRegistrationNo: businessRegistrationNo.trim() || null,
+        taxId: taxId.trim() || null,
+      });
+
+      setShopName(updated.shopName ?? "");
+      setSelectedCategoryIds((updated.categories ?? []).map((c) => c.id));
+      setSaveSuccess("บันทึกข้อมูลร้านค้าเรียบร้อยแล้ว");
+    } catch (err) {
+      setSaveError(err.message || "บันทึกข้อมูลร้านค้าไม่สำเร็จ");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const selectedCategoryObjects = categories.filter((c) =>
+    selectedCategoryIds.includes(c.id),
+  );
 
   return (
     <SidebarLayout>
-    <main class="mx-auto max-w-6xl px-6 py-8">
-          <div className="mb-7">
-            <h1 className="text-4xl font-bold text-gray-900">
-              My Profile
-            </h1>
-            <p className="text-sm text-gray-600">ข้อมูลร้านค้าของฉัน</p>
-          </div>
-          <form action="#" className="w-full max-w-4xl space-y-5 rounded-2xl bg-white p-8 shadow-lg">
-            <div className="flex items-center gap-4">
-              <div
-                aria-label="พื้นที่สำหรับใส่รูปโลโก้ร้าน"
-                className="h-28 w-28 shrink-0 rounded-full border border-dashed border-gray-300 bg-gray-100 mr-3"
-              />
+      <main className="mx-auto max-w-6xl px-6 py-8">
+        <div className="mb-7">
+          <h1 className="text-4xl font-bold text-gray-900">My Profile</h1>
+          <p className="text-sm text-gray-600">ข้อมูลร้านค้าของฉัน</p>
+        </div>
+
+        {isLoading ? (
+          <p role="status" className="text-gray-600">
+            กำลังโหลดข้อมูลร้านค้า...
+          </p>
+        ) : loadError ? (
+          <p role="alert" className="rounded-xl bg-red-50 p-4 text-red-700">
+            {loadError}
+          </p>
+        ) : (
+          <form
+            onSubmit={handleSubmit}
+            className="w-full max-w-4xl space-y-5 rounded-2xl bg-white p-8 shadow-lg"
+          >
+            <div className="flex flex-wrap items-center gap-4">
+              {logoUrl ? (
+                <img
+                  src={logoUrl}
+                  alt={shopName}
+                  className="mr-3 h-24 w-24 shrink-0 rounded-full border border-gray-200 object-cover"
+                />
+              ) : (
+                <div
+                  aria-label="โลโก้ร้าน"
+                  className="mr-3 flex h-24 w-24 shrink-0 items-center justify-center rounded-full border border-dashed border-gray-300 bg-gray-100 text-2xl font-bold text-gray-500"
+                >
+                  {shopName.trim().charAt(0).toUpperCase() || "S"}
+                </div>
+              )}
 
               <div>
-                <div className="mb-2 text-4xl font-bold text-gray-900">ชื่อร้าน</div>
-                <div>
-                  <div className="inline-block rounded-full bg-gray-200/90 px-3 py-1 text-sm font-semibold text-gray-700 mr-2">
-                    Drinks
-                  </div>
-                  <div className="inline-block rounded-full bg-gray-200/90 px-3 py-1 text-sm font-semibold text-gray-700 mr-2">
-                    Coffee
-                  </div>
-                  <div className="inline-block rounded-full bg-gray-200/90 px-3 py-1 text-sm font-semibold text-gray-700 mr-2">
-                    Nature
-                  </div>
+                <div className="mb-2 text-3xl font-bold text-gray-900">
+                  {shopName || "ชื่อร้าน"}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {selectedCategoryObjects.map((cat) => (
+                    <span
+                      key={cat.id}
+                      className="inline-block rounded-full bg-gray-200/90 px-3 py-1 text-sm font-semibold text-gray-700"
+                    >
+                      {cat.name}
+                    </span>
+                  ))}
                 </div>
               </div>
             </div>
 
-
-            <div class="mb-4">
-                <label for="shopName" class="block mb-2.5 text-sm font-medium text-heading">ชื่อร้าน</label>
-                <input type="text" id="shopName" class="text-sm mt-1 w-full rounded-lg border border-slate-300 p-2 placeholder:text-body" placeholder="ชื่อร้านของคุณ" required />
-            </div>
-            <CategorySelect
-                    label="เลือกหมวดหมู่ร้านค้าของคุณ"
-                    value={categoryId}
-                    onChange={(e) => setCategoryId(e.target.value)}
-                    options={mockVendorCategories}
-                  />
             <div>
-                <label
-                  htmlFor="shopDes"
-                  className="block mb-2.5 text-sm font-medium text-heading"
-                >
-                  รายละเอียดร้าน
-                </label>
-                <textarea
-                  id="shopDes"
-                  rows={4}
-                  className="mt-1 min-h-32 w-full resize-y rounded-lg border border-slate-300 p-2 text-sm placeholder:text-body"
-                  placeholder="อธิบายร้านค้าของคุณด้วยสโลแกนสุดเก๋"
-                  required
-                />
-                <hr class="border-t border-gray-300 my-7" />
-                <div class="mb-4">
-                    <label for="shopName" class="block mb-2.5 text-sm font-medium text-heading">ชื่อเจ้าของร้าน</label>
-                    <input type="text" id="shopName" class="text-sm mt-1 w-full rounded-lg border border-slate-300 p-2 placeholder:text-body" placeholder="ชื่อผู้ลงชื่อขาย" required />
-                </div>
-                <div class="mb-4">
-                    <label for="shopName" class="block mb-2.5 text-sm font-medium text-heading">อีเมล</label>
-                    <input type="text" id="shopName" class="text-sm mt-1 w-full rounded-lg border border-slate-300 p-2 placeholder:text-body" placeholder="อีเมลของร้านค้า" required />
-                </div>
-                <div class="mb-4">
-                    <label for="shopName" class="block mb-2.5 text-sm font-medium text-heading">เบอร์โทรติดต่อ</label>
-                    <input type="text" id="shopName" class="text-sm mt-1 w-full rounded-lg border border-slate-300 p-2 placeholder:text-body" placeholder="เบอร์ติดต่อของร้านค้า" required />
-                </div>
+              <label
+                htmlFor="shopName"
+                className="mb-1.5 block text-sm font-medium text-gray-800"
+              >
+                ชื่อร้าน *
+              </label>
+              <input
+                type="text"
+                id="shopName"
+                value={shopName}
+                onChange={(e) => setShopName(e.target.value)}
+                maxLength={200}
+                className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-sm"
+                placeholder="ชื่อร้านของคุณ"
+                required
+              />
+            </div>
+
+            <div>
+              <span className="mb-2 block text-sm font-medium text-gray-800">
+                หมวดหมู่ร้านค้า * (เลือกได้มากกว่า 1 หมวดหมู่)
+              </span>
+              <div className="flex flex-wrap gap-2">
+                {categories.map((cat) => {
+                  const active = selectedCategoryIds.includes(cat.id);
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => toggleCategory(cat.id)}
+                      className={`rounded-full border px-3.5 py-1.5 text-sm font-medium transition ${
+                        active
+                          ? "border-[#1242A3] bg-[#1242A3] text-white"
+                          : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                      }`}
+                    >
+                      {cat.name}
+                    </button>
+                  );
+                })}
               </div>
-              <div class="mx-y flex justify-end">
-              <button class="rounded-full border bg-blue-800 py-2 px-5 text-center text-sm font-medium text-white transition hover:bg-gray-50 active:scale-[0.99]">บันทึกข้อมูลร้าน</button>
+            </div>
+
+            <div>
+              <label
+                htmlFor="shopDes"
+                className="mb-1.5 block text-sm font-medium text-gray-800"
+              >
+                รายละเอียดร้าน
+              </label>
+              <textarea
+                id="shopDes"
+                rows={4}
+                maxLength={5000}
+                value={shopDescription}
+                onChange={(e) => setShopDescription(e.target.value)}
+                className="mt-1 min-h-28 w-full resize-y rounded-lg border border-slate-300 p-2.5 text-sm"
+                placeholder="อธิบายร้านค้าของคุณ"
+              />
+            </div>
+
+            <hr className="my-6 border-t border-gray-300" />
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label
+                  htmlFor="contactEmail"
+                  className="mb-1.5 block text-sm font-medium text-gray-800"
+                >
+                  อีเมลติดต่อร้าน
+                </label>
+                <input
+                  type="email"
+                  id="contactEmail"
+                  value={contactEmail}
+                  onChange={(e) => setContactEmail(e.target.value)}
+                  maxLength={255}
+                  className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-sm"
+                  placeholder="shop@example.com"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="contactPhone"
+                  className="mb-1.5 block text-sm font-medium text-gray-800"
+                >
+                  เบอร์โทรติดต่อ
+                </label>
+                <input
+                  type="text"
+                  id="contactPhone"
+                  value={contactPhone}
+                  onChange={(e) => setContactPhone(e.target.value)}
+                  maxLength={30}
+                  className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-sm"
+                  placeholder="0812345678"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="province"
+                  className="mb-1.5 block text-sm font-medium text-gray-800"
+                >
+                  จังหวัด
+                </label>
+                <input
+                  type="text"
+                  id="province"
+                  value={province}
+                  onChange={(e) => setProvince(e.target.value)}
+                  maxLength={100}
+                  className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-sm"
+                  placeholder="กรุงเทพมหานคร"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="addressLine"
+                  className="mb-1.5 block text-sm font-medium text-gray-800"
+                >
+                  ที่อยู่ร้านค้า
+                </label>
+                <input
+                  type="text"
+                  id="addressLine"
+                  value={addressLine}
+                  onChange={(e) => setAddressLine(e.target.value)}
+                  maxLength={5000}
+                  className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-sm"
+                  placeholder="ที่อยู่"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="logoUrl"
+                  className="mb-1.5 block text-sm font-medium text-gray-800"
+                >
+                  URL โลโก้ร้าน (HTTPS)
+                </label>
+                <input
+                  type="url"
+                  id="logoUrl"
+                  value={logoUrl}
+                  onChange={(e) => setLogoUrl(e.target.value)}
+                  maxLength={2048}
+                  className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-sm"
+                  placeholder="https://example.com/logo.jpg"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="coverImageUrl"
+                  className="mb-1.5 block text-sm font-medium text-gray-800"
+                >
+                  URL รูปปกร้าน (HTTPS)
+                </label>
+                <input
+                  type="url"
+                  id="coverImageUrl"
+                  value={coverImageUrl}
+                  onChange={(e) => setCoverImageUrl(e.target.value)}
+                  maxLength={2048}
+                  className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-sm"
+                  placeholder="https://example.com/cover.jpg"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="businessRegistrationNo"
+                  className="mb-1.5 block text-sm font-medium text-gray-800"
+                >
+                  เลขทะเบียนพาณิชย์
+                </label>
+                <input
+                  type="text"
+                  id="businessRegistrationNo"
+                  value={businessRegistrationNo}
+                  onChange={(e) => setBusinessRegistrationNo(e.target.value)}
+                  maxLength={100}
+                  className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-sm"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="taxId"
+                  className="mb-1.5 block text-sm font-medium text-gray-800"
+                >
+                  เลขประจำตัวผู้เสียภาษี
+                </label>
+                <input
+                  type="text"
+                  id="taxId"
+                  value={taxId}
+                  onChange={(e) => setTaxId(e.target.value)}
+                  maxLength={30}
+                  className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-sm"
+                />
+              </div>
+            </div>
+
+            {saveError && (
+              <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
+                {saveError}
+              </p>
+            )}
+
+            {saveSuccess && (
+              <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">
+                {saveSuccess}
+              </p>
+            )}
+
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={saving}
+                className="rounded-full bg-[#1242A3] px-6 py-2.5 text-sm font-medium text-white transition hover:bg-blue-900 disabled:opacity-50"
+              >
+                {saving ? "กำลังบันทึก..." : "บันทึกข้อมูลร้าน"}
+              </button>
             </div>
           </form>
-    </main>
+        )}
+      </main>
     </SidebarLayout>
-  )
+  );
 }

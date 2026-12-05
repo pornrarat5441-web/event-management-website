@@ -1,9 +1,10 @@
-import { useState } from "react";
-import { useParams } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 
+import { useAuth } from "../../api/AuthProvider.jsx";
+import { getVendorApplicationsDetail } from "../../api/vendorApi.js";
 import StatusBadge from "../../components/badges/vendorApplicationBadge";
 import SidebarLayout from "../../components/sidebarLayout";
-import { mockVendorApplications } from "../../../../backend/src/mocks/vendorMock";
 
 const dateFormatter = new Intl.DateTimeFormat("th-TH", {
   day: "numeric",
@@ -12,16 +13,43 @@ const dateFormatter = new Intl.DateTimeFormat("th-TH", {
   timeZone: "Asia/Bangkok",
 });
 
+const moneyFormatter = new Intl.NumberFormat("th-TH", {
+  style: "currency",
+  currency: "THB",
+});
+
 export default function VendorHistory() {
-  const { id } = useParams();
+  const { authenticatedFetch } = useAuth();
   const [statusFilter, setStatusFilter] = useState("ALL");
-  const history = mockVendorApplications
-    .filter((application) => application.vendorProfileId === id)
-    .sort(
-      (first, second) =>
-        new Date(second.createdAt).getTime() -
-        new Date(first.createdAt).getTime(),
-    );
+  const [history, setHistory] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setIsLoading(true);
+    setError("");
+
+    getVendorApplicationsDetail(authenticatedFetch, controller.signal)
+      .then((data) => {
+        if (!controller.signal.aborted) {
+          setHistory(data);
+        }
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted) {
+          setError(err.message || "โหลดประวัติการจองไม่สำเร็จ");
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setIsLoading(false);
+        }
+      });
+
+    return () => controller.abort();
+  }, [authenticatedFetch]);
+
   const filteredHistory =
     statusFilter === "ALL"
       ? history
@@ -36,9 +64,7 @@ export default function VendorHistory() {
               <h1 className="text-4xl font-bold text-gray-900">
                 Booking History
               </h1>
-              <p className="text-sm text-gray-600">
-                ประวัติการจองบูธของฉัน
-              </p>
+              <p className="text-sm text-gray-600">ประวัติการจองบูธของฉัน</p>
             </div>
             <label className="flex items-center gap-2 text-sm text-gray-700">
               สถานะ
@@ -50,9 +76,7 @@ export default function VendorHistory() {
                 <option value="ALL">ทั้งหมด</option>
                 <option value="PENDING_PAYMENT">รอชำระเงิน</option>
                 <option value="PAYMENT_EXPIRED">เกินกำหนดชำระ</option>
-                <option value="PAID_PENDING_REVIEW">
-                  รอผู้จัดตรวจสอบ
-                </option>
+                <option value="PAID_PENDING_REVIEW">รอผู้จัดตรวจสอบ</option>
                 <option value="CONFIRMED">อนุมัติแล้ว</option>
                 <option value="REJECTED">ไม่ผ่านการอนุมัติ</option>
                 <option value="CANCELLED">ยกเลิกแล้ว</option>
@@ -60,19 +84,33 @@ export default function VendorHistory() {
             </label>
           </div>
 
-          {history.length === 0 ? (
+          {isLoading ? (
             <p role="status" className="text-gray-600">
-              คุณยังไม่เคยเข้าร่วมอีเวนต์ใด ๆ
+              กำลังโหลดประวัติการจอง...
+            </p>
+          ) : error ? (
+            <p role="alert" className="rounded-xl bg-red-50 p-4 text-red-700">
+              {error}
+            </p>
+          ) : history.length === 0 ? (
+            <p role="status" className="rounded-xl bg-white p-6 text-gray-600">
+              คุณยังไม่เคยจองบูธในอีเวนต์ใด ๆ
             </p>
           ) : filteredHistory.length === 0 ? (
-            <p role="status" className="text-gray-600">
+            <p role="status" className="rounded-xl bg-white p-6 text-gray-600">
               ไม่พบประวัติการจองในสถานะนี้
             </p>
           ) : (
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
               {filteredHistory.map((reservation) => {
                 const event = reservation.event;
-                const zone = reservation.boothCode?.split("-")[0] ?? "—";
+                const booth = reservation.booth;
+                const zone = booth?.zone || "ไม่ระบุโซน";
+                const sizeText =
+                  booth?.widthM && booth?.depthM
+                    ? `${booth.widthM} × ${booth.depthM} ม.`
+                    : "ไม่ระบุขนาด";
+                const price = Number(booth?.price ?? 0);
 
                 return (
                   <article
@@ -132,15 +170,31 @@ export default function VendorHistory() {
                               : "bg-amber-100 text-amber-700"
                           }`}
                         >
-                          {reservation.paidAt ? "ชำระแล้ว" : "รอชำระเงิน"}
+                          {reservation.paidAt ? "ชำระแล้ว" : "ยังไม่ชำระ"}
                         </span>
                       </div>
                       <p className="mt-1 text-sm text-gray-600">
-                        ขนาดบูธ 100 x 100
+                        ขนาดบูธ {sizeText}
                       </p>
-                      <p className="text-sm text-gray-600">ราคา ฿1,000</p>
+                      <p className="text-sm text-gray-600">
+                        ราคา {moneyFormatter.format(price)}
+                      </p>
                     </div>
 
+                    {reservation.rejectionReason && (
+                      <p className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">
+                        เหตุผลที่ไม่อนุมัติ: {reservation.rejectionReason}
+                      </p>
+                    )}
+
+                    {event?.slug && (
+                      <Link
+                        to={`/vendor/events/${encodeURIComponent(event.slug)}`}
+                        className="inline-block text-sm font-medium text-[#1242A3] hover:underline"
+                      >
+                        ดูรายละเอียดอีเวนต์ →
+                      </Link>
+                    )}
                   </article>
                 );
               })}

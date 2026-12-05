@@ -35,6 +35,7 @@ import VendorReserve from './src/pages/vendorPage/vendorReserve.jsx';
 import VendorPageLayout from './src/components/VendorPageLayout.jsx';
 import VendorHistory from './src/pages/vendorPage/vendorHistory.jsx';
 import VendorPayment from './src/pages/vendorPage/vendorPayment.jsx';
+import VenderEventDetail from './src/pages/vendorPage/reserveAndPayment/venderEventDetail.jsx';
 
 //organizer section
 import OrganizerMyEvents from './src/pages/organizerPage/organizerMyEvents.jsx';
@@ -149,33 +150,77 @@ const routes = createElement(
         ),
     }),
 
+    // Vendor Event Detail + จองบูธและชำระเงิน — สำหรับบัญชี Vendor เท่านั้น
+    createElement(Route, {
+        path: '/vendor/events/:slug',
+
+        element: createElement(
+            ProtectedRoute,
+            {
+                role: 'VENDOR',
+            },
+
+            createElement(
+                'div',
+                {
+                    className:
+                        'eh-vendor-shell min-h-screen flex flex-col',
+                },
+
+                createElement(VendorNavbar),
+
+                createElement(
+                    'div',
+                    { className: 'flex-1' },
+                    createElement(VenderEventDetail),
+                ),
+
+                createElement(SiteFooter, {
+                    showContact: false,
+                }),
+            ),
+        ),
+    }),
+
     // Vendor profile and products
     createElement(Route, {
         path: '/vendors/:id',
         element: createElement(
-            VendorPageLayout,
-            null,
-            createElement(VendorProducts),
+            ProtectedRoute,
+            { role: 'VENDOR' },
+            createElement(
+                VendorPageLayout,
+                null,
+                createElement(VendorProducts),
+            ),
         ),
     }),
 
     // Vendor shop edit
     createElement(Route, {
-    path: '/vendors/:id/edit',
-    element: createElement(
-        VendorPageLayout,
-        null,
-        createElement(VendorShopEdit),
-    ),
+        path: '/vendors/:id/edit',
+        element: createElement(
+            ProtectedRoute,
+            { role: 'VENDOR' },
+            createElement(
+                VendorPageLayout,
+                null,
+                createElement(VendorShopEdit),
+            ),
+        ),
     }),
 
     // Vendor's reservations
     createElement(Route, {
         path: '/vendors/:id/reservation',
         element: createElement(
-            VendorPageLayout,
-            null,
-            createElement(VendorReserve),
+            ProtectedRoute,
+            { role: 'VENDOR' },
+            createElement(
+                VendorPageLayout,
+                null,
+                createElement(VendorReserve),
+            ),
         ),
     }),
 
@@ -183,9 +228,13 @@ const routes = createElement(
     createElement(Route, {
         path: '/vendors/:id/history',
         element: createElement(
-            VendorPageLayout,
-            null,
-            createElement(VendorHistory),
+            ProtectedRoute,
+            { role: 'VENDOR' },
+            createElement(
+                VendorPageLayout,
+                null,
+                createElement(VendorHistory),
+            ),
         ),
     }),
 
@@ -193,9 +242,13 @@ const routes = createElement(
     createElement(Route, {
         path: '/vendors/:id/payment',
         element: createElement(
-            VendorPageLayout,
-            null,
-            createElement(VendorPayment),
+            ProtectedRoute,
+            { role: 'VENDOR' },
+            createElement(
+                VendorPageLayout,
+                null,
+                createElement(VendorPayment),
+            ),
         ),
     }),
 

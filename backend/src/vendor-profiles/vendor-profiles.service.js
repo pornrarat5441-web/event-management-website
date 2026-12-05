@@ -65,5 +65,85 @@ export function createVendorProfilesService({ prisma }) {
         };
     }
 
-    return { getMine };
+    async function updateMine(userId, body) {
+        const now = new Date();
+        const uid = BigInt(userId);
+
+        await prisma.$transaction(async (tx) => {
+            const existing = await tx.vendor_profiles.findUnique({
+                where: { user_id: uid },
+                select: { id: true },
+            });
+
+            if (!existing) {
+                throw new AppError(
+                    404,
+                    'VENDOR_PROFILE_NOT_FOUND',
+                    'Vendor profile was not found',
+                );
+            }
+
+            if (body.categoryIds !== undefined) {
+                const uniqueIds = [...new Set(body.categoryIds)];
+                if (uniqueIds.length !== body.categoryIds.length) {
+                    throw new AppError(
+                        422,
+                        'VALIDATION_ERROR',
+                        'Duplicate categoryIds are not allowed',
+                        [{ field: 'categoryIds', code: 'DUPLICATE_IDS', message: 'Duplicate categoryIds' }],
+                    );
+                }
+
+                const categoryBigInts = uniqueIds.map((id) => BigInt(id));
+                const activeCategories = await tx.vendor_categories.findMany({
+                    where: {
+                        id: { in: categoryBigInts },
+                        is_active: true,
+                    },
+                    select: { id: true },
+                });
+
+                if (activeCategories.length !== categoryBigInts.length) {
+                    throw new AppError(
+                        422,
+                        'VALIDATION_ERROR',
+                        'One or more categories are invalid or inactive',
+                        [{ field: 'categoryIds', code: 'INVALID_CATEGORY', message: 'Invalid categoryIds' }],
+                    );
+                }
+
+                await tx.vendor_profile_categories.deleteMany({
+                    where: { vendor_profile_id: existing.id },
+                });
+
+                await tx.vendor_profile_categories.createMany({
+                    data: categoryBigInts.map((catId) => ({
+                        vendor_profile_id: existing.id,
+                        vendor_category_id: catId,
+                    })),
+                });
+            }
+
+            const updateData = { updated_at: now };
+            if (body.shopName !== undefined) updateData.shop_name = body.shopName;
+            if (body.shopDescription !== undefined) updateData.shop_description = body.shopDescription;
+            if (body.logoUrl !== undefined) updateData.logo_url = body.logoUrl;
+            if (body.coverImageUrl !== undefined) updateData.cover_image_url = body.coverImageUrl;
+            if (body.contactEmail !== undefined) updateData.contact_email = body.contactEmail;
+            if (body.contactPhone !== undefined) updateData.contact_phone = body.contactPhone;
+            if (body.addressLine !== undefined) updateData.address_line = body.addressLine;
+            if (body.province !== undefined) updateData.province = body.province;
+            if (body.businessRegistrationNo !== undefined) updateData.business_registration_no = body.businessRegistrationNo;
+            if (body.taxId !== undefined) updateData.tax_id = body.taxId;
+
+            await tx.vendor_profiles.update({
+                where: { id: existing.id },
+                data: updateData,
+            });
+        });
+
+        return getMine(userId);
+    }
+
+    return { getMine, updateMine };
 }
