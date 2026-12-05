@@ -24,6 +24,7 @@ export function createApp({
     authConfig,
     organizerEventsService,
     vendorCategoriesService,
+    vendorProfilesService,
     publicEventsService,
     favoritesService,
     ticketOrdersService,
@@ -107,6 +108,18 @@ export function createApp({
             });
         }
     });
+
+    //vendor profile service
+    if (vendorProfilesService) {
+        if (!authService) {
+            throw new Error('Vendor profile routes require authService');
+        }
+
+        app.use('/api', createVendorProfilesRouter({
+            authService,
+            vendorProfilesService,
+        }));
+    }
 
     if (vendorCategoriesService) {
         app.get('/api/vendor-categories', async (req, res, next) => {

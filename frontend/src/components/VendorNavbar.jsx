@@ -1,5 +1,8 @@
+import { useEffect, useState } from 'react';
 import { NavLink } from 'react-router-dom';
 
+import { getMyVendorProfile } from '../api/vendorApi.js';
+import { useAuth } from '../api/AuthProvider.jsx';
 import SiteNavbar from './SiteNavbar.jsx';
 
 export default function VendorNavbar({
@@ -7,6 +10,49 @@ export default function VendorNavbar({
     headerRef,
     searchButton,
 }) {
+    const { accessToken } = useAuth();
+    const [profileId, setProfileId] = useState(vendorProfileId ?? null);
+    const [profileError, setProfileError] = useState('');
+
+    useEffect(() => {
+        let ignore = false;
+
+        setProfileError('');
+
+        if (vendorProfileId) {
+            setProfileId(vendorProfileId);
+            return () => {
+                ignore = true;
+            };
+        }
+
+        if (!accessToken) {
+            setProfileId(null);
+            return () => {
+                ignore = true;
+            };
+        }
+
+        setProfileId(null);
+
+        getMyVendorProfile(accessToken)
+            .then((profile) => {
+                if (!ignore) {
+                    setProfileId(profile.id);
+                }
+            })
+            .catch((error) => {
+                if (!ignore) {
+                    console.error('Loading vendor profile failed:', error);
+                    setProfileError('โหลดข้อมูลร้านค้าไม่สำเร็จ');
+                }
+            });
+
+        return () => {
+            ignore = true;
+        };
+    }, [accessToken, vendorProfileId]);
+
     return (
         <SiteNavbar headerRef={headerRef}>
 
