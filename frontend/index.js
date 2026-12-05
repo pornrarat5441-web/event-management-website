@@ -25,6 +25,7 @@ import VendorProducts from './src/pages/vendorPage/vendorProduct.jsx';
 import VendorShopEdit from './src/pages/vendorPage/vendorShopEdit.jsx';
 import VendorReserve from './src/pages/vendorPage/vendorReserve.jsx';
 import VendorPageLayout from './src/components/VendorPageLayout.jsx';
+import VendorHistory from './src/pages/vendorPage/vendorHistory.jsx';
 
 //organizer section
 import OrganizerMyEvents from './src/pages/organizerPage/organizerMyEvents.jsx';
@@ -144,6 +145,16 @@ const routes = createElement(
             VendorPageLayout,
             null,
             createElement(VendorReserve),
+        ),
+    }),
+
+    // Vendor's history
+    createElement(Route, {
+        path: '/vendors/:id/history',
+        element: createElement(
+            VendorPageLayout,
+            null,
+            createElement(VendorHistory),
         ),
     }),
 
