@@ -38,6 +38,9 @@ export default function Home({ children }) {
         authStatus !== 'checking' &&
         !sessionError;
 
+    const showOrganizerContact =
+        isHomePage && isNavbarReady && authStatus === 'unauthenticated';
+
     const [searchParams, setSearchParams] = useSearchParams();
 
     const query = (searchParams.get('q') ?? '').trim();
@@ -479,28 +482,19 @@ export default function Home({ children }) {
 
                         </section>
 
-                        {/* ส่วน Organizer */}
-                        <section
-                            className="eh-content"
-                            aria-labelledby="organizer-title"
-                        >
-
-                            <h2 id="organizer-title">
-                                จัดอีเวนต์กับ EventHub
-                            </h2>
-
-                            <p className="mt-3 text-slate-600">
-                                ติดต่อทีมงานเพื่อวางแผนพื้นที่บูธและการเปิดขายบัตรสำหรับงานของคุณ
-                            </p>
-
-                            <a
-                                href="#organizer-contact"
-                                className="eh-primary mt-5"
-                            >
-                                สนใจจัดอีเวนต์
-                            </a>
-
-                        </section>
+                        {showOrganizerContact && (
+                            <section className="eh-content" aria-labelledby="organizer-title">
+                                <h2 id="organizer-title">
+                                    จัดอีเวนต์กับ EventHub
+                                </h2>
+                                <p className="mt-3 text-slate-600">
+                                    ติดต่อทีมงานเพื่อวางแผนพื้นที่บูธและการเปิดขายบัตรสำหรับงานของคุณ
+                                </p>
+                                <a href="#organizer-contact" className="eh-primary mt-5">
+                                    สนใจจัดอีเวนต์
+                                </a>
+                            </section>
+                        )}
 
                     </>
                 )}
@@ -508,7 +502,7 @@ export default function Home({ children }) {
             </main>
 
             {/* Shared Footer */}
-            <SiteFooter showContact={isHomePage} />
+            <SiteFooter showContact={showOrganizerContact} />
 
         </div>
     );

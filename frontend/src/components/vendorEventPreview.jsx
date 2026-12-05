@@ -1,9 +1,8 @@
-import { useRef } from "react";
 import {
   mockEvents,
   mockVendorApplications,
-} from "../../../../backend/src/mocks/vendorMock.js";
-import { CapacityBar } from "../../components/capacityBar.jsx";
+} from "../../../backend/src/mocks/vendorMock.js";
+import { CapacityBar } from "./capacityBar.jsx";
 
 const eventDateFormatter = new Intl.DateTimeFormat("th-TH", {
   day: "numeric",
@@ -13,19 +12,6 @@ const eventDateFormatter = new Intl.DateTimeFormat("th-TH", {
 });
 
 export default function VendorSearch() {
-  const sliderRef = useRef(null);
-
-  function scrollEvents(direction) {
-    const slider = sliderRef.current;
-
-    if (slider) {
-      slider.scrollBy({
-        left: direction * slider.clientWidth,
-        behavior: "smooth",
-      });
-    }
-  }
-
   return (
     <div className="min-h-screen bg-slate-100">
       <section className="w-full bg-white">
@@ -47,7 +33,6 @@ export default function VendorSearch() {
                 </div>
               )}
               <div
-                ref={sliderRef}
                 className="flex snap-x snap-mandatory items-stretch gap-6 overflow-x-auto scroll-smooth pb-2"
               >
                 {mockEvents.map((event) => {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { startTransition, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 
 import { logout } from '../api/authApi.js';
@@ -14,7 +14,7 @@ export default function SiteNavbar({ children, headerRef, className = '' }) {
         authStatus,
         isCheckingSession,
         sessionError,
-        clearSession,
+        completeLogout,
     } = useAuth();
 
     const [isLoggingOut, setIsLoggingOut] = useState(false);
@@ -76,12 +76,12 @@ export default function SiteNavbar({ children, headerRef, className = '' }) {
 
         try {
             await logout();
-
-            clearSession();
             setIsAccountOpen(false);
 
-            navigate('/', {
-                replace: true,
+            // ให้การเปลี่ยนหน้าและล้าง session render พร้อมกันกับ BrowserRouter
+            startTransition(() => {
+                navigate('/', { replace: true });
+                completeLogout();
             });
 
         } catch {

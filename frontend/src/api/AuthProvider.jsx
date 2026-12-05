@@ -29,6 +29,7 @@ export function AuthProvider({ children }) {
 
     // ป้องกัน Request ของบัญชีเก่ากระทบบัญชีใหม่
     const sessionVersion = useRef(0);
+    const logoutChannelRef = useRef(null);
 
 
     // กู้ Session เมื่อเปิดหรือ Refresh เว็บไซต์
@@ -110,6 +111,25 @@ export function AuthProvider({ children }) {
 
     }, []);
 
+    useEffect(() => {
+        if (typeof BroadcastChannel === 'undefined') return undefined;
+
+        const channel = new BroadcastChannel('eventhub-auth');
+        logoutChannelRef.current = channel;
+        channel.onmessage = ({ data }) => {
+            if (data === 'logout') clearSession();
+        };
+
+        return () => {
+            logoutChannelRef.current = null;
+            channel.close();
+        };
+    }, [clearSession]);
+
+    const completeLogout = useCallback(() => {
+        clearSession();
+        logoutChannelRef.current?.postMessage('logout');
+    }, [clearSession]);
 
     // ส่ง API Request ที่ต้องใช้ Access Token
     const authenticatedFetch = useCallback(
@@ -185,6 +205,11 @@ export function AuthProvider({ children }) {
 
             assertCurrentSession();
 
+            if (error?.error === 'SESSION_EXPIRED') {
+                clearSession();
+                return response;
+            }
+
             if (error?.error !== 'TOKEN_EXPIRED') {
                 return response;
             }
@@ -259,6 +284,7 @@ export function AuthProvider({ children }) {
                 sessionError,
                 startSession,
                 clearSession,
+                completeLogout,
                 authenticatedFetch,
             }}
         >

@@ -1,4 +1,4 @@
-import { Link, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import OgSidebarLayout from "../../components/ogSidebarLayout.jsx";
 import OrganizerNavbar from "../../components/OrganizerNavbar.jsx";
 

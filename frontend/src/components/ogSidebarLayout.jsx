@@ -1,6 +1,6 @@
 // src/components/SidebarLayout.jsx
 import { useState } from "react";
-import { NavLink, Link } from "react-router-dom";
+import { NavLink } from "react-router-dom";
 import SiteFooter from "./SiteFooter.jsx";
 
 // รายการเมนูฝั่ง Vendor (สามารถปรับเปลี่ยนตาม Role ได้)

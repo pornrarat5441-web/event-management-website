@@ -7,7 +7,6 @@ import { AppError } from '../utils/app-error.js';
 import {
     createPaymentSchema,
     paymentParamsSchema,
-    paymentWebhookSchema,
 } from './payments.schemas.js';
 
 function parseRequest(schema, value) {
@@ -26,35 +25,22 @@ function parseRequest(schema, value) {
 export function createPaymentsRouter({
     authService,
     paymentsService,
-    webhookSecret = process.env.PAYMENT_WEBHOOK_SECRET || '',
-    isProduction = false,
 }) {
     const router = Router();
     const authenticate = requireAuth(authService);
 
-    // POST /api/payments/webhook — Gateway confirmation
-    router.post(
-        '/webhook',
-        validateBody(paymentWebhookSchema),
-        async (req, res) => {
-            if (webhookSecret) {
-                const provided = req.get('X-Webhook-Secret');
-                if (provided !== webhookSecret) {
-                    throw new AppError(401, 'INVALID_TOKEN', 'Invalid webhook signature');
-                }
-            } else if (isProduction) {
-                throw new AppError(503, 'PAYMENT_PROVIDER_UNAVAILABLE', 'Webhook secret not configured');
-            }
-
-            const result = await paymentsService.handleWebhook(req.body);
-            res.status(200).json(result);
-        },
-    );
-
-    // Protected payment endpoints
     router.use((req, res, next) => {
         res.setHeader('Cache-Control', 'no-store');
         next();
+    });
+
+    // Confirmation stays disabled until the sandbox trust and transaction gates pass.
+    router.post('/webhook', () => {
+        throw new AppError(
+            503,
+            'PAYMENT_PROVIDER_UNAVAILABLE',
+            'Payment confirmation is temporarily disabled',
+        );
     });
 
     // POST /api/payments

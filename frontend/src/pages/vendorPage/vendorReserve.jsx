@@ -162,7 +162,7 @@ export default function VendorReserve() {
                           className="inline-flex items-center gap-2 rounded-full border border-gray-300 bg-white px-4 py-2.5 text-center text-sm font-medium text-gray-900 transition hover:bg-gray-50"
                         >
                           {reservation.status === "PENDING_PAYMENT"
-                            ? "ไปชำระเงิน / ดูรายละเอียด"
+                            ? "ดูสถานะการถือบูธ"
                             : "ดูรายละเอียดงาน"}
                         </Link>
                       )}

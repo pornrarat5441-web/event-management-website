@@ -7,6 +7,26 @@ import {
 import { login } from '../api/authApi.js';
 import { useAuth } from '../api/AuthProvider.jsx';
 
+function getLoginDestination(returnTo, role) {
+    const fallback = role === 'VENDOR' ? '/vendor-search-event' : '/';
+
+    if (typeof returnTo !== 'string' || !returnTo.startsWith('/')) {
+        return fallback;
+    }
+
+    try {
+        const destination = new URL(returnTo, window.location.origin);
+        if (destination.origin === window.location.origin && destination.pathname !== '/login') {
+            const internalPath = destination.pathname + destination.search + destination.hash;
+            if (!internalPath.startsWith('//')) return internalPath;
+        }
+    } catch {
+        return fallback;
+    }
+
+    return fallback;
+}
+
 export default function Login() {
     const navigate = useNavigate();
     const { state } = useLocation();
@@ -60,23 +80,7 @@ export default function Login() {
 
             startSession(session);
 
-            if (session.user.role === 'VENDOR') {
-                navigate('/vendor-search-event', {
-                    replace: true,
-                    state: { message: 'เข้าสู่ระบบสำเร็จ' },
-                });
-                return;
-            }
-
-            const returnTo = state?.returnTo;
-
-            const destination =
-                typeof returnTo === 'string' &&
-                returnTo.startsWith('/') &&
-                !returnTo.startsWith('//') &&
-                !returnTo.startsWith('/\\')
-                    ? returnTo
-                    : '/';
+            const destination = getLoginDestination(state?.returnTo, session.user.role);
 
             navigate(destination, {
                 replace: true,

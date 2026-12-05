@@ -1,16 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { QRCodeSVG } from 'qrcode.react';
 
 import { useAuth } from '../../../api/AuthProvider.jsx';
 import { getEventDetail } from '../../../api/eventDetailApi.js';
 import {
     cancelVendorApplication,
     createVendorApplication,
-    createVendorPayment,
     getEventBooths,
     getMyVendorApplications,
-    getPaymentStatus,
+    getVendorApplication,
 } from '../../../api/vendorBoothApi.js';
 
 import '../../event-detail.css';
@@ -175,21 +173,18 @@ function EventShops({ shops }) {
 }
 
 // ========================================
-// ส่วนชำระเงิน PromptPay QR (ตาม api-contract.md)
+// สถานะการชำระเงินและการถือบูธ
 // ========================================
 function VendorPaymentPanel({
     application,
-    payment,
-    paymentLoading,
     paymentError,
     actionBusy,
-    onRetryCreatePayment,
     onRefreshStatus,
     onCancelApplication,
 }) {
     const [nowMs, setNowMs] = useState(() => Date.now());
     const countdown = formatCountdown(
-        payment?.qrExpiresAt || application.paymentDueAt,
+        application.paymentDueAt,
         nowMs,
     );
 
@@ -200,14 +195,12 @@ function VendorPaymentPanel({
     }, [application.status]);
 
     const isPaid =
-        payment?.status === 'PAID' ||
         application.status === 'PAID_PENDING_REVIEW' ||
         application.status === 'CONFIRMED';
 
     const isExpired =
-        payment?.status === 'EXPIRED' ||
         application.status === 'PAYMENT_EXPIRED' ||
-        countdown === '00:00';
+        (application.status === 'PENDING_PAYMENT' && countdown === '00:00');
 
     return (
         <section
@@ -258,53 +251,17 @@ function VendorPaymentPanel({
                 <div className="mt-5 rounded-xl border border-rose-200 bg-rose-50 p-4 text-rose-900">
                     <p className="font-semibold">หมดเวลาการชำระเงิน</p>
                     <p className="mt-1 text-sm">
-                        รายการถือบูธหมดอายุแล้ว บูธจะถูกปล่อยกลับเป็นสถานะว่าง สามารถเลือกจองบูธใหม่ได้
+                        รายการนี้พ้นกำหนดถือบูธแล้ว โปรดตรวจสอบรายการบูธล่าสุดก่อนจองอีกครั้ง
                     </p>
                 </div>
             )}
 
-            {!isPaid && !isExpired && (
-                <div className="mt-5 grid gap-6 md:grid-cols-[auto,1fr] md:items-center">
-                    <div className="flex flex-col items-center justify-center rounded-xl border border-slate-200 bg-white p-4">
-                        {paymentLoading && !payment && (
-                            <p className="py-10 text-sm text-slate-500">
-                                กำลังสร้าง PromptPay QR...
-                            </p>
-                        )}
-
-                        {payment?.qrPayload && (
-                            <>
-                                <QRCodeSVG
-                                    value={payment.qrPayload}
-                                    size={180}
-                                    level="M"
-                                />
-                                <p className="mt-2 text-xs font-medium text-slate-500">
-                                    PromptPay QR · {payment.paymentNo}
-                                </p>
-                            </>
-                        )}
-
-                        {!paymentLoading && !payment?.qrPayload && (
-                            <div className="py-6 text-center">
-                                <p className="text-sm text-slate-600">
-                                    ยังไม่ได้รับ QR สำหรับชำระเงิน
-                                </p>
-                                <button
-                                    type="button"
-                                    onClick={onRetryCreatePayment}
-                                    className="eh-primary mt-3"
-                                >
-                                    ขอ QR ชำระเงินอีกครั้ง
-                                </button>
-                            </div>
-                        )}
-                    </div>
-
+            {application.status === 'PENDING_PAYMENT' && !isExpired && (
+                <div className="mt-5">
                     <div className="space-y-3 text-sm text-slate-700">
                         {countdown && (
                             <p className="text-base">
-                                กรุณาชำระเงินภายใน{' '}
+                                เวลาถือบูธคงเหลือ{' '}
                                 <span className="font-mono text-lg font-bold text-amber-700">
                                     {countdown}
                                 </span>{' '}
@@ -320,8 +277,7 @@ function VendorPaymentPanel({
                         )}
 
                         <p className="text-slate-600">
-                            ระบบจะตรวจสอบสถานะการชำระเงินอัตโนมัติทุก 4 วินาที
-                            หลังชำระเงินสำเร็จ บูธจะเปลี่ยนเป็นสถานะรอผู้จัดงานตรวจสอบ
+                            การชำระเงินค่าบูธปิดชั่วคราว คุณยังตรวจสอบสถานะหรือยกเลิกการถือบูธได้
                         </p>
 
                         {paymentError && (
@@ -331,16 +287,14 @@ function VendorPaymentPanel({
                         )}
 
                         <div className="flex flex-wrap gap-3 pt-2">
-                            {payment && (
-                                <button
-                                    type="button"
-                                    onClick={onRefreshStatus}
-                                    disabled={actionBusy}
-                                    className="rounded-xl border border-indigo-300 bg-white px-4 py-2 text-sm font-medium text-indigo-700 hover:bg-indigo-50 disabled:opacity-50"
-                                >
-                                    ตรวจสอบสถานะการชำระเงิน
-                                </button>
-                            )}
+                            <button
+                                type="button"
+                                onClick={onRefreshStatus}
+                                disabled={actionBusy}
+                                className="rounded-xl border border-indigo-300 bg-white px-4 py-2 text-sm font-medium text-indigo-700 hover:bg-indigo-50 disabled:opacity-50"
+                            >
+                                ตรวจสอบสถานะใบสมัคร
+                            </button>
 
                             <button
                                 type="button"
@@ -379,14 +333,11 @@ function BoothBookingSection({
     const [submitting, setSubmitting] = useState(false);
 
     const [activeApp, setActiveApp] = useState(null);
-    const [payment, setPayment] = useState(null);
-    const [paymentLoading, setPaymentLoading] = useState(false);
     const [paymentError, setPaymentError] = useState('');
     const [actionBusy, setActionBusy] = useState(false);
 
     // เก็บ Idempotency-Key ต่อความตั้งใจกด 1 ครั้ง (สำหรับ retry หาก network หลุด)
     const applyKeyRef = useRef(null);
-    const paymentKeyRef = useRef(null);
     const cancelKeyRef = useRef(null);
 
     // ถ้ามีใบสมัครที่กำลังรอชำระเงินของงานนี้อยู่แล้ว ให้แสดงขึ้นมาอัตโนมัติ
@@ -399,73 +350,6 @@ function BoothBookingSection({
             setActiveApp(pending);
         }
     }, [myApplications, activeApp]);
-
-    // สร้างหรือดึง Payment เมื่อมี activeApp ที่เป็น PENDING_PAYMENT
-    const ensurePaymentForApplication = useCallback(async (app) => {
-        if (!app || app.status !== 'PENDING_PAYMENT') return;
-        setPaymentLoading(true);
-        setPaymentError('');
-        try {
-            if (!paymentKeyRef.current) {
-                paymentKeyRef.current = crypto.randomUUID();
-            }
-            const createdOrExisting = await createVendorPayment(authenticatedFetch, {
-                vendorApplicationId: app.id,
-                idempotencyKey: paymentKeyRef.current,
-            });
-            paymentKeyRef.current = null;
-            setPayment(createdOrExisting);
-        } catch (err) {
-            setPaymentError(err.message || 'ไม่สามารถสร้างรายการชำระเงินได้');
-        } finally {
-            setPaymentLoading(false);
-        }
-    }, [authenticatedFetch]);
-
-    useEffect(() => {
-        if (
-            activeApp &&
-            activeApp.status === 'PENDING_PAYMENT' &&
-            (!payment || payment.vendorApplicationId !== activeApp.id)
-        ) {
-            ensurePaymentForApplication(activeApp);
-        }
-    }, [activeApp, payment, ensurePaymentForApplication]);
-
-    // Poll สถานะ Payment ทุก 4 วินาที ตาม api-contract.md
-    useEffect(() => {
-        if (!payment?.id || payment.status !== 'PENDING') return undefined;
-
-        const controller = new AbortController();
-        const intervalId = setInterval(async () => {
-            try {
-                const latest = await getPaymentStatus(
-                    authenticatedFetch,
-                    payment.id,
-                    controller.signal,
-                );
-                setPayment(latest);
-                if (latest.status === 'PAID') {
-                    setActiveApp((prev) =>
-                        prev ? { ...prev, status: 'PAID_PENDING_REVIEW' } : prev,
-                    );
-                    onReloadBooths();
-                } else if (latest.status === 'EXPIRED') {
-                    setActiveApp((prev) =>
-                        prev ? { ...prev, status: 'PAYMENT_EXPIRED', paymentDueAt: null } : prev,
-                    );
-                    onReloadBooths();
-                }
-            } catch {
-                // เงียบไว้และรอ poll รอบถัดไป
-            }
-        }, 4000);
-
-        return () => {
-            controller.abort();
-            clearInterval(intervalId);
-        };
-    }, [payment?.id, payment?.status, authenticatedFetch, onReloadBooths]);
 
     const zones = useMemo(() => {
         const map = new Map();
@@ -518,7 +402,6 @@ function BoothBookingSection({
 
             applyKeyRef.current = null;
             setActiveApp(createdApp);
-            setPayment(null);
             setSelectedBoothId(null);
             setApplicationMessage('');
             onReloadBooths();
@@ -542,18 +425,13 @@ function BoothBookingSection({
     }
 
     async function handleRefreshStatus() {
-        if (!payment?.id || actionBusy) return;
+        if (!activeApp?.id || actionBusy) return;
         setActionBusy(true);
         setPaymentError('');
         try {
-            const latest = await getPaymentStatus(authenticatedFetch, payment.id);
-            setPayment(latest);
-            if (latest.status === 'PAID') {
-                setActiveApp((prev) =>
-                    prev ? { ...prev, status: 'PAID_PENDING_REVIEW' } : prev,
-                );
-                onReloadBooths();
-            }
+            const latest = await getVendorApplication(authenticatedFetch, activeApp.id);
+            setActiveApp(latest);
+            onReloadBooths();
         } catch (err) {
             setPaymentError(err.message || 'ตรวจสอบสถานะไม่สำเร็จ');
         } finally {
@@ -578,7 +456,6 @@ function BoothBookingSection({
             );
             cancelKeyRef.current = null;
             setActiveApp(cancelled);
-            setPayment(null);
             onReloadBooths();
         } catch (err) {
             if (err.code !== 'REQUEST_IN_PROGRESS') {
@@ -632,11 +509,8 @@ function BoothBookingSection({
             {activeApp && (
                 <VendorPaymentPanel
                     application={activeApp}
-                    payment={payment}
-                    paymentLoading={paymentLoading}
                     paymentError={paymentError}
                     actionBusy={actionBusy}
-                    onRetryCreatePayment={() => ensurePaymentForApplication(activeApp)}
                     onRefreshStatus={handleRefreshStatus}
                     onCancelApplication={handleCancelApplication}
                 />
@@ -762,7 +636,7 @@ function BoothBookingSection({
                 </div>
             )}
 
-            {/* ฟอร์มยืนยันการเลือกบูธและไปหน้าชำระเงิน */}
+            {/* ฟอร์มยืนยันการเลือกบูธ */}
             {selectedBooth && isVendor && bookingOpen && (
                 <form
                     onSubmit={handleBookBooth}
@@ -771,6 +645,9 @@ function BoothBookingSection({
                     <h3 className="text-lg font-bold text-slate-900">
                         ยืนยันการจองบูธ {selectedBooth.boothCode}
                     </h3>
+                    <p className="mt-1 text-sm text-amber-800">
+                        การชำระเงินปิดชั่วคราว บูธจะถูกถือไว้ตามเวลาที่ระบบกำหนด
+                    </p>
                     <p className="mt-1 text-sm text-slate-600">
                         {selectedBooth.boothType.name}
                         {selectedBooth.zone ? ` · ${selectedBooth.zone.name}` : ''} · ราคา{' '}
@@ -813,8 +690,8 @@ function BoothBookingSection({
                             className="eh-primary disabled:opacity-50"
                         >
                             {submitting
-                                ? 'กำลังจองบูธและเตรียมชำระเงิน...'
-                                : 'จองบูธและไปชำระเงิน'}
+                                ? 'กำลังส่งใบสมัคร...'
+                                : 'ส่งใบสมัครและถือบูธ'}
                         </button>
 
                         <button

@@ -184,7 +184,6 @@ export function createApp({
             createPaymentsRouter({
                 authService,
                 paymentsService,
-                isProduction,
             }),
         );
     }

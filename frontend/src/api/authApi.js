@@ -1,13 +1,27 @@
 // รับหน้าที่ยิงคำขอ Login เพื่อให้หน้า login.jsx ดูแลเฉพาะฟอร์ม
 const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
 
+let cookieOperation = Promise.resolve();
+
+function withAuthCookieLock(operation) {
+    // ทุกแท็บที่ใช้ cookie ร่วมกันต้องรอ Set-Cookie จากคำขอก่อนหน้า
+    if (navigator.locks) {
+        return navigator.locks.request('eventhub-auth-cookie', operation);
+    }
+
+    // Browser ที่ไม่มี Web Locks ยังคงจัดคิวคำขอภายในแท็บเดียว
+    const pending = cookieOperation.then(operation);
+    cookieOperation = pending.catch(() => {});
+    return pending;
+}
+
 export async function login(credentials) {
-    const response = await fetch(`${apiUrl}/api/auth/login`, {
+    const response = await withAuthCookieLock(() => fetch(`${apiUrl}/api/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
         body: JSON.stringify(credentials),
-    });
+    }));
 
     if (!response.ok) {
         const error = await response.json().catch(() => null);
@@ -44,7 +58,7 @@ let restoreRequest;
 
 export function restoreSession() {
     if (!restoreRequest) {
-        restoreRequest = loadSession().finally(() => {
+        restoreRequest = withAuthCookieLock(loadSession).finally(() => {
             restoreRequest = undefined;
         });
     }
@@ -101,12 +115,12 @@ async function loadSession() {
 
 // ออกจากระบบ
 export async function logout() {
-    const response = await fetch(`${apiUrl}/api/auth/logout`, {
+    const response = await withAuthCookieLock(() => fetch(`${apiUrl}/api/auth/logout`, {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({}),
-    });
+    }));
 
     if (!response.ok) {
         throw new Error(`Logout failed: ${response.status}`);
