@@ -6,6 +6,7 @@ import { Router } from 'express';
 import { requireAuth } from '../middleware/require-auth.js';
 import { requireRole } from '../middleware/require-role.js';
 import { AppError } from '../utils/app-error.js';
+import { parseTicketRequest } from './public-ticket-types.js';
 
 import {
     listPublicEventsQuerySchema,
@@ -104,6 +105,29 @@ export function createPublicEventsRouter({
                 await publicEventsService.listEvents(
                     res.locals.filters,
                     req.auth?.user.id,
+                );
+
+            res.status(200).json(result);
+        },
+    );
+
+    // GET /api/events/:eventId/ticket-types
+    // Guest และผู้ใช้ที่เข้าสู่ระบบสามารถดูประเภทตั๋วได้
+    router.get(
+        '/:eventId/ticket-types',
+
+        checkDetailAccount,
+
+        async (req, res) => {
+
+            const input = parseTicketRequest(
+                req.params.eventId,
+                req.query,
+            );
+
+            const result =
+                await publicEventsService.listTicketTypes(
+                    input,
                 );
 
             res.status(200).json(result);

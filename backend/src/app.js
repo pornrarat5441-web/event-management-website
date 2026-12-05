@@ -10,6 +10,8 @@ import { createAuthRouter } from './auth/auth.routes.js';
 import { createOrganizerEventsRouter } from './events/organizer-events.routes.js';
 import { createPublicEventsRouter } from './events/public-events.routes.js';
 import { createFavoritesRouter } from './favorites/favorites.routes.js';
+import { createTicketOrdersRouter } from './ticket-orders/ticket-orders.routes.js';
+import { createTicketsRouter } from './tickets/tickets.routes.js';
 
 export function createApp({
     checkDatabase,
@@ -22,6 +24,8 @@ export function createApp({
     vendorCategoriesService,
     publicEventsService,
     favoritesService,
+    ticketOrdersService,
+    ticketsService,
 }) {
 
     const app = express();
@@ -41,9 +45,17 @@ export function createApp({
         strictTransportSecurity: isProduction ? undefined : false,
     }));
 
-    app.use(cors({                      //เพิ่ม exposedHeaders เพื่อให้ JavaScript ฝั่ง frontend อ่าน header นี้ได้
+    app.use(cors({
+
         origin: frontendUrl,
+
         credentials: true,
+
+        exposedHeaders: [
+            'X-Request-Id',   //ใช้ติดตาม Request ที่เกิดปัญหา
+            'Location',       //ระบุตำแหน่ง Order ที่สร้างสำเร็จ
+            'Retry-After',    //ระบุเวลาที่ควรรอก่อนส่งคำขออีกครั้ง
+        ],
     }));
 
     app.use('/api', rateLimit({         //เมื่อเรียกถี่เกินไป จะส่ง error ไปยัง handler กลาง แทนการตอบ JSON
@@ -128,6 +140,26 @@ export function createApp({
         }));
     }
 
+    // Ticket Orders — สำหรับ Visitor
+    if (ticketOrdersService) {
+
+        if (!authService) {
+
+            throw new Error(
+                'Ticket Orders routes require authService',
+            );
+        }
+
+        app.use(
+            '/api/ticket-orders',
+
+            createTicketOrdersRouter({
+                authService,
+                ticketOrdersService,
+            }),
+        );
+    }
+
     if (authService) {
         app.use('/api/auth', createAuthRouter({
             authService,
@@ -147,6 +179,26 @@ export function createApp({
             authService,
             organizerEventsService,
         }));
+    }
+
+    // My Tickets และ Ticket Detail
+    if (ticketsService) {
+
+        if (!authService) {
+
+            throw new Error(
+                'Tickets routes require authService',
+            );
+        }
+
+        app.use(
+            '/api',
+
+            createTicketsRouter({
+                authService,
+                ticketsService,
+            }),
+        );
     }
 
     app.use((req, res, next) => {

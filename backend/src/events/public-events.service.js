@@ -1,6 +1,7 @@
 //ดึงข้อมูลอีเวนต์จากฐานข้อมูล กรองข้อมูลตามเงื่อนไข และจัดรูปแบบข้อมูลให้ตรงกับ API Contract
 // เงื่อนไขอีเวนต์ที่บุคคลทั่วไปสามารถมองเห็นได้
 import { createDetailMethods } from './public-event-detail.js';
+import { listTicketTypes } from './public-ticket-types.js';
 const publicVisibility = {
     OR: [
         {
@@ -323,6 +324,14 @@ export function createPublicEventsService({ prisma }) {
 
     return {
         listEvents,
+
+        // ดึงประเภทตั๋วของอีเวนต์
+        listTicketTypes: (input) =>
+            listTicketTypes(
+                prisma,
+                publicVisibility,
+                input,
+            ),
 
         ...createDetailMethods({
             prisma,
