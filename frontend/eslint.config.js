@@ -11,22 +11,31 @@ export default defineConfig([
         ],
     },
     {
-        files: ['**/*.js'],
+        files: ['**/*.{js,jsx}'],
         extends: [js.configs.recommended],
+
         languageOptions: {
             ecmaVersion: 'latest',
             sourceType: 'module',
+
+            parserOptions: {
+                ecmaFeatures: {
+                    jsx: true,
+                },
+            },
         },
     },
     {
-        files: ['**/*.js'],
+        files: ['**/*.{js,jsx}'],
         ignores: ['vite.config.js', 'eslint.config.js'],
+
         languageOptions: {
             globals: globals.browser,
         },
     },
     {
         files: ['vite.config.js', 'eslint.config.js'],
+
         languageOptions: {
             globals: globals.node,
         },

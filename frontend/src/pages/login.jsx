@@ -72,7 +72,9 @@ export default function Login() {
 
             const destination =
                 typeof returnTo === 'string' &&
-                /^\/(?![\/\\])/.test(returnTo)
+                returnTo.startsWith('/') &&
+                !returnTo.startsWith('//') &&
+                !returnTo.startsWith('/\\')
                     ? returnTo
                     : '/';
 
