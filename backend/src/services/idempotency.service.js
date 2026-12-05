@@ -62,6 +62,7 @@ export async function runIdempotent({
     key,
     body,
     execute,
+    authorizeReplay,
 }) {
 
     const userKey = BigInt(userId);
@@ -138,6 +139,7 @@ export async function runIdempotent({
                 );
             }
 
+            await authorizeReplay?.(tx);
 
             // คืนผลลัพธ์เดิมโดยไม่สร้างรายการใหม่
             return {

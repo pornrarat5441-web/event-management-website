@@ -1,4 +1,5 @@
 import { AppError } from '../utils/app-error.js';
+import { findMalformedBoothIds, vendorBookableBooth, vendorBookingDecision } from './vendor-booking-eligibility.js';
 //ไฟล์นี้เตรียมฟังก์ชันสำหรับ API สอง Endpoint
 // Method	Endpoint	                  หน้าที่
 // GET	    /api/events/:eventId	      ดึงรายละเอียดจาก Event ID
@@ -64,7 +65,10 @@ const details = {
 };
 
 const shops = {
-    where: { status: 'CONFIRMED' },
+    where: {
+        status: 'CONFIRMED',
+        vendor_profile_relation: { user_relation: { role: 'VENDOR', account_status: 'ACTIVE' } },
+    },
 
     orderBy: { booth_id: 'asc' },
 
@@ -135,13 +139,13 @@ export function createDetailMethods({
 }) {
 
     async function read(key, includeShops, user) {
-
-        const available = {
+        const now = new Date();
+        const available = user?.role === 'VENDOR' ? vendorBookableBooth(now, await findMalformedBoothIds(prisma, key)) : {
             OR: [
                 { status: 'AVAILABLE' },
                 {
                     status: 'PAYMENT_HOLD',
-                    hold_expires_at: { lte: new Date() }
+                    hold_expires_at: { lte: now }
                 },
             ]
         };
@@ -170,9 +174,13 @@ export function createDetailMethods({
         }
 
         const o = e.organizer_profile_relation;
+        const vendorBooking = user?.role === 'VENDOR'
+            ? { vendorBooking: { blockedBy: await vendorBookingDecision(prisma, e.id, user.id, now) } }
+            : {};
 
         return {
             ...toSummary(e),
+            ...vendorBooking,
 
             description: e.description,
             floorPlanImageUrl: e.floor_plan_image_url,
@@ -228,7 +236,7 @@ export function createDetailMethods({
             },
 
             ...(includeShops
-                ? { shops: formatShops(e) }
+                ? { shops: e.status === 'VENDOR_OPEN' ? [] : formatShops(e) }
                 : {}),
         };
     }

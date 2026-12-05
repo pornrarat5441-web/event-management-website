@@ -172,6 +172,7 @@ export function listTicketTypes(
     prisma,
     publicVisibility,
     { eventId, page, pageSize },
+    { organizer = false } = {},
 ) {
 
     return prisma.$transaction(async (tx) => {
@@ -209,9 +210,7 @@ export function listTicketTypes(
         const where = {
             event_id: eventId,
 
-            status: {
-                not: 'DRAFT',
-            },
+            ...(!organizer && { status: { not: 'DRAFT' } }),
         };
 
 
@@ -331,8 +330,8 @@ export function listTicketTypes(
 
 
         return {
-            data: ticketTypes.map((ticketType) =>
-                ticketSummary(
+            data: ticketTypes.map((ticketType) => ({
+                ...ticketSummary(
                     event,
                     ticketType,
 
@@ -344,7 +343,8 @@ export function listTicketTypes(
 
                     now,
                 ),
-            ),
+                ...(organizer && { storedStatus: ticketType.status }),
+            })),
 
             meta,
         };

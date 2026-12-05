@@ -361,7 +361,7 @@ export function createPaymentsService({ prisma }) {
         }
 
         return {
-            data: formatPaymentDto(payment, now, { hideQr: !isPayer }),
+            data: formatPaymentDto(payment, now, { hideQr: true }),
         };
     }
 

@@ -78,8 +78,8 @@ export function createPublicVisitorFixtures(prisma, passwordHash) {
         return row;
     }
 
-    async function vendorCategory(name) {
-        const row = await prisma.vendor_categories.create({ data: { name: `${namespace} ${name}` } });
+    async function vendorCategory(name, values = {}) {
+        const row = await prisma.vendor_categories.create({ data: { name: `${namespace} ${name}`, ...values } });
         vendorCategoryIds.push(row.id);
         return row;
     }
@@ -105,13 +105,17 @@ export function createPublicVisitorFixtures(prisma, passwordHash) {
             await tx.auth_sessions.deleteMany({ where: { user_id: users } });
             await tx.favorites.deleteMany({ where: { user_id: users } });
             await tx.tickets.deleteMany({ where: { event_id: events } });
-            await tx.payments.deleteMany({ where: { ticket_order_relation: { event_id: events } } });
+            const eventPayment = { OR: [{ ticket_order_relation: { event_id: events } }, { vendor_application_relation: { event_id: events } }] };
+            await tx.refunds.deleteMany({ where: { payment_relation: eventPayment } });
+            await tx.payments.deleteMany({ where: eventPayment });
             await tx.ticket_order_items.deleteMany({ where: { order_relation: { event_id: events } } });
             await tx.ticket_orders.deleteMany({ where: { event_id: events } });
             await tx.ticket_types.deleteMany({ where: { event_id: events } });
+            await tx.booths.updateMany({ where: { id: { in: boothIds }, held_by_application_id: { not: null } }, data: { held_by_application_id: null } });
             await tx.vendor_applications.deleteMany({ where: { event_id: events } });
             await tx.booths.deleteMany({ where: { id: { in: boothIds } } });
             await tx.booth_types.deleteMany({ where: { event_id: events } });
+            await tx.booth_zones.deleteMany({ where: { event_id: events } });
             await tx.vendor_products.deleteMany({ where: { vendor_profile_relation: { user_id: users } } });
             await tx.vendor_profile_categories.deleteMany({ where: { vendor_category_id: { in: vendorCategoryIds } } });
             await tx.vendor_profiles.deleteMany({ where: { user_id: users } });
@@ -119,6 +123,7 @@ export function createPublicVisitorFixtures(prisma, passwordHash) {
             await tx.vendor_categories.deleteMany({ where: { id: { in: vendorCategoryIds } } });
             await tx.event_category_mappings.deleteMany({ where: { event_id: events } });
             await tx.event_categories.deleteMany({ where: { id: { in: categoryIds } } });
+            await tx.event_images.deleteMany({ where: { event_id: events } });
             await tx.events.deleteMany({ where: { id: events } });
             await tx.organizer_profiles.deleteMany({ where: { user_id: users } });
             await tx.users.deleteMany({ where: { id: users } });

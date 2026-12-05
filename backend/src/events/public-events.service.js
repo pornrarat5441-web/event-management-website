@@ -3,6 +3,7 @@
 import { createDetailMethods } from './public-event-detail.js';
 import { listTicketTypes } from './public-ticket-types.js';
 import { listEventBooths } from './public-booths.js';
+import { findMalformedBoothIds, vendorBookableBooth, vendorBookingWindow, vendorCategoryMatch } from './vendor-booking-eligibility.js';
 const publicVisibility = {
     OR: [
         {
@@ -27,68 +28,6 @@ const vendorVisibility = { OR: [...publicVisibility.OR, { status: 'VENDOR_OPEN' 
 
 function visibilityFor(user) {
     return user?.role === 'VENDOR' ? vendorVisibility : publicVisibility;
-}
-
-// ตรวจสอบว่างานนี้เปิดให้ Vendor คนนี้จองบูธได้หรือไม่
-function vendorBookingFilter(userId, now, availableBooth) {
-    return {
-        status: {
-            in: ['VENDOR_OPEN', 'PUBLISHED'],
-        },
-
-        start_at: {
-            gt: now,
-        },
-
-        AND: [
-            {
-                OR: [
-                    { booth_booking_start_at: null },
-                    { booth_booking_start_at: { lte: now } },
-                ],
-            },
-            {
-                OR: [
-                    { booth_booking_end_at: null },
-                    { booth_booking_end_at: { gte: now } },
-                ],
-            },
-        ],
-
-        // หมวดหมู่ร้านค้าต้องตรงกับหมวดที่งานเปิดรับอย่างน้อย 1 หมวด
-        event_allowed_vendor_categories_event_id_back: {
-            some: {
-                vendor_category_relation: {
-                    is: {
-                        vendor_profile_categories_vendor_category_id_back: {
-                            some: {
-                                vendor_profile_relation: {
-                                    is: {
-                                        user_id: BigInt(userId),
-                                    },
-                                },
-                            },
-                        },
-                    },
-                },
-            },
-        },
-
-        // ต้องมีบูธว่างที่มีราคามากกว่า 0
-        booths_event_id_back: {
-            some: {
-                ...availableBooth,
-
-                booth_type_relation: {
-                    is: {
-                        price: {
-                            gt: 0,
-                        },
-                    },
-                },
-            },
-        },
-    };
 }
 
 // สร้างเงื่อนไขค้นหาจาก Query ที่ Frontend ส่งมา
@@ -176,7 +115,11 @@ function buildWhere(query, user, now, availableBooth) {
     // แสดงเฉพาะงานที่ Vendor สามารถจองพื้นที่ได้
     if (query.bookableForMe) {
         conditions.push(
-            vendorBookingFilter(user.id, now, availableBooth),
+            {
+                ...vendorBookingWindow(now),
+                ...vendorCategoryMatch(user.id),
+                booths_event_id_back: { some: availableBooth },
+            },
         );
     }
 
@@ -268,7 +211,7 @@ export function createPublicEventsService({ prisma }) {
 
         // นับบูธ AVAILABLE และบูธที่หมดเวลาถือไว้เพื่อชำระเงิน
         // ตอนจองจริงต้องตรวจสอบสถานะอีกครั้งใน Transaction
-        const availableBooth = {
+        const publicAvailableBooth = {
             OR: [
                 {
                     status: 'AVAILABLE',
@@ -282,18 +225,13 @@ export function createPublicEventsService({ prisma }) {
             ],
         };
 
-        const where = buildWhere(
-            query,
-            user,
-            now,
-            availableBooth,
-        );
-
         const skip = (page - 1) * pageSize;
 
         // อ่านจำนวนทั้งหมดและรายการใน Transaction เดียวกัน
         return prisma.$transaction(async (tx) => {
-
+            const availableBooth = user?.role === 'VENDOR'
+                ? vendorBookableBooth(now, await findMalformedBoothIds(tx)) : publicAvailableBooth;
+            const where = buildWhere(query, user, now, availableBooth);
             const totalItems = await tx.events.count({
                 where,
             });
@@ -361,6 +299,7 @@ export function createPublicEventsService({ prisma }) {
             listEventBooths({
                 prisma,
                 publicVisibility: visibilityFor(user),
+                vendorUserId: user?.role === 'VENDOR' ? user.id : undefined,
                 input,
             }),
 

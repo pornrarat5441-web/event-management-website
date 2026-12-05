@@ -14,6 +14,22 @@ function formatProductDto(product) {
     };
 }
 
+export async function listProducts(prisma, where, { page, pageSize }) {
+    const totalItems = await prisma.vendor_products.count({ where });
+    const skip = (page - 1) * pageSize;
+    const rows = skip >= totalItems ? [] : await prisma.vendor_products.findMany({
+        where,
+        orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
+        skip,
+        take: pageSize,
+    });
+
+    return {
+        data: rows.map(formatProductDto),
+        meta: { page, pageSize, totalItems, totalPages: Math.ceil(totalItems / pageSize) },
+    };
+}
+
 export function createVendorProductsService({ prisma }) {
     async function getVendorProfileId(userId) {
         const profile = await prisma.vendor_profiles.findUnique({
@@ -33,28 +49,7 @@ export function createVendorProductsService({ prisma }) {
             where.is_active = query.isActive === 'true';
         }
 
-        const totalItems = await prisma.vendor_products.count({ where });
-        const totalPages = totalItems === 0 ? 0 : Math.ceil(totalItems / query.pageSize);
-        const skip = (query.page - 1) * query.pageSize;
-
-        const rows = skip >= totalItems
-            ? []
-            : await prisma.vendor_products.findMany({
-                where,
-                orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
-                skip,
-                take: query.pageSize,
-            });
-
-        return {
-            data: rows.map(formatProductDto),
-            meta: {
-                page: query.page,
-                pageSize: query.pageSize,
-                totalItems,
-                totalPages,
-            },
-        };
+        return prisma.$transaction(tx => listProducts(tx, where, query), { isolationLevel: 'RepeatableRead' });
     }
 
     async function getMineById({ userId, productId }) {
@@ -91,17 +86,6 @@ export function createVendorProductsService({ prisma }) {
 
     async function updateMine({ userId, productId, body }) {
         const vendorProfileId = await getVendorProfileId(userId);
-        const existing = await prisma.vendor_products.findFirst({
-            where: {
-                id: BigInt(productId),
-                vendor_profile_id: vendorProfileId,
-            },
-            select: { id: true },
-        });
-        if (!existing) {
-            throw new AppError(404, 'PRODUCT_NOT_FOUND', 'Product not found');
-        }
-
         const data = { updated_at: new Date() };
         if (body.name !== undefined) data.name = body.name;
         if (body.description !== undefined) data.description = body.description;
@@ -109,29 +93,20 @@ export function createVendorProductsService({ prisma }) {
         if (body.imageUrl !== undefined) data.image_url = body.imageUrl;
         if (body.isActive !== undefined) data.is_active = body.isActive;
 
-        const updated = await prisma.vendor_products.update({
-            where: { id: existing.id },
+        const [updated] = await prisma.vendor_products.updateManyAndReturn({
+            where: { id: BigInt(productId), vendor_profile_id: vendorProfileId },
             data,
         });
+        if (!updated) throw new AppError(404, 'PRODUCT_NOT_FOUND', 'Product not found');
         return { data: formatProductDto(updated) };
     }
 
     async function deleteMine({ userId, productId }) {
         const vendorProfileId = await getVendorProfileId(userId);
-        const existing = await prisma.vendor_products.findFirst({
-            where: {
-                id: BigInt(productId),
-                vendor_profile_id: vendorProfileId,
-            },
-            select: { id: true },
+        const result = await prisma.vendor_products.deleteMany({
+            where: { id: BigInt(productId), vendor_profile_id: vendorProfileId },
         });
-        if (!existing) {
-            throw new AppError(404, 'PRODUCT_NOT_FOUND', 'Product not found');
-        }
-
-        await prisma.vendor_products.delete({
-            where: { id: existing.id },
-        });
+        if (!result.count) throw new AppError(404, 'PRODUCT_NOT_FOUND', 'Product not found');
     }
 
     return {

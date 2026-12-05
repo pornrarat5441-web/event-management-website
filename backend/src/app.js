@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { AppError } from './utils/app-error.js';
 import { errorHandler } from './middleware/error-handler.js';
 import { createAuthRouter } from './auth/auth.routes.js';
-import { createOrganizerEventsRouter } from './events/organizer-events.routes.js';
+import { createOrganizerEventsRouter, createOrganizerProfileRouter } from './events/organizer-events.routes.js';
 import { createPublicEventsRouter } from './events/public-events.routes.js';
 import { createFavoritesRouter } from './favorites/favorites.routes.js';
 import { createTicketOrdersRouter,createMyTicketOrdersRouter  } from './ticket-orders/ticket-orders.routes.js';
@@ -276,6 +276,7 @@ export function createApp({
             authService,
             organizerEventsService,
         }));
+        app.use('/api/me/organizer-profile', createOrganizerProfileRouter({ authService, organizerEventsService }));
     }
 
     // My Tickets และ Ticket Detail

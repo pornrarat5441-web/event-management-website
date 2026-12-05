@@ -1,6 +1,7 @@
 import { AppError } from '../utils/app-error.js';
 import { runIdempotent } from '../services/idempotency.service.js';
 import { vendorVisibility } from '../events/public-events.service.js';
+import { vendorBookableBooth, vendorBookingDecision } from '../events/vendor-booking-eligibility.js';
 
 const HOLD_MINUTES = 15;
 
@@ -73,6 +74,10 @@ export function formatApplicationDto(app, now = new Date(), { includeOrganizerNo
 
     if (includeOrganizerNote) {
         dto.organizerNote = app.organizer_note ?? null;
+        const payments = app.payments_vendor_application_id_back;
+        dto.paymentStatus = payments.find(payment => String(payment.id) === dto.paymentId)?.status ?? null;
+        dto.refundStatus = payments.flatMap(payment => payment.refunds_payment_id_back ?? [])
+            .find(refund => String(refund.id) === dto.refundId)?.status ?? null;
     }
 
     return dto;
@@ -97,6 +102,7 @@ const applicationSelect = {
     booth_relation: {
         select: {
             booth_code: true,
+            event_id: true,
             booth_type_relation: {
                 select: { price: true },
             },
@@ -122,11 +128,75 @@ const applicationSelect = {
             refunds_payment_id_back: {
                 orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
                 take: 1,
-                select: { id: true },
+                select: { id: true, status: true },
             },
         },
     },
 };
+
+async function listApplications(prisma, where, { page, pageSize, status }, now, includeOrganizerNote = false) {
+    if (status === 'PENDING_PAYMENT') {
+        where.status = 'PENDING_PAYMENT';
+        where.booths_held_by_application_id_back = {
+            is: { hold_expires_at: { gt: now } },
+        };
+    } else if (status === 'PAYMENT_EXPIRED') {
+        where.OR = [
+            { status: 'PAYMENT_EXPIRED' },
+            {
+                status: 'PENDING_PAYMENT',
+                OR: [
+                    { booths_held_by_application_id_back: { is: null } },
+                    {
+                        booths_held_by_application_id_back: {
+                            is: { OR: [{ hold_expires_at: { lte: now } }, { hold_expires_at: null }] },
+                        },
+                    },
+                ],
+            },
+        ];
+    } else if (status) {
+        where.status = status;
+    }
+
+    const totalItems = await prisma.vendor_applications.count({ where });
+    const totalPages = totalItems === 0 ? 0 : Math.ceil(totalItems / pageSize);
+    const skip = (page - 1) * pageSize;
+
+    const rows = skip >= totalItems
+        ? []
+        : await prisma.vendor_applications.findMany({
+            where,
+            select: applicationSelect,
+            orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
+            skip,
+            take: pageSize,
+        });
+
+    return {
+        data: rows.map((row) => formatApplicationDto(row, now, { includeOrganizerNote })),
+        meta: {
+            page,
+            pageSize,
+            totalItems,
+            totalPages,
+        },
+    };
+}
+
+export async function listOrganizerApplications(prisma, eventId, owner, query) {
+    return prisma.$transaction(async tx => {
+        const event = await tx.events.findFirst({ where: { id: eventId, ...owner }, select: { id: true } });
+        if (!event) throw new AppError(404, 'EVENT_NOT_FOUND', 'Event not found');
+        return listApplications(
+            tx,
+            { event_id: eventId, booth_relation: { event_id: eventId } },
+            query,
+            new Date(),
+            true,
+        );
+    }, { isolationLevel: 'RepeatableRead' });
+}
 
 export function createVendorApplicationsService({ prisma }) {
     async function listMyApplications(vendorUserId) {
@@ -287,133 +357,49 @@ export function createVendorApplicationsService({ prisma }) {
             key: idempotencyKey,
             body,
             execute: async (tx) => {
-                const now = new Date();
                 const eventId = BigInt(body.eventId);
                 const boothId = BigInt(body.boothId);
 
                 const event = await tx.events.findFirst({
-                    where: {
-                        id: eventId,
-                        ...vendorVisibility,
-                    },
-                    select: {
-                        id: true,
-                        status: true,
-                        start_at: true,
-                        booth_booking_start_at: true,
-                        booth_booking_end_at: true,
-                        event_allowed_vendor_categories_event_id_back: {
-                            select: { vendor_category_id: true },
-                        },
-                    },
+                    where: { id: eventId, ...vendorVisibility },
+                    select: { start_at: true, booth_booking_end_at: true },
                 });
-
-                if (!event) {
-                    throw new AppError(404, 'EVENT_NOT_FOUND', 'Event not found');
-                }
-
-                const isOpenStatus =
-                    event.status === 'VENDOR_OPEN' || event.status === 'PUBLISHED';
-                const inBookingWindow =
-                    now < event.start_at &&
-                    (!event.booth_booking_start_at || now >= event.booth_booking_start_at) &&
-                    (!event.booth_booking_end_at || now < event.booth_booking_end_at);
-
-                if (!isOpenStatus || !inBookingWindow) {
-                    throw new AppError(
-                        409,
-                        'BOOKING_NOT_OPEN',
-                        'Booth booking is not open for this event',
-                    );
-                }
+                if (!event) throw new AppError(404, 'EVENT_NOT_FOUND', 'Event not found');
 
                 const vendorProfile = await tx.vendor_profiles.findUnique({
                     where: { user_id: BigInt(userId) },
-                    select: {
-                        id: true,
-                        shop_name: true,
-                        vendor_profile_categories_vendor_profile_id_back: {
-                            select: { vendor_category_id: true },
-                        },
-                    },
+                    select: { id: true },
                 });
+                if (!vendorProfile) throw new AppError(403, 'FORBIDDEN', 'Vendor profile not found');
 
-                if (!vendorProfile) {
-                    throw new AppError(
-                        403,
-                        'FORBIDDEN',
-                        'Vendor profile not found',
-                    );
-                }
-
-                const allowedIds = new Set(
-                    event.event_allowed_vendor_categories_event_id_back.map(
-                        (c) => c.vendor_category_id,
-                    ),
-                );
-                const vendorIds =
-                    vendorProfile.vendor_profile_categories_vendor_profile_id_back.map(
-                        (c) => c.vendor_category_id,
-                    );
-
-                const isEligible =
-                    allowedIds.size > 0 &&
-                    vendorIds.some((id) => allowedIds.has(id));
-
-                if (!isEligible) {
-                    throw new AppError(
-                        403,
-                        'VENDOR_CATEGORY_NOT_ALLOWED',
-                        'Your shop category is not eligible for this event',
-                    );
-                }
-
-                // Lock the booth row in PostgreSQL to prevent concurrent booking races
                 const [lockedBooth] = await tx.$queryRaw`
-                    SELECT id
-                    FROM booths
-                    WHERE id = ${boothId} AND event_id = ${eventId}
+                    SELECT id FROM booths WHERE id = ${boothId} AND event_id = ${eventId}
                     FOR UPDATE
                 `;
+                if (!lockedBooth) throw new AppError(404, 'BOOTH_NOT_FOUND', 'Booth not found');
 
-                if (!lockedBooth) {
-                    throw new AppError(404, 'BOOTH_NOT_FOUND', 'Booth not found');
+                // Evaluate the cutoff after any wait for the physical booth.
+                const now = new Date();
+                const decision = await vendorBookingDecision(tx, eventId, userId, now);
+                if (decision === 'BOOKING_NOT_OPEN') {
+                    throw new AppError(409, decision, 'Booth booking is not open for this event');
                 }
+                if (decision) throw new AppError(403, decision, 'Your shop category is not eligible for this event');
 
-                const booth = await tx.booths.findUnique({
-                    where: { id: boothId },
+                const booth = await tx.booths.findFirst({
+                    where: { id: boothId, ...vendorBookableBooth(now) },
                     select: {
-                        id: true,
-                        booth_code: true,
-                        status: true,
-                        held_by_application_id: true,
-                        hold_expires_at: true,
-                        booth_type_relation: {
-                            select: { price: true },
-                        },
+                        id: true, status: true, held_by_application_id: true,
+                        held_by_application_relation: { select: { event_id: true, booth_id: true } },
+                        booth_type_relation: { select: { event_id: true } },
+                        zone_relation: { select: { event_id: true } },
                     },
                 });
-
-                if (Number(booth.booth_type_relation.price) <= 0) {
-                    throw new AppError(
-                        409,
-                        'BOOTH_UNAVAILABLE',
-                        'Only paid booths can be booked',
-                    );
-                }
-
-                const isAvailable =
-                    booth.status === 'AVAILABLE' ||
-                    (booth.status === 'PAYMENT_HOLD' &&
-                        booth.hold_expires_at &&
-                        booth.hold_expires_at <= now);
-
-                if (!isAvailable) {
-                    throw new AppError(
-                        409,
-                        'BOOTH_UNAVAILABLE',
-                        'Booth is no longer available',
-                    );
+                const held = booth?.held_by_application_relation;
+                if (!booth || booth.booth_type_relation.event_id !== eventId
+                    || (booth.zone_relation && booth.zone_relation.event_id !== eventId)
+                    || (held && (held.event_id !== eventId || held.booth_id !== boothId))) {
+                    throw new AppError(409, 'BOOTH_UNAVAILABLE', 'Booth is no longer available');
                 }
 
                 // Release expired hold if there was one
@@ -511,91 +497,30 @@ export function createVendorApplicationsService({ prisma }) {
             where.event_id = BigInt(eventId);
         }
 
-        if (status === 'PENDING_PAYMENT') {
-            where.status = 'PENDING_PAYMENT';
-            where.booths_held_by_application_id_back = {
-                is: { hold_expires_at: { gt: now } },
-            };
-        } else if (status === 'PAYMENT_EXPIRED') {
-            where.OR = [
-                { status: 'PAYMENT_EXPIRED' },
-                {
-                    status: 'PENDING_PAYMENT',
-                    OR: [
-                        { booths_held_by_application_id_back: { is: null } },
-                        {
-                            booths_held_by_application_id_back: {
-                                is: { hold_expires_at: { lte: now } },
-                            },
-                        },
-                    ],
-                },
-            ];
-        } else if (status) {
-            where.status = status;
-        }
-
-        const totalItems = await prisma.vendor_applications.count({ where });
-        const totalPages = totalItems === 0 ? 0 : Math.ceil(totalItems / pageSize);
-        const skip = (page - 1) * pageSize;
-
-        const rows = skip >= totalItems
-            ? []
-            : await prisma.vendor_applications.findMany({
-                where,
-                select: applicationSelect,
-                orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
-                skip,
-                take: pageSize,
-            });
-
-        return {
-            data: rows.map((row) => formatApplicationDto(row, now)),
-            meta: {
-                page,
-                pageSize,
-                totalItems,
-                totalPages,
-            },
-        };
+        return prisma.$transaction(
+            tx => listApplications(tx, where, { page, pageSize, status }, now),
+            { isolationLevel: 'RepeatableRead' },
+        );
     }
 
     async function getApplicationById({ userId, role, applicationId }) {
+        if (role !== 'VENDOR' && role !== 'ORGANIZER') {
+            throw new AppError(404, 'APPLICATION_NOT_FOUND', 'Application not found');
+        }
         const now = new Date();
-        const app = await prisma.vendor_applications.findUnique({
-            where: { id: BigInt(applicationId) },
-            select: {
-                ...applicationSelect,
-                event_relation: {
-                    select: {
-                        organizer_profile_relation: {
-                            select: { user_id: true },
-                        },
-                    },
-                },
-            },
+        const isOrganizer = role === 'ORGANIZER';
+        const owner = isOrganizer
+            ? { event_relation: { organizer_profile_relation: { user_id: BigInt(userId) } } }
+            : { vendor_profile_relation: { user_id: BigInt(userId) } };
+        const app = await prisma.vendor_applications.findFirst({
+            where: { id: BigInt(applicationId), ...owner },
+            select: applicationSelect,
         });
-
-        if (!app) {
+        if (!app || app.booth_relation.event_id !== app.event_id) {
             throw new AppError(404, 'APPLICATION_NOT_FOUND', 'Application not found');
         }
 
-        const callerId = BigInt(userId);
-        const isVendorOwner =
-            role === 'VENDOR' && app.vendor_profile_relation.user_id === callerId;
-        const isOrganizerOwner =
-            role === 'ORGANIZER' &&
-            app.event_relation.organizer_profile_relation.user_id === callerId;
-
-        if (!isVendorOwner && !isOrganizerOwner) {
-            throw new AppError(404, 'APPLICATION_NOT_FOUND', 'Application not found');
-        }
-
-        return {
-            data: formatApplicationDto(app, now, {
-                includeOrganizerNote: isOrganizerOwner,
-            }),
-        };
+        return { data: formatApplicationDto(app, now, { includeOrganizerNote: isOrganizer }) };
     }
 
     async function cancelApplication({ userId, applicationId, idempotencyKey }) {
