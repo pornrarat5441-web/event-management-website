@@ -87,3 +87,18 @@
 | C13 นอกขอบเขต F01–F08 | Unknown historical provenance, mismatches, unsupported currency, contradictory evidence, used-ticket exceptions and later adjustment execution | Reconciliation; require explicit policy before financial execution |
 | C12 | QR validity window, check-in states, scan method/attendee fields | M7 (T46–47) |
 | C07 / C14 / C16 | Endpoint-specific pagination, analytics/contact scope และ deployment/SMTP | ดูข้อเสนอและ affected test IDs ใน M0 audit |
+
+## มติที่เจ้าของอนุมัติสำหรับ M7
+
+อนุมัติ 6 December 2026 — Asia/Bangkok. S01–S04 resolve C12, S06–S07 resolve C14, S07 retains endpoint-specific pagination for C07, and S08 completes C05. C16 and exceptional financial execution remain in their earlier scope.
+
+| ID | Approved scope |
+| --- | --- |
+| S01 | PUBLISHED/ONGOING may check in when server time under locks is in [startAt, endAt). Valid QR display may begin before admission opens. |
+| S02 | An ACTIVE Organizer uses the exact owned event and private admission QR. One transaction changes ACTIVE to USED and records one check-in timestamp. Repeated scans return TICKET_ALREADY_USED. |
+| S03 | Explicit camera start/stop, local QR decoding, permission-aware feedback and manual token fallback. Keep QR contents and camera frames ephemeral. |
+| S04 | Owner-scoped attendee search by name/code, status, admission filter, bounded pagination and minimal attendee fields. Preserve usage and issued history. |
+| S05 | Own in-app notifications for all active roles, server-derived unread count and idempotent first-read timestamp. Existing trusted, deduplicated producers remain authoritative. |
+| S06 | Organizer analytics derive from actual inventory, tickets, attendance and M6 verified capture/settlement data. Bangkok date buckets, finite zero-denominator rates and honest empty/error states. |
+| S07 | Replace user-facing business mocks in scope. Use actual floor-plan data, retain Guest mailto and stored image URLs, preserve endpoint-specific pagination and Markdown API contract. |
+| S08 | Existing forgot/reset API with generic eligibility response, fragment reset token in ephemeral memory, normal session revocation and fresh login. Isolated mail only during M7. |

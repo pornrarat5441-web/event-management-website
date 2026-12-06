@@ -910,6 +910,11 @@ GET /api/me/ticket-orders
 - Authentication: VISITOR
 - Query optional: eventId, status
 - Success 200: data: TicketOrder[] พร้อม meta เฉพาะบัญชีตัวเอง
+GET /api/ticket-orders/recovery
+- ACTIVE VISITOR, UUID Idempotency-Key, strict eventId/ticketTypeId query. no-store.
+- Read-only reconciliation of the saved request and scoped Order/Ticket history. data.outcome is EXACT, HISTORY, NO_ORDER or UNRESOLVED. EXACT/HISTORY include orderId for authoritative detail read.
+- REQUEST_IN_PROGRESS keeps Retry-After. Booking recovery never extends a reservation or creates a Payment.
+
 GET /api/ticket-orders/{orderId}
 - List และ Detail แสดง pending ที่ครบกำหนดหรือไม่มี paymentDueAt เป็น EXPIRED โดย GET ไม่ทำ write. Worker persist EXPIRED สำหรับรายการ unpaid ที่ไม่มี issued entitlement และ expire pending attempts ที่เกี่ยวข้อง. เมื่อมีหลักฐานขัดแย้งให้บันทึก exception และรักษา record กับ capacity ที่อาจยังมีสิทธิ์
 - Authentication: VISITOR เจ้าของ order

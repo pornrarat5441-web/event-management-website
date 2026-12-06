@@ -4,8 +4,8 @@ set -euo pipefail
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 mode=${1:-all}
 case "$mode" in
-    integration|m4-integration|m5-integration|m6-integration|browser|m3-browser|m4-browser|m5-browser|m6-browser|m6-disabled-browser|m5-demo|upgrade|m5-upgrade|m6-upgrade|all) ;;
-    *) printf 'Usage: %s [integration|m4-integration|m5-integration|m6-integration|browser|m3-browser|m4-browser|m5-browser|m6-browser|m6-disabled-browser|m5-demo|upgrade|m5-upgrade|m6-upgrade|all]\n' "$0" >&2; exit 2 ;;
+    integration|m4-integration|m5-integration|m6-integration|browser|m3-browser|m4-browser|m5-browser|m6-browser|m6-disabled-browser|m5-demo|upgrade|m5-upgrade|m6-upgrade|m7-baseline-booking|m7-m5-compat|m7-booking-browser|all) ;;
+    *) printf 'Usage: %s [integration|m4-integration|m5-integration|m6-integration|browser|m3-browser|m4-browser|m5-browser|m6-browser|m6-disabled-browser|m5-demo|upgrade|m5-upgrade|m6-upgrade|m7-baseline-booking|m7-m5-compat|m7-booking-browser|all]\n' "$0" >&2; exit 2 ;;
 esac
 
 run_dir=$(mktemp -d /tmp/eventhub-m2.XXXXXX)
@@ -23,6 +23,10 @@ done
 printf 'Isolated M2 files: %s\n' "$run_dir"
 
 rsync -a --exclude=node_modules --exclude=generated --exclude='.env*' "$repo/backend/" "$run_dir/backend/"
+if [[ "$mode" = m7-baseline-booking || "$mode" = m7-m5-compat ]]; then
+    m6_checkpoint=1e3668fe9608613a589001341fb70f5ada8099e2
+    git -C "$repo" archive "$m6_checkpoint" backend/src backend/prisma/schema.prisma | tar -x -C "$run_dir"
+fi
 cd "$run_dir/backend"
 npm ci --prefer-offline --ignore-scripts --no-audit --no-fund --fetch-retries=0
 
@@ -100,12 +104,25 @@ if [[ "$mode" = *upgrade ]]; then
     done
 fi
 
+if [ "$mode" = m7-m5-compat ]; then
+    mv prisma/migrations/20261206043000_entitlement_refunds "$run_dir/"
+    mv prisma/migrations/20261206050000_capture_settlement "$run_dir/"
+fi
+
 npx --no-install prisma validate --config prisma.test.config.ts
 npx --no-install prisma generate --config prisma.test.config.ts
 verify_identity
 npx --no-install prisma migrate deploy --config prisma.test.config.ts
 npx --no-install prisma migrate status --config prisma.test.config.ts
+if [ "$mode" = m7-m5-compat ]; then
+    DATABASE_URL="$test_url" node integration/check-booking-schema.mjs --m5-schema
+    exit
+fi
 npx --no-install prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code --config prisma.test.config.ts
+if [ "$mode" = m7-baseline-booking ]; then
+    DATABASE_URL="$test_url" node integration/check-booking-schema.mjs
+    exit
+fi
 
 if [ "$mode" = upgrade ] || [ "$mode" = m5-upgrade ]; then
     verify_identity
@@ -192,7 +209,7 @@ if [[ "$mode" = *browser || "$mode" = all || "$mode" = m5-demo ]]; then
         printf 'Demo frontend: %s/\nPrivate demo accounts: %s/demo.json\nOperator environment: %s/operator.env\n' "$frontend_origin" "$run_dir" "$run_dir"
         wait "$api_pid"
     else
-        node "$run_dir/backend/integration/m2-browser.mjs" "$run_dir" "$api_port" "$vite_port" "$browser_port" "$suite"
+        node "$run_dir/backend/integration/m2-browser.mjs" "$run_dir" "$api_port" "$vite_port" "$browser_port" "$suite" "$mode"
     fi
 fi
 

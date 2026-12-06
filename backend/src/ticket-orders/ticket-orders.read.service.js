@@ -1,3 +1,6 @@
+import { readBookingReceipt } from '../services/idempotency.service.js';
+import { lockEvent } from '../reservations/reservation-locks.js';
+import { orderEvidence, pendingTicketCapacity } from '../reservations/reservation-state.js';
 import { AppError } from '../utils/app-error.js';
 import { readSandboxEvidence, sandboxEvidence, summarizePayments } from '../payments/payment-summary.js';
 
@@ -319,6 +322,37 @@ export function createTicketOrdersReadService({ prisma }) {
     }
 
 
+    function recoverBooking({ userId, idempotencyKey, body }) {
+        return prisma.$transaction(async tx => {
+            const orderId = await readBookingReceipt(tx, userId, idempotencyKey, body);
+            const scope = { user_id: BigInt(userId), event_id: BigInt(body.eventId) };
+            if (orderId) {
+                const exact = await tx.ticket_orders.findFirst({ where: {
+                    ...scope, id: BigInt(orderId),
+                    ticket_order_items_order_id_back: { some: { ticket_type_id: BigInt(body.ticketTypeId) } },
+                }, select: { id: true } });
+                return { data: exact ? { outcome: 'EXACT', orderId: String(exact.id) } : { outcome: 'UNRESOLVED' } };
+            }
+
+            // The receipt may be past its retention window. Reconcile every type in the event,
+            // under the same Event lock as checkout before reporting that a fresh intent is safe.
+            if (!await lockEvent(tx, scope.event_id)) return { data: { outcome: 'UNRESOLVED' } };
+            const sort = [{ created_at: 'desc' }, { id: 'desc' }];
+            const current = await tx.ticket_orders.findFirst({ where: {
+                ...scope, OR: [{ status: { in: ['CONFIRMED', 'REFUNDED'] } },
+                    ...orderEvidence.OR, pendingTicketCapacity(new Date())],
+            }, orderBy: sort, select: { id: true } });
+            if (current) return { data: { outcome: 'HISTORY', orderId: String(current.id) } };
+            const previous = await tx.ticket_orders.findFirst({ where: scope, orderBy: sort, select: { id: true } });
+            if (previous) return { data: { outcome: 'HISTORY', orderId: String(previous.id) } };
+            const ticket = await tx.tickets.findFirst({
+                where: { owner_user_id: scope.user_id, event_id: scope.event_id }, select: { id: true },
+            });
+            return { data: { outcome: ticket ? 'UNRESOLVED' : 'NO_ORDER' } };
+        });
+    }
+
+
     // ดูรายละเอียดคำสั่งซื้อเฉพาะของเจ้าของบัญชี
     async function getMyTicketOrder({
         userId,
@@ -353,6 +387,7 @@ export function createTicketOrdersReadService({ prisma }) {
 
     return {
         listMyTicketOrders,
+        recoverBooking,
         getMyTicketOrder,
     };
 }

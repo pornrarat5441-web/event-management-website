@@ -6,12 +6,14 @@ export async function createTicketOrder(
         eventId,
         ticketTypeId,
         idempotencyKey,
+        signal,
     },
 ) {
     const response = await authenticatedFetch(
         '/api/ticket-orders',
         {
             method: 'POST',
+            signal,
 
             headers: {
                 'Content-Type': 'application/json',
@@ -37,8 +39,16 @@ export async function createTicketOrder(
             429: 'ส่งคำขอถี่เกินไป กรุณารอสักครู่',
         };
 
+        const code = result?.error;
+        const reasons = {
+            REQUEST_IN_PROGRESS: 'ระบบกำลังตรวจสอบคำขอนี้ กรุณารอสักครู่แล้วตรวจสอบอีกครั้ง',
+            TICKET_SALES_NOT_OPEN: 'อีเวนต์หรือประเภทตั๋วนี้ปิดรับจองแล้ว',
+            TICKET_SOLD_OUT: 'ตั๋วประเภทนี้เต็มแล้ว',
+            TICKET_ALREADY_BOOKED: 'บัญชีนี้มีประวัติตั๋วสำหรับอีเวนต์นี้แล้ว',
+            PENDING_ORDER_EXISTS: 'มีคำสั่งซื้อที่รอชำระอยู่',
+        };
         const error = new Error(
-            messages[response.status] ||
+            reasons[code] || messages[response.status] ||
             'ยังไม่สามารถยืนยันผลการจองได้ กรุณาลองอีกครั้ง',
         );
 
@@ -53,7 +63,7 @@ export async function createTicketOrder(
     const order = result?.data;
 
     if (
-        !order?.orderNo ||
+        !order?.id || !order?.orderNo ||
         !order?.status ||
         typeof order.totalAmount !== 'number'
     ) {
@@ -61,4 +71,22 @@ export async function createTicketOrder(
     }
 
     return order;
+}
+
+export async function recoverTicketBooking(authenticatedFetch, { eventId, ticketTypeId, idempotencyKey }, signal) {
+    const query = new URLSearchParams({ eventId, ticketTypeId });
+    const response = await authenticatedFetch(`/api/ticket-orders/recovery?${query}`, {
+        headers: { 'Idempotency-Key': idempotencyKey },
+        cache: 'no-store',
+        signal,
+    });
+    const result = await response.json().catch(() => null);
+    if (!response.ok || !result?.data?.outcome) {
+        const error = new Error(result?.error === 'REQUEST_IN_PROGRESS'
+            ? 'ระบบกำลังประมวลผลคำขอเดิม กรุณารอสักครู่แล้วลองอีกครั้ง'
+            : 'ยังไม่สามารถยืนยันคำขอจองเดิมได้ กรุณาลองอีกครั้งหรือดูประวัติคำสั่งซื้อ');
+        error.retryAfter = response.headers.get('Retry-After');
+        throw error;
+    }
+    return result.data;
 }

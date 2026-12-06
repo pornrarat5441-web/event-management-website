@@ -5,6 +5,7 @@ import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import { connectLocalTestDatabase } from './local-test-database.js';
 import { startChrome, waitFor } from './chrome-test-client.mjs';
+import { createPublicVisitorFixtures } from './public-visitor-fixtures.js';
 import { createBrowserScenario } from './seed-m2-browser.mjs';
 import { createOrganizerVendorBrowserScenario } from './seed-m3-browser.mjs';
 import { runOrganizerVendorBrowser } from './m3-organizer-vendor-browser.mjs';
@@ -14,7 +15,7 @@ import { createPaymentBrowserScenario } from './seed-m5-browser.mjs';
 import { runFinanceBrowser } from './m6-finance-browser.mjs';
 import { runPaymentBrowser } from './m5-payment-browser.mjs';
 
-const [runDirectory, apiPort, vitePort, browserPort, suite = 'm2'] = process.argv.slice(2);
+const [runDirectory, apiPort, vitePort, browserPort, suite = 'm2', mode] = process.argv.slice(2);
 const prisma = await connectLocalTestDatabase();
 const seed = {
     m2: createBrowserScenario, m3: createOrganizerVendorBrowserScenario,
@@ -40,6 +41,7 @@ const browserControls = {
     loseReviewResponse: false, reviewKeys: [],
 };
 let loseBookingResponse = false;
+let holdBookingResponse;
 let failDiscovery = false;
 let failFavorite;
 let loseCancellationResponse = false;
@@ -53,7 +55,8 @@ const gateway = createServer(async (incoming, response) => {
         deferred.entered?.();
         await deferred.ready;
     }
-    if (browserControls.failPath === path) {
+    if (browserControls.failPath === path || (browserControls.failBookingDetail
+        && incoming.method === 'GET' && /^\/api\/ticket-orders\/\d+$/.test(path))) {
         incoming.resume();
         response.writeHead(503, { 'Content-Type': 'application/json' }).end('{}');
         return;
@@ -91,6 +94,14 @@ const gateway = createServer(async (incoming, response) => {
     }
 
     const isBooking = path === '/api/ticket-orders' && incoming.method === 'POST';
+    if (isBooking && holdBookingResponse) {
+        const failure = holdBookingResponse;
+        holdBookingResponse = undefined;
+        incoming.resume();
+        response.writeHead(failure.status, { 'Content-Type': 'application/json', ...(failure.headers ?? {}) })
+            .end(JSON.stringify({ error: failure.code }));
+        return;
+    }
     const isPublication = /^\/api\/organizer\/events\/\d+\/publish$/.test(path) && incoming.method === 'POST';
     const isVendorBooking = path === '/api/vendor-applications' && incoming.method === 'POST';
     if (isVendorBooking) browserControls.vendorReservationKeys.push(incoming.headers['idempotency-key']);
@@ -295,6 +306,61 @@ async function runBrowser() {
                 await text(tab, status === 200 ? event.title : 'ไม่พบอีเวนต์');
             }
         }
+    }
+
+    if (mode === 'm7-booking-browser') {
+        const test = createPublicVisitorFixtures(prisma, 'synthetic-no-login');
+        try {
+            const profile = await prisma.organizer_profiles.findUniqueOrThrow({ where: { id: (await prisma.events.findUniqueOrThrow({ where: { slug: fixture.paid.slug } })).organizer_profile_id } });
+            const event = await test.event(profile, { title: 'M7 booking recovery fixture' });
+            const type = await test.ticketType(event, { price: '250.00', name: 'General Admission (1-Day Pass)' });
+            const bookingPath = ticketsPath(event.slug);
+            const buyer = await chrome.tab(await chrome.context());
+            await go(buyer, '/login');
+            await login(buyer, 'visitor');
+            await route(buyer, '/');
+            await openWithinApp(buyer, bookingPath);
+            await pickTicket(buyer, type.name);
+            holdBookingResponse = { status: 500, code: 'INTERNAL_SERVER_ERROR' };
+            await button(buyer, 'ยืนยันการสั่งซื้อ');
+            await text(buyer, 'ยังไม่สามารถยืนยันผลการจองได้');
+            const saved = `eventhub:ticket-booking:${fixture.visitorId}:${event.slug}`;
+            const readSaved = () => evaluate(buyer, `JSON.parse(sessionStorage.getItem(${JSON.stringify(saved)}))`);
+            const original = await readSaved();
+            assert.equal(original.ticketTypeId, String(type.id));
+            holdBookingResponse = { status: 409, code: 'REQUEST_IN_PROGRESS', headers: { 'Retry-After': '1' } };
+            await button(buyer, 'ตรวจสอบผลการจองเดิม');
+            await text(buyer, 'ระบบกำลังตรวจสอบคำขอนี้');
+            assert.equal((await readSaved()).idempotencyKey, original.idempotencyKey);
+            assert.equal(await prisma.ticket_orders.count({ where: { event_id: event.id } }), 0);
+            await send('Page.reload', {}, buyer);
+            await text(buyer, 'มีคำขอจองค้างอยู่');
+            const lostDetail = `/api/ticket-orders/`;
+            // Hide the detail response only, after the attempt has committed and returned its ID.
+            browserControls.failBookingDetail = lostDetail;
+            await button(buyer, 'ตรวจสอบผลการจองเดิม');
+            await text(buyer, 'พบเลขคำสั่งซื้อแล้ว แต่ยังตรวจสอบสถานะล่าสุดไม่ได้');
+            const pinned = await readSaved();
+            assert.equal(pinned.idempotencyKey, original.idempotencyKey);
+            assert.ok(pinned.orderId);
+            const firstSaved = await prisma.ticket_orders.findUniqueOrThrow({ where: { id: BigInt(pinned.orderId) } });
+            browserControls.failBookingDetail = null;
+            await openWithinApp(buyer, '/events');
+            await openWithinApp(buyer, bookingPath);
+            await button(buyer, 'ตรวจสอบผลการจองเดิม');
+            await route(buyer, `/orders/${pinned.orderId}`);
+            await text(buyer, 'การชำระเงินค่าตั๋วปิดอยู่');
+            assert.equal(await readSaved(), null);
+            assert.equal(await prisma.ticket_orders.count({ where: { event_id: event.id } }), 1);
+            assert.equal(await prisma.tickets.count({ where: { event_id: event.id } }), 0);
+            assert.equal(firstSaved.total_amount.toFixed(2), '250.00');
+            assert.deepEqual(await prisma.ticket_orders.findUniqueOrThrow({ where: { id: firstSaved.id } }), firstSaved);
+            console.log('PASS M7 paid booking preserves one key and deadline through HTTP 500, in-progress, reload and detail failure');
+            console.log('M7.0 booking browser checks: 1 passed');
+        } finally {
+            await test.cleanup();
+        }
+        return;
     }
 
     if (suite !== 'm2') {

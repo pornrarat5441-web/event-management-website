@@ -13,7 +13,7 @@ import {
 import { useAuth } from '../api/AuthProvider.jsx';
 import { getEventDetail } from '../api/eventDetailApi.js';
 import { getTicketTypes } from '../api/ticketsApi.js';
-import { createTicketOrder } from '../api/ticketOrdersApi.js';
+import { createTicketOrder, recoverTicketBooking } from '../api/ticketOrdersApi.js';
 import { getOrderDetail } from '../api/orderHistoryApi.js';
 
 const replayWindowMs = 24 * 60 * 60 * 1000;
@@ -211,6 +211,15 @@ function TicketSelection({ slug }) {
 
     // ป้องกันการกดจองซ้ำระหว่างรอ Backend
     const submittingRef = useRef(false);
+    const mutation = useRef(null);
+    const [cooldown, setCooldown] = useState(0);
+
+    useEffect(() => () => mutation.current?.abort(), []);
+    useEffect(() => {
+        if (!cooldown) return undefined;
+        const timer = setTimeout(() => setCooldown(0), cooldown);
+        return () => clearTimeout(timer);
+    }, [cooldown]);
 
 
     const [event, setEvent] = useState(null);
@@ -294,18 +303,14 @@ function TicketSelection({ slug }) {
     }
 
     async function handleBooking() {
-        if (submittingRef.current || completed || (!pendingBooking && !selectedTicket)) return;
+        if (submittingRef.current || completed || cooldown || (!pendingBooking && !selectedTicket)) return;
 
         const now = Date.now();
-        if (pendingBooking) {
-            const age = now - pendingBooking.requestedAt;
-            if (!Number.isFinite(age) || age < 0 || age >= replayWindowMs) {
-                updatePendingBooking(null);
-                setBookingError('หมดเวลาตรวจสอบคำขอเดิม กรุณาดูประวัติคำสั่งซื้อก่อนเริ่มจองอีกครั้ง');
-                return;
-            }
-        }
-
+        const age = now - pendingBooking?.requestedAt;
+        const expired = pendingBooking && (!Number.isFinite(age) || age < 0 || age >= replayWindowMs);
+        const controller = new AbortController();
+        mutation.current = controller;
+        const { signal } = controller;
         submittingRef.current = true;
         setIsSubmitting(true);
         setBookingError('');
@@ -318,30 +323,72 @@ function TicketSelection({ slug }) {
         };
         updatePendingBooking(booking);
 
-        let receivedOrder = false;
-        try {
-            const order = await createTicketOrder(authenticatedFetch, booking);
-            receivedOrder = true;
-
-            // การ replay อาจคืน snapshot ที่สร้างไว้ก่อนหมดอายุหรือก่อนยกเลิก
-            const { data: currentOrder } = await getOrderDetail(authenticatedFetch, order.id);
+        async function showOrder(id) {
+            let current;
+            try {
+                ({ data: current } = await getOrderDetail(authenticatedFetch, id, signal));
+            } catch {
+                if (!signal.aborted) setBookingError('พบเลขคำสั่งซื้อแล้ว แต่ยังตรวจสอบสถานะล่าสุดไม่ได้ กรุณาตรวจสอบคำขอเดิมอีกครั้ง');
+                return;
+            }
+            if (signal.aborted) return;
             setCompleted(true);
             updatePendingBooking(null);
-            const destination = currentOrder.status === 'CONFIRMED'
-                ? '/my-tickets'
-                : `/orders/${currentOrder.id}`;
+            const destination = current.status === 'CONFIRMED' ? '/my-tickets' : `/orders/${current.id}`;
             navigate(destination, { replace: true });
-        } catch (err) {
-            const rejected = [400, 403, 404, 415, 422].includes(err.status)
-                || (err.status === 409 && err.code !== 'REQUEST_IN_PROGRESS');
-            if (!receivedOrder && rejected) updatePendingBooking(null);
+        }
 
-            setBookingError(
-                err.message || 'ไม่สามารถยืนยันผลการจองได้ กรุณาลองอีกครั้ง',
-            );
+        async function reconcile(noOrderMessage) {
+            const result = await recoverTicketBooking(authenticatedFetch, booking, signal);
+            if (signal.aborted) return;
+            if (result.orderId) {
+                await showOrder(result.orderId);
+            } else if (result.outcome === 'NO_ORDER') {
+                updatePendingBooking(null);
+                setBookingError(noOrderMessage);
+            } else {
+                setBookingError('ยังยืนยันผลคำขอเดิมไม่ได้ กรุณาดูประวัติคำสั่งซื้อของอีเวนต์นี้');
+            }
+        }
+
+        function showFailure(error) {
+            if (signal.aborted) return;
+            const wait = Number(error.retryAfter);
+            if (Number.isFinite(wait) && wait > 0) setCooldown(Math.min(wait, 60) * 1000);
+            setBookingError(error.message || 'ยังไม่ทราบผลการจอง กรุณาตรวจสอบด้วยคำขอเดิม');
+        }
+
+        try {
+            if (booking.orderId) {
+                await showOrder(booking.orderId);
+            } else if (expired) {
+                await reconcile('หมดเวลาตรวจสอบคำขอเดิม ระบบตรวจประวัติแล้ว กรุณาเลือกประเภทตั๋วเพื่อจองอีกครั้ง');
+            } else {
+                let order;
+                try {
+                    order = await createTicketOrder(authenticatedFetch, { ...booking, signal });
+                } catch (error) {
+                    if (signal.aborted) return;
+                    const definitive = [400, 403, 404, 415, 422].includes(error.status)
+                        || (error.status === 409 && error.code !== 'REQUEST_IN_PROGRESS');
+                    if (definitive && !pendingBooking && !['TICKET_ALREADY_BOOKED', 'PENDING_ORDER_EXISTS'].includes(error.code)) {
+                        updatePendingBooking(null);
+                    } else if (definitive) {
+                        await reconcile(error.message);
+                        return;
+                    }
+                    showFailure(error);
+                    return;
+                }
+                if (signal.aborted) return;
+                updatePendingBooking({ ...booking, orderId: order.id });
+                await showOrder(order.id);
+            }
+        } catch (error) {
+            showFailure(error);
         } finally {
             submittingRef.current = false;
-            setIsSubmitting(false);
+            if (!signal.aborted) setIsSubmitting(false);
         }
     }
 
@@ -369,7 +416,7 @@ function TicketSelection({ slug }) {
                 }}>
                     ลองโหลดอีกครั้ง
                 </button>
-                {pendingBooking && <button type="button" disabled={isSubmitting} onClick={handleBooking}>
+                {pendingBooking && <button type="button" disabled={isSubmitting || Boolean(cooldown)} onClick={handleBooking}>
                     ตรวจสอบผลการจองเดิม
                 </button>}
                 <Link
@@ -520,7 +567,7 @@ function TicketSelection({ slug }) {
                             <p>{bookingError}</p>
 
                             <Link
-                                to="/orders"
+                                to={`/orders?eventId=${encodeURIComponent(event.id)}`}
                                 className="mt-2 inline-block underline"
                             >
                                 ตรวจสอบคำสั่งซื้อของฉัน
@@ -533,7 +580,7 @@ function TicketSelection({ slug }) {
                     {!completed && (
                         <button
                             type="button"
-                            disabled={(!pendingBooking && !selectedTicket) || isSubmitting}
+                            disabled={(!pendingBooking && !selectedTicket) || isSubmitting || Boolean(cooldown)}
                             aria-busy={isSubmitting}
                             onClick={handleBooking}
                             className="

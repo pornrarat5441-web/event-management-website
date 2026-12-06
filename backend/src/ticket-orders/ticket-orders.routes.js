@@ -118,6 +118,13 @@ export function createTicketOrdersRouter({
         },
     );
 
+    router.get('/recovery', requireIdempotencyKey, async (req, res) => {
+        const body = parseRequest(createTicketOrderSchema, req.query);
+        res.json(await ticketOrdersService.recoverBooking({
+            userId: req.auth.user.id, idempotencyKey: req.idempotencyKey, body,
+        }));
+    });
+
         // GET /api/ticket-orders/:orderId
     router.get(
         '/:orderId',

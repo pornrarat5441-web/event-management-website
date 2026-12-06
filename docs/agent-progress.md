@@ -389,3 +389,17 @@ The pg warning is still reproducible. `DeprecationWarning: Calling client.query(
 New endpoints are the two Vendor Application review mutations and four Organizer financial reads documented in the API Contract. Changed implementation is in `backend/src/finance/`, `backend/src/payments/`, `backend/src/vendorApplication/`, `backend/src/ticket-orders/`, `backend/src/tickets/`, back-office scripts and the existing frontend Organizer, Vendor and Visitor routes. Models total 39 and mounted method/path entries total 60, including GET /. React routes total 40. The six M5-and-earlier migrations were preserved. No application execution contacted or mutated either Neon database or changed the owner's environment. No real financial provider was contacted. The commands with database access all used the isolated runner and loopback identity guards.
 
 M7 next work is approval of C12/C14 and the supporting workflows in the [M7 resume boundary](financial-settlement-architecture.md#m7-resume-boundary). The final demonstration and deployment decisions remain in the M8 backlog above. M6 acceptance applies to the documented Chrome and isolated PostgreSQL scope.
+
+## M7 — Check-in & Supporting Features
+
+Started clean on `feat/agent-final-integration` at accepted M6 documentation checkpoint `1e3668f` and implementation `7f76f03`. Both are ancestors. The ten remote branch heads matched the prior checkpoint after a read-only retry outside the DNS-restricted sandbox. No additional local or remote Developer B/Gemini commit was identified.
+
+### Pre-M7 operational context
+
+Owner-reported state was original Neon 3 migrations, temporary `eventhub-m5-review` 6, accepted M6 source 8. The Post-M5 Events 500 and `discoveryFailures: 4` observations and subsequent Events HTTP 200 with 12 results remain recorded above. The Review Branch worker, free/paid booking and booking recovery, Vendor booth booking, manual Visitor/Vendor Sandbox, and M6 lifecycle in the final demonstration environment remain owner-manual checks. The owner's configuration and both Neon databases are outside this work.
+
+### M7.0 booking investigation
+
+[OPS-TICKET-BOOKING-001 and exact evidence](booking-incident-ops-ticket-booking-001.md). Accepted M6 baseline `all` passed 305 ordinary tests, 105 real PostgreSQL tests, 14 M2 Chrome groups and backend lint. Targeted M4/M5 Chrome passed 8 and 8 groups, including Vendor price/deadline, same-key retry, reservation worker and payment recovery. Both accepted-source reproduction commands passed their assertions. The full schema created free and 250 THB paid orders; six migrations reproduced free creation rollback and a paid detail 500 following a committed Order. Historical causality remains unconfirmed.
+
+Recovery correction passed 305 ordinary tests, 111 real PostgreSQL tests and backend lint in `bash backend/integration/run-local-m2.sh integration`. `m7-booking-browser` passed its dedicated Chrome group covering HTTP 500, request-in-progress, reload, persisted Order ID, detail failure, navigation and retry without duplicate Order or a moved deadline. M2's 14 groups also passed in the intermediate combined run. The combined harness hit the existing IP rate limit before the new journey, so the runner now uses its own disposable browser run for this case.

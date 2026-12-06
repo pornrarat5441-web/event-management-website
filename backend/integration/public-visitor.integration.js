@@ -786,3 +786,48 @@ it('refuses a loopback database whose data directory does not match the authoriz
         vi.unstubAllEnvs();
     }
 });
+
+describe('M7 booking recovery over the mounted Visitor API', () => {
+    it.each(['PENDING_PAYMENT', 'EXPIRED', 'CANCELLED', 'CONFIRMED', 'REFUNDED'])(
+        'reconciles the retained receipt with the actual %s order without another reservation', async status => {
+            const event = await fixtures.event(owner);
+            const type = await fixtures.ticketType(event, { price: ['CONFIRMED', 'REFUNDED'].includes(status) ? 0 : '250.00' });
+            const key = randomUUID();
+            const original = (await book(event, type, first, key)).body.data;
+            const id = BigInt(original.id);
+            if (status === 'CANCELLED') await cancel(id, first);
+            if (status === 'EXPIRED') await prisma.ticket_orders.update({
+                where: { id }, data: { status: 'EXPIRED' },
+            });
+            if (status === 'REFUNDED') await prisma.ticket_orders.update({
+                where: { id }, data: { status: 'REFUNDED' },
+            });
+            await prisma.idempotency_keys.updateMany({ where: { idempotency_key: key }, data: { expires_at: new Date(Date.now() - 1) } });
+
+            const path = `/api/ticket-orders/recovery?eventId=${event.id}&ticketTypeId=${type.id}`;
+            const token = await login(first);
+            const recovered = await api(path, { token, key });
+            expect(recovered.status).toBe(200);
+            expect(recovered.headers.get('Cache-Control')).toBe('no-store');
+            expect(recovered.body).toEqual({ data: { outcome: 'EXACT', orderId: original.id } });
+            const current = await api(`/api/ticket-orders/${id}`, { token });
+            expect(current.body.data).toMatchObject({ status, totalAmount: original.totalAmount, paymentDueAt: original.paymentDueAt });
+            expect(await inventory(event)).toEqual({ orders: 1, items: 1, tickets: type.price.isZero() ? 1 : 0 });
+            expect(await prisma.payments.count({ where: { ticket_order_id: id } })).toBe(0);
+            expect((await api(path, { token: await login(second), key })).body).toEqual({ data: { outcome: 'NO_ORDER' } });
+        },
+    );
+
+    it('checks independently persisted history when a receipt is missing and keeps the recovery route read-only', async () => {
+        const event = await fixtures.event(owner);
+        const type = await fixtures.ticketType(event, { price: '250.00' });
+        const original = (await book(event, type)).body.data;
+        const token = await login(first);
+        const path = `/api/ticket-orders/recovery?eventId=${event.id}&ticketTypeId=${type.id}`;
+        const result = await api(path, { token, key: randomUUID() });
+        expect(result.body).toEqual({ data: { outcome: 'HISTORY', orderId: original.id } });
+        expect((await api(path, { key: randomUUID() })).status).toBe(401);
+        expect((await api(path, { token, key: 'invalid' })).status).toBe(422);
+        expect(await inventory(event)).toEqual({ orders: 1, items: 1, tickets: 0 });
+    });
+});
