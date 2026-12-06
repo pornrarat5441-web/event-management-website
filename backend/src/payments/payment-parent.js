@@ -11,6 +11,12 @@ export function decimalFromSatang(value) {
     return `${formatted.slice(0, -2)}.${formatted.slice(-2)}`;
 }
 
+export function matchesCaptureEvidence(capture, facts, payment) {
+    return facts?.type === 'CAPTURED' && facts.captureReference === capture.reference
+        && facts.paymentReference === payment.provider_reference && facts.amountSatang === String(capture.amount_satang)
+        && facts.currency === capture.currency && facts.occurredAt === capture.occurred_at.toISOString();
+}
+
 export async function lockPaymentParent(tx, parent, owner) {
     const ticket = parent.ticket_order_id != null;
     if (ticket === (parent.vendor_application_id != null)) return null;

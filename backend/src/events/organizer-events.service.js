@@ -1,3 +1,5 @@
+import { createOrganizerFinanceService } from '../finance/organizer-finance.service.js';
+import { lockOwnedEvent } from './organizer-ownership.js';
 import { AppError } from '../utils/app-error.js';
 import { runIdempotent } from '../services/idempotency.service.js';
 import { listEventBooths } from './public-booths.js';
@@ -9,20 +11,6 @@ const ownedBy = userId => ({ organizer_profile_relation: { is: { user_id: BigInt
 
 function eventNotFound() {
     return new AppError(404, 'EVENT_NOT_FOUND', 'Event not found');
-}
-
-async function lockOwnedEvent(tx, eventId, userId) {
-    const [event] = await tx.$queryRaw`
-        SELECT e.id, e.title, e.slug, e.status, e.start_at, e.end_at, e.max_attendees,
-               e.booth_booking_start_at, e.booth_booking_end_at, e.ticket_sale_start_at, e.ticket_sale_end_at
-        FROM events e
-        JOIN organizer_profiles p ON e.organizer_profile_id = p.id
-        JOIN users u ON u.id = p.user_id
-        WHERE e.id = ${eventId} AND u.id = ${BigInt(userId)} AND u.role = 'ORGANIZER' AND u.account_status = 'ACTIVE'
-        FOR UPDATE OF e
-    `;
-    if (!event) throw eventNotFound();
-    return event;
 }
 
 function validWindow(start, end, eventStart) {
@@ -241,6 +229,7 @@ export function createOrganizerEventsService({ prisma }) {
     }
 
     return {
+        finance: createOrganizerFinanceService(prisma),
         listMyEvents,
         getMyEvent,
         getMyProfile,

@@ -118,6 +118,33 @@ export function createOrganizerEventsRouter({
         res.json(await organizerEventsService.listApplications(req.auth.user.id, parseEventId(req.params.eventId), parsed.data));
     });
 
+    const financeStatuses = {
+        payments: ['PENDING', 'PAID', 'FAILED', 'EXPIRED', 'CANCELLED'],
+        refunds: ['PENDING', 'PROCESSING', 'COMPLETED', 'FAILED', 'CANCELLED'],
+        payouts: ['PENDING', 'READY', 'PROCESSING', 'PAID', 'FAILED'],
+    };
+    const financePagination = {
+        page: positiveIntegerQuery.pipe(z.number().min(1).max(10000)).default(1),
+        pageSize: positiveIntegerQuery.pipe(z.number().min(1).max(100)).default(20),
+    };
+    for (const [kind, statuses] of Object.entries(financeStatuses)) {
+        router.get(`/events/:eventId/${kind}`, async (req, res) => {
+            const query = z.strictObject({
+                ...financePagination,
+                status: z.enum(statuses).optional(),
+            }).safeParse(req.query);
+            if (!query.success) throw new AppError(422, 'VALIDATION_ERROR', 'Invalid financial filters');
+            res.json(await organizerEventsService.finance.list(req.auth.user.id, parseEventId(req.params.eventId), kind, query.data));
+        });
+    }
+    router.get('/events/:eventId/payouts/:payoutId', async (req, res) => {
+        const payoutId = eventIdSchema.safeParse(req.params.payoutId);
+        if (!payoutId.success) throw new AppError(400, 'VALIDATION_ERROR', 'Invalid payout ID');
+        const query = z.strictObject(financePagination).safeParse(req.query);
+        if (!query.success) throw new AppError(422, 'VALIDATION_ERROR', 'Invalid allocation pagination');
+        res.json(await organizerEventsService.finance.detail(req.auth.user.id, parseEventId(req.params.eventId), payoutId.data, query.data));
+    });
+
     router.post('/events/:eventId/publish', requireIdempotencyKey, validateBody(z.strictObject({})), async (req, res) => {
         const result = await organizerEventsService.publish({
             userId: req.auth.user.id,

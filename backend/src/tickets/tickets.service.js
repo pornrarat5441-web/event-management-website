@@ -1,3 +1,4 @@
+import { canUseAdmission } from './admission-eligibility.js';
 import { AppError } from '../utils/app-error.js';
 
 
@@ -13,6 +14,7 @@ const summarySelect = {
     status: true,
     issued_at: true,
     checked_in_at: true,
+    admission_suspended_at: true,
 
     // ข้อมูลอีเวนต์
     event_relation: {
@@ -40,6 +42,7 @@ const summarySelect = {
             order_relation: {
                 select: {
                     status: true,
+                    sandbox_fulfillment: { select: { refund: { select: { status: true, effect: true } } } },
                 },
             },
         },
@@ -74,6 +77,9 @@ function toSummary(ticket) {
         attendeeEmail: ticket.attendee_email,
 
         status: ticket.status,
+        eventStatus: ticket.event_relation.status,
+        admissionSuspended: Boolean(ticket.admission_suspended_at || ticket.event_relation.status === 'CANCELLED'),
+        refundStatus: item.order_relation.sandbox_fulfillment?.refund?.status ?? null,
 
         issuedAt: ticket.issued_at.toISOString(),
 
@@ -204,22 +210,7 @@ export function createTicketsService({ prisma }) {
             ticket.order_item_relation.order_relation;
 
 
-        // แสดง QR เฉพาะตั๋วที่ยังใช้งานได้
-        const showQr =
-
-            ticket.status === 'ACTIVE' &&
-
-            ticket.checked_in_at === null &&
-
-            order.status === 'CONFIRMED' &&
-
-            [
-                'PUBLISHED',
-                'ONGOING',
-            ].includes(event.status) &&
-
-            event.end_at > new Date();
-
+        const showQr = canUseAdmission(ticket, order, event);
 
         return {
 

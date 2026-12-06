@@ -8,18 +8,22 @@ const identifier = prefix => z.string().regex(new RegExp(`^sbx_${prefix}_[0-9a-f
 const base = {
     provider: z.literal(sandboxProvider),
     eventId: identifier('evt'),
-    paymentReference: identifier('pi'),
     occurredAt: z.iso.datetime({ precision: 3 }),
 };
+const paymentEvent = { ...base, paymentReference: identifier('pi') };
 const monetary = {
     amountSatang: z.string().regex(/^[1-9][0-9]{0,11}$/),
     currency: z.string().regex(/^[A-Z]{3}$/),
 };
 const envelope = z.discriminatedUnion('type', [
-    z.strictObject({ ...base, ...monetary, type: z.literal('CAPTURED'), captureReference: identifier('cap') }),
-    z.strictObject({ ...base, type: z.enum(['PAYMENT_FAILED', 'PAYMENT_EXPIRED']) }),
-    z.strictObject({ ...base, ...monetary, captureReference: identifier('cap'), refundReference: identifier('rf'),
+    z.strictObject({ ...paymentEvent, ...monetary, type: z.literal('CAPTURED'), captureReference: identifier('cap') }),
+    z.strictObject({ ...paymentEvent, type: z.enum(['PAYMENT_FAILED', 'PAYMENT_EXPIRED']) }),
+    z.strictObject({ ...paymentEvent, ...monetary, captureReference: identifier('cap'), refundReference: identifier('rf'),
         type: z.enum(['REFUND_COMPLETED', 'REFUND_FAILED']) }),
+    z.strictObject({ ...base, type: z.enum(['PAYOUT_COMPLETED', 'PAYOUT_FAILED']), payoutReference: identifier('po'),
+        payoutId: z.string().regex(/^[1-9][0-9]{0,18}$/), eventResourceId: z.string().regex(/^[1-9][0-9]{0,18}$/),
+        organizerProfileId: z.string().regex(/^[1-9][0-9]{0,18}$/), attempt: z.number().int().min(1).max(2147483647),
+        amountSatang: z.string().regex(/^[1-9][0-9]{0,13}$/), currency: monetary.currency }),
 ]);
 
 function signature(secret, timestamp, body) {

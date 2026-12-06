@@ -59,7 +59,8 @@ async function main() {
     if (Object.hasOwn(paymentActions, command)) row = await simulator.recordPayment(reference, paymentActions[command], safeOptions);
     else if (command === 'repeat-capture') row = await simulator.repeatCapture(reference, safeOptions);
     else if (command === 'refund-complete' || command === 'refund-fail') row = await simulator.recordRefund(reference, command === 'refund-complete', safeOptions);
-    else throw new Error('Usage: payment-sandbox.js inspect|capture|fail|expire|replay|repeat-capture|inspect-refund|refund-complete|refund-fail|deliver-pending <reference> [--hold] [--additional]');
+    else if (command === 'payout-complete' || command === 'payout-fail') row = await simulator.recordPayout(reference, command === 'payout-complete', safeOptions);
+    else throw new Error('Usage: payment-sandbox.js inspect|capture|fail|expire|replay|repeat-capture|inspect-refund|refund-complete|refund-fail|payout-complete|payout-fail|deliver-pending <reference> [--hold] [--additional]');
 
     if (manual) console.log(JSON.stringify({ event: row.event_key, delivery: 'held' }));
     else await deliver(row);

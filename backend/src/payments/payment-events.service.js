@@ -1,10 +1,14 @@
+import { processPayoutEvent, sweepPayouts } from '../finance/payout-recovery.service.js';
+import { sweepEventCancellations } from '../finance/event-cancellation.service.js';
 import { isDeepStrictEqual } from 'node:util';
+import { lockEvent } from '../reservations/reservation-locks.js';
 import { AppError } from '../utils/app-error.js';
 import { issueTicket } from '../ticket-orders/ticket-issuance.service.js';
 import { recordReservationException } from '../reservations/reservation-expiration.service.js';
 import { paymentEvidence } from '../reservations/reservation-state.js';
 import { checkParentEntitlement, decimalFromSatang, lockPaymentParent, satang } from './payment-parent.js';
 import { createRefundIntent, sandboxReference } from './sandbox-provider.js';
+import { applyRefundEffect, financialNotification } from './entitlement-refunds.service.js';
 import { parseSandboxEvent, verifySandboxEvent } from './sandbox-protocol.js';
 
 async function lockEventWork(tx, id) {
@@ -68,6 +72,8 @@ async function captureDisposition(tx, state, capture) {
     if (await tx.payment_captures.findFirst({ where: entitlement, select: { id: true } })) {
         return { outcome: 'COMPENSATE', reason: 'DUPLICATE_CAPTURE' };
     }
+    const event = await tx.events.findUnique({ where: { id: parent.row.event_id }, select: { status: true } });
+    if (event?.status === 'CANCELLED') return { outcome: 'COMPENSATE', reason: 'EVENT_CANCELLED' };
     if (parent.row.status === 'CANCELLED') return { outcome: 'COMPENSATE', reason: 'CANCELLED_RESERVATION' };
     if (['EXPIRED', 'PAYMENT_EXPIRED'].includes(parent.row.status)) return { outcome: 'COMPENSATE', reason: 'EXPIRED_RESERVATION' };
     if (parent.deadline && (capture.occurred_at >= parent.deadline || capture.occurred_at >= payment.sandbox_intent.expires_at)) {
@@ -136,16 +142,28 @@ async function processRefund(tx, eventRow, state) {
     }
     if (row.status === 'COMPLETED') return;
     const completed = event.type === 'REFUND_COMPLETED';
+    if (!completed && intent.status === 'COMPLETED') return;
+    if (intent.status !== (completed ? 'COMPLETED' : 'FAILED')) {
+        await recordReservationException(tx, 'PAYMENT_EVENT', eventRow.id, 'REFUND_STATE_CONFLICT');
+        return;
+    }
     const now = new Date();
     const updated = await tx.refunds.updateMany({ where: { id: row.id, status: { in: ['PROCESSING', 'FAILED'] } }, data: {
         updated_at: now, ...(completed ? { status: 'COMPLETED', completed_at: new Date(event.occurredAt) }
             : { status: 'FAILED', failed_at: new Date(event.occurredAt) }),
     } });
-    if (completed && updated.count) await notify(tx, state.parent, state.payment, {
-        type: 'REFUND', related_refund_id: row.id, title: 'คืนเงิน Sandbox สำเร็จ',
-        message: 'ระบบบันทึกการชดเชยรายการจำลองแล้ว',
-    });
-    if (updated.count && !completed) await recordReservationException(tx, 'SANDBOX_REFUND', row.id, 'REFUND_PROVIDER_FAILED');
+    if (updated.count) {
+        if (completed) await applyRefundEffect(tx, state.parent, row, now);
+        const parent = state.parent;
+        await financialNotification(tx, `refund:${row.id}:${completed ? 'completed' : 'failed'}`, {
+            user_id: state.payment.payer_user_id, related_event_id: parent.row.event_id,
+            related_payment_id: state.payment.id, related_refund_id: row.id, type: 'REFUND',
+            ...(parent.ticket ? { related_ticket_order_id: parent.row.id } : { related_vendor_application_id: parent.row.id }),
+            title: completed ? 'คืนเงิน Sandbox สำเร็จ' : 'การคืนเงิน Sandbox ต้องตรวจสอบ',
+            message: completed ? 'ระบบได้รับการยืนยันการคืนเงินจำลองแล้ว' : 'ทีม EventHub สามารถตรวจสอบและดำเนินการต่อได้',
+        });
+        if (!completed) await recordReservationException(tx, 'SANDBOX_REFUND', row.id, 'REFUND_PROVIDER_FAILED');
+    }
     if (updated.count && completed) await tx.reservation_exceptions.updateMany({ where: {
         resource_type: 'SANDBOX_REFUND', resource_id: row.id, reason: 'REFUND_PROVIDER_FAILED', resolved_at: null,
     }, data: { resolved_at: now } });
@@ -156,7 +174,16 @@ export function createPaymentEventsService({ prisma, config }) {
         const event = await prisma.sandbox_payment_events.findUnique({ where: { event_key: facts.eventId } });
         if (!event) throw new AppError(422, 'UNKNOWN_PROVIDER_EVENT', 'Unknown sandbox event');
         if (!isDeepStrictEqual(event.facts, facts)) {
-            await recordReservationException(prisma, 'PAYMENT_EVENT', event.id, 'EVENT_CONTENT_CONFLICT');
+            await prisma.$transaction(async tx => {
+                if (event.payout_id !== null) {
+                    const payout = await tx.payouts.findUnique({ where: { id: event.payout_id }, select: { event_id: true } });
+                    if (payout) await lockEvent(tx, payout.event_id);
+                } else {
+                    const payment = await tx.payments.findUnique({ where: { id: event.payment_id } });
+                    if (payment) await lockPaymentParent(tx, payment);
+                }
+                await recordReservationException(tx, 'PAYMENT_EVENT', event.id, 'EVENT_CONTENT_CONFLICT');
+            });
             throw new AppError(409, 'PROVIDER_EVENT_CONFLICT', 'Sandbox event contents conflict');
         }
         await prisma.sandbox_payment_events.updateMany({
@@ -191,21 +218,25 @@ export function createPaymentEventsService({ prisma, config }) {
             if (!await lockEventWork(tx, id)) return;
             const row = await tx.sandbox_payment_events.findUnique({ where: { id } });
             if (!row?.accepted_at || row.processed_at) return;
-            const state = await lockedPayment(tx, row);
-            if (!state) {
-                await recordReservationException(tx, 'PAYMENT_EVENT', id, 'INVALID_PAYMENT_PARENT');
-            } else if (row.kind === 'CAPTURED') {
-                const capture = await tx.payment_captures.findUnique({ where: { reference: row.facts.captureReference } });
-                if (!capture) return; // A separate worker may still be committing the receipt.
-                await processCapture(tx, row, state);
-            } else if (row.kind.startsWith('REFUND_')) {
-                await processRefund(tx, row, state);
-            } else if (state.payment.sandbox_intent.status !== 'CAPTURED') {
-                const failed = row.kind === 'PAYMENT_FAILED';
-                await tx.payments.updateMany({ where: { id: state.payment.id, status: 'PENDING' }, data: {
-                    status: failed ? 'FAILED' : 'EXPIRED', updated_at: new Date(),
-                    ...(failed && { failed_at: new Date(row.facts.occurredAt) }),
-                } });
+            if (row.payout_id !== null) {
+                await processPayoutEvent(tx, row);
+            } else {
+                const state = await lockedPayment(tx, row);
+                if (!state) {
+                    await recordReservationException(tx, 'PAYMENT_EVENT', id, 'INVALID_PAYMENT_PARENT');
+                } else if (row.kind === 'CAPTURED') {
+                    const capture = await tx.payment_captures.findUnique({ where: { reference: row.facts.captureReference } });
+                    if (!capture) return; // A separate worker may still be committing the receipt.
+                    await processCapture(tx, row, state);
+                } else if (row.kind.startsWith('REFUND_')) {
+                    await processRefund(tx, row, state);
+                } else if (state.payment.sandbox_intent.status !== 'CAPTURED') {
+                    const failed = row.kind === 'PAYMENT_FAILED';
+                    await tx.payments.updateMany({ where: { id: state.payment.id, status: 'PENDING' }, data: {
+                        status: failed ? 'FAILED' : 'EXPIRED', updated_at: new Date(),
+                        ...(failed && { failed_at: new Date(row.facts.occurredAt) }),
+                    } });
+                }
             }
             await tx.sandbox_payment_events.update({ where: { id }, data: { processed_at: new Date(), retry_at: null } });
         }, { timeout: 10_000 });
@@ -226,6 +257,21 @@ export function createPaymentEventsService({ prisma, config }) {
                 resource_type: 'SANDBOX_REFUND', resource_id: id, reason: 'REFUND_SUBMISSION_RETRY', resolved_at: null,
             }, data: { resolved_at: now } });
         });
+    }
+
+    async function recoverRefund(id) {
+        await submitRefund(id);
+        const intent = await prisma.sandbox_refund_intents.findUnique({ where: { refund_id: id }, include: { refund: true } });
+        if (!intent) return;
+        const pending = await prisma.sandbox_payment_events.findMany({ where: {
+            payment_id: intent.refund.payment_id, processed_at: null, kind: { in: ['REFUND_COMPLETED', 'REFUND_FAILED'] },
+            facts: { path: ['refundReference'], equals: intent.reference },
+            OR: [{ accepted_at: { not: null } }, { deliver_at: { lte: new Date() } }],
+        }, orderBy: { id: 'asc' }, take: 25 });
+        for (const row of pending) {
+            if (!row.accepted_at) await accept(parseSandboxEvent(row.facts));
+            await process(row.id);
+        }
     }
 
     async function sweep() {
@@ -264,8 +310,11 @@ export function createPaymentEventsService({ prisma, config }) {
                 await recordReservationException(prisma, 'SANDBOX_REFUND', row.id, 'REFUND_SUBMISSION_RETRY');
             }
         }
-        return { events: work.length, refunds: refunds.length, failed };
+        const cancellations = await sweepEventCancellations(prisma).catch(() => ({ cancellations: 0, failed: 1 }));
+        const payouts = await sweepPayouts(prisma).catch(() => ({ payouts: 0, failed: 1 }));
+        return { events: work.length, refunds: refunds.length, cancellations: cancellations.cancellations,
+            payouts: payouts.payouts, failed: failed + cancellations.failed + payouts.failed };
     }
 
-    return { receive, process, sweep };
+    return { receive, process, sweep, recoverRefund };
 }

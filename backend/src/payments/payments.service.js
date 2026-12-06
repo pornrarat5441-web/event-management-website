@@ -8,7 +8,7 @@ import { sandboxProvider } from './sandbox-config.js';
 
 const orderedRefunds = { orderBy: [{ created_at: 'desc' }, { id: 'desc' }] };
 const organizer = { select: { organizer_profile_relation: { select: { user_id: true } }, status: true, start_at: true } };
-const paymentIncludes = {
+export const paymentIncludes = {
     sandbox_intent: true,
     captures: { orderBy: { id: 'asc' } },
     refunds_payment_id_back: orderedRefunds,
@@ -35,18 +35,19 @@ function readScope(payment, userId, role) {
     return role === 'ORGANIZER' && actor === event.organizer_profile_relation?.user_id ? 'organizer' : null;
 }
 
-function formatRefundDto(row) {
+export function formatRefundDto(row) {
     return {
         id: String(row.id), paymentId: String(row.payment_id), refundNo: row.refund_no,
         captureId: row.capture_id == null ? null : String(row.capture_id),
         mode: row.capture_id == null ? 'historical' : 'sandbox',
         amount: Number(row.amount), currency: 'THB', reason: row.reason, status: row.status,
+        effect: row.effect ?? 'NONE', effectAppliedAt: row.effect_applied_at?.toISOString() ?? null,
         requestedAt: row.requested_at.toISOString(), processingAt: row.processing_at?.toISOString() ?? null,
         completedAt: row.completed_at?.toISOString() ?? null, failedAt: row.failed_at?.toISOString() ?? null,
     };
 }
 
-function formatPaymentDto(payment, scope, config, now) {
+export function formatPaymentDto(payment, scope, config, now) {
     const order = payment.ticket_order_relation;
     const app = payment.vendor_application_relation;
     const parent = order ?? app;
@@ -80,6 +81,10 @@ function formatPaymentDto(payment, scope, config, now) {
             : unresolved ? 'PROCESSING' : null,
         canRetry: Boolean(config && scope === 'payer' && liveParent && payment.sandbox && !unresolved
             && (['EXPIRED', 'FAILED'].includes(status) || (payment.captures.length && payment.captures.every(row => row.outcome === 'COMPENSATE')))),
+        captures: payment.captures.map(row => ({
+            id: String(row.id), amount: Number(row.amount_satang) / 100, currency: row.currency,
+            outcome: row.outcome, reason: row.reason, occurredAt: row.occurred_at.toISOString(),
+        })),
         refunds: payment.refunds_payment_id_back.map(formatRefundDto),
     };
 }

@@ -6,6 +6,10 @@ import { findUnsafeHoldIds, vendorBookableBooth, vendorBookingDecision } from '.
 import { lockApplication, lockBooth, lockEvent, lockVendorParent } from '../reservations/reservation-locks.js';
 import { matchingDeadline, reservationDeadline } from '../reservations/reservation-state.js';
 import { finishVendorHold } from '../reservations/reservation-transitions.js';
+import { lockOwnedEvent } from '../events/organizer-ownership.js';
+import { lockPaymentParent, satang } from '../payments/payment-parent.js';
+import { createEntitlementRefund, financialNotification, findFulfillmentCapture, hasEntitlementConflict } from '../payments/entitlement-refunds.service.js';
+import { formatRefundDto } from '../payments/payments.service.js';
 import { readSandboxEvidence, sandboxEvidence, summarizePayments } from '../payments/payment-summary.js';
 
 function unavailableBooth() {
@@ -26,7 +30,7 @@ async function verifyApplicationOwner(tx, userId, applicationId) {
 
 const eventSelect = {
     id: true, title: true, slug: true, short_description: true, cover_image_url: true,
-    floor_plan_image_url: true, venue_name: true, province: true, start_at: true, end_at: true,
+    floor_plan_image_url: true, venue_name: true, province: true, start_at: true, end_at: true, status: true,
 };
 
 function formatEvent(event) {
@@ -34,7 +38,7 @@ function formatEvent(event) {
         id: String(event.id), title: event.title, slug: event.slug, shortDescription: event.short_description,
         coverImageUrl: event.cover_image_url, floorPlanImageUrl: event.floor_plan_image_url,
         venueName: event.venue_name, province: event.province,
-        startAt: event.start_at.toISOString(), endAt: event.end_at.toISOString(),
+        startAt: event.start_at.toISOString(), endAt: event.end_at.toISOString(), status: event.status,
     };
 }
 
@@ -61,7 +65,8 @@ export function formatApplicationDto(app, now = new Date(), { includeOrganizerNo
     const attempts = app.payments_vendor_application_id_back;
     const owned = attempts.filter(row => row.payer_user_id === app.vendor_profile_relation.user_id && row.ticket_order_id === null);
     const { payment, paymentId, paymentStatus, compensationPaymentIds } = summarizePayments(owned, now);
-    const refund = payment?.refunds_payment_id_back[0];
+    const entitlementRefund = payment?.refunds_payment_id_back.find(row => row.effect === 'RELEASE_BOOTH');
+    const refund = entitlementRefund ?? payment?.refunds_payment_id_back[0];
     const hasBooth = app.booth_relation.event_id === app.event_id;
     const effective = effectiveApplication(app, now);
     const unsafePayment = owned.length !== attempts.length || owned.some(row => sandboxEvidence(row)
@@ -84,6 +89,10 @@ export function formatApplicationDto(app, now = new Date(), { includeOrganizerNo
         paymentId, paymentStatus, compensationPaymentIds,
         refundId: refund ? String(refund.id) : null,
         refundStatus: refund?.status ?? null,
+        entitlementRefundId: entitlementRefund ? String(entitlementRefund.id) : null,
+        entitlementRefundStatus: entitlementRefund?.status ?? null,
+        entitlementState: hasBooth && app.booths_held_by_application_id_back?.id === app.booth_id
+            ? app.booths_held_by_application_id_back.status : null,
         createdAt: app.created_at.toISOString(),
         paidAt: app.paid_at?.toISOString() ?? null,
         reviewedAt: app.reviewed_at?.toISOString() ?? null,
@@ -143,12 +152,45 @@ const applicationSelect = {
             payout_items_payment_id_back: { select: { id: true } },
             refunds_payment_id_back: {
                 orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
-                take: 1,
-                select: { id: true, status: true },
+                select: { id: true, status: true, effect: true },
             },
         },
     },
 };
+
+function reviewWindow(event, now) {
+    return ['VENDOR_OPEN', 'PUBLISHED'].includes(event.status) && now < event.start_at;
+}
+
+function reviewAssignment(app, booth) {
+    return app.status === 'PAID_PENDING_REVIEW' && app.paid_at && !app.reviewed_at && !app.approved_at && !app.rejected_at
+        && booth?.event_id === app.event_id && booth.id === app.booth_id
+        && booth.status === 'RESERVED_PENDING_REVIEW' && booth.held_by_application_id === app.id
+        && booth.hold_expires_at === null;
+}
+
+async function reviewCapture(db, parent) {
+    if (!reviewAssignment(parent.row, parent.booth)) return null;
+    const capture = await findFulfillmentCapture(db, parent);
+    if (!capture || capture.refund || await hasEntitlementConflict(db, parent)) return null;
+    return capture;
+}
+
+async function formatOrganizerApplication(db, app, now) {
+    const parent = {
+        ticket: false, row: app, booth: app.booths_held_by_application_id_back,
+        payer: app.vendor_profile_relation.user_id, amount: satang(app.amount_snapshot),
+        where: { vendor_application_id: app.id },
+    };
+    const capture = app.paid_at ? await findFulfillmentCapture(db, parent) : null;
+    const canReview = Boolean(capture && !capture.refund && reviewAssignment(app, parent.booth)
+        && reviewWindow(app.event_relation, now) && !await hasEntitlementConflict(db, parent));
+    return {
+        ...formatApplicationDto(app, now, { includeOrganizerNote: true }),
+        canReview,
+        verifiedFulfillmentAmount: capture ? Number(capture.amount_satang) / 100 : null,
+    };
+}
 
 async function listApplications(prisma, where, { page, pageSize, status }, now, includeOrganizerNote = false) {
     const invalidHolds = ['PENDING_PAYMENT', 'PAYMENT_EXPIRED'].includes(status)
@@ -183,8 +225,12 @@ async function listApplications(prisma, where, { page, pageSize, status }, now, 
             take: pageSize,
         });
 
+    const data = [];
+    for (const row of rows) {
+        data.push(includeOrganizerNote ? await formatOrganizerApplication(prisma, row, now) : formatApplicationDto(row, now));
+    }
     return {
-        data: rows.map((row) => formatApplicationDto(row, now, { includeOrganizerNote })),
+        data,
         meta: {
             page,
             pageSize,
@@ -497,7 +543,56 @@ export function createVendorApplicationsService({ prisma }) {
             throw new AppError(404, 'APPLICATION_NOT_FOUND', 'Application not found');
         }
 
-        return { data: formatApplicationDto(app, now, { includeOrganizerNote: isOrganizer }) };
+        return { data: isOrganizer ? await formatOrganizerApplication(prisma, app, now) : formatApplicationDto(app, now) };
+    }
+
+    function reviewApplication({ userId, applicationId, idempotencyKey, body, action }) {
+        const id = BigInt(applicationId);
+        const reject = action === 'reject';
+        async function ownedEvent(tx) {
+            const initial = await tx.vendor_applications.findUnique({ where: { id }, select: { event_id: true } });
+            if (!initial) throw applicationNotFound();
+            return lockOwnedEvent(tx, initial.event_id, userId, applicationNotFound);
+        }
+        return runIdempotent({
+            prisma, userId, method: 'POST', path: `/api/vendor-applications/${id}/${action}`,
+            key: idempotencyKey, body, authorizeReplay: ownedEvent,
+            execute: async tx => {
+                const event = await ownedEvent(tx);
+                const parent = await lockPaymentParent(tx, { vendor_application_id: id });
+                if (!parent || parent.row.event_id !== event.id) throw applicationNotFound();
+                const capture = await reviewCapture(tx, parent);
+                const now = new Date();
+                if (!reviewWindow(event, now)) {
+                    throw new AppError(409, 'EVENT_NOT_REVIEWABLE', 'The event is closed for Organizer review');
+                }
+                if (!capture) throw new AppError(409, 'INVALID_STATE', 'Application cannot be safely reviewed');
+                await tx.vendor_applications.update({
+                    where: { id }, data: {
+                        status: reject ? 'REJECTED' : 'CONFIRMED', reviewed_at: now,
+                        reviewed_by_user_id: BigInt(userId), updated_at: now,
+                        ...(reject ? { rejected_at: now, rejection_reason: body.rejectionReason } : { approved_at: now }),
+                    },
+                });
+                const booth = await tx.booths.updateMany({ where: {
+                    id: parent.row.booth_id, event_id: event.id, status: 'RESERVED_PENDING_REVIEW',
+                    held_by_application_id: id, hold_expires_at: null,
+                }, data: { status: reject ? 'REFUND_HOLD' : 'RESERVED', updated_at: now } });
+                if (booth.count !== 1) throw new AppError(409, 'INVALID_STATE', 'Application booth has changed');
+                const refund = reject ? await createEntitlementRefund(tx, parent, capture, 'ORGANIZER_REJECTION') : null;
+                await financialNotification(tx, `application:${id}:review`, {
+                    user_id: parent.payer, type: 'VENDOR_APPLICATION', related_event_id: event.id,
+                    related_vendor_application_id: id, related_payment_id: capture.payment_id,
+                    title: reject ? 'ใบสมัครไม่ได้รับอนุมัติ' : 'ใบสมัครได้รับอนุมัติ',
+                    message: reject ? body.rejectionReason : 'ระบบยืนยันสิทธิ์การใช้บูธของคุณแล้ว',
+                });
+                const app = await tx.vendor_applications.findUniqueOrThrow({ where: { id }, select: applicationSelect });
+                const application = await formatOrganizerApplication(tx, app, now);
+                return reject
+                    ? { status: 202, body: { data: { application, refund: formatRefundDto(refund) } } }
+                    : { status: 200, body: { data: application } };
+            },
+        });
     }
 
     async function cancelApplication({ userId, applicationId, idempotencyKey }) {
@@ -539,5 +634,6 @@ export function createVendorApplicationsService({ prisma }) {
         listMyApplicationsContract,
         getApplicationById,
         cancelApplication,
+        reviewApplication,
     };
 }

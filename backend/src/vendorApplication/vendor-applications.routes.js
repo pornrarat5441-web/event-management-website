@@ -9,6 +9,7 @@ import {
     applicationParamsSchema,
     listMyApplicationsQuerySchema,
     emptyBodySchema,
+    rejectionSchema,
 } from './vendor-applications.schemas.js';
 
 function parseRequest(schema, value) {
@@ -101,6 +102,22 @@ export function createContractVendorApplicationsRouter({
                 ? { ...result, data: { ...result.data, paymentSandboxEnabled } } : result);
         },
     );
+
+    for (const [action, schema] of [['approve', emptyBodySchema], ['reject', rejectionSchema]]) {
+        router.post(
+            `/:applicationId/${action}`, authenticate, requireRole('ORGANIZER'), requireIdempotencyKey,
+            validateBody(schema), async (req, res) => {
+                const { applicationId } = parseRequest(applicationParamsSchema, req.params);
+                if (action === 'reject' && !paymentSandboxEnabled) {
+                    throw new AppError(503, 'PAYMENT_PROVIDER_UNAVAILABLE', 'Payment sandbox is unavailable');
+                }
+                const result = await vendorApplicationsService.reviewApplication({
+                    userId: req.auth.user.id, applicationId, idempotencyKey: req.idempotencyKey, body: req.body, action,
+                });
+                res.status(result.status).json(result.body);
+            },
+        );
+    }
 
     // POST /api/vendor-applications/:applicationId/cancel
     router.post(

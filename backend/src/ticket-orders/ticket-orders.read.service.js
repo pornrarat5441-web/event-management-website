@@ -19,10 +19,12 @@ const orderSelect = {
     confirmed_at: true,
     paid_at: true,
     cancelled_at: true,
+    sandbox_fulfillment: { select: { refund: { select: { id: true, status: true, effect: true } } } },
 
     event_relation: {
         select: {
             title: true,
+            status: true,
             slug: true,
             cover_image_url: true,
             venue_name: true,
@@ -58,6 +60,7 @@ const orderSelect = {
                 select: {
                     id: true,
                     owner_user_id: true,
+                    admission_suspended_at: true,
                 },
             },
         },
@@ -158,7 +161,11 @@ function toOrderResponse(order, now) {
         paymentDueAt: toDate(order.payment_due_at),
 
         paymentId, paymentStatus, compensationPaymentIds,
-        canCancel: status === 'PENDING_PAYMENT' && !order.paid_at && !ticket && owned.length === attempts.length
+        eventStatus: order.event_relation.status,
+        admissionSuspended: Boolean(ticket?.admission_suspended_at || order.event_relation.status === 'CANCELLED'),
+        refundId: order.sandbox_fulfillment?.refund ? String(order.sandbox_fulfillment.refund.id) : null,
+        refundStatus: order.sandbox_fulfillment?.refund?.status ?? null,
+        canCancel: order.event_relation.status !== 'CANCELLED' && status === 'PENDING_PAYMENT' && !order.paid_at && !ticket && owned.length === attempts.length
             && !owned.some(row => sandboxEvidence(row) || (!row.sandbox && (row.status === 'PAID' || row.paid_at || row.provider_reference))),
 
         ticketId: ticket

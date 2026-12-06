@@ -44,12 +44,12 @@ async function updatePendingPayments(tx, parent, status, now) {
     });
 }
 
-export async function finishTicketOrder(tx, order, { cancel = false } = {}) {
+export async function finishTicketOrder(tx, order, { cancel = false, at } = {}) {
     if (order.status !== 'PENDING_PAYMENT') return { outcome: 'ALREADY_PROCESSED' };
 
     const parent = { ticket_order_id: order.id };
     await lockReservationPayments(tx, parent);
-    const now = new Date();
+    const now = at ?? new Date();
     const due = !order.payment_due_at || order.payment_due_at <= now;
     if (cancel ? due : !due) return { outcome: cancel ? 'DEADLINE_PASSED' : 'NOT_DUE' };
 
@@ -76,12 +76,12 @@ export async function finishTicketOrder(tx, order, { cancel = false } = {}) {
 }
 
 // Call only after locking Event, Booth, and the intended Application.
-export async function finishVendorHold(tx, app, booth, { cancel = false } = {}) {
+export async function finishVendorHold(tx, app, booth, { cancel = false, at } = {}) {
     if (app.status !== 'PENDING_PAYMENT') return { outcome: 'ALREADY_PROCESSED' };
 
     const parent = { vendor_application_id: app.id };
     await lockReservationPayments(tx, parent);
-    const now = new Date();
+    const now = at ?? new Date();
     const deadline = matchingDeadline(app, booth);
     if (!deadline) return anomaly('VENDOR_HOLD_MISMATCH');
     if (cancel && deadline <= now) return { outcome: 'DEADLINE_PASSED' };
