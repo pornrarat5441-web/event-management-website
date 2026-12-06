@@ -8,10 +8,14 @@ import { startChrome, waitFor } from './chrome-test-client.mjs';
 import { createBrowserScenario } from './seed-m2-browser.mjs';
 import { createOrganizerVendorBrowserScenario } from './seed-m3-browser.mjs';
 import { runOrganizerVendorBrowser } from './m3-organizer-vendor-browser.mjs';
+import { createReservationBrowserScenario } from './seed-m4-browser.mjs';
+import { runReservationBrowser } from './m4-reservation-browser.mjs';
 
 const [runDirectory, apiPort, vitePort, browserPort, suite = 'm2'] = process.argv.slice(2);
 const prisma = await connectLocalTestDatabase();
-const seed = suite === 'm3' ? createOrganizerVendorBrowserScenario : createBrowserScenario;
+const seed = {
+    m2: createBrowserScenario, m3: createOrganizerVendorBrowserScenario, m4: createReservationBrowserScenario,
+}[suite];
 const { fixture, cleanup } = await seed(prisma).catch(async error => {
     await prisma.$disconnect();
     throw error;
@@ -23,7 +27,10 @@ const cancellationKeys = [];
 const observedQr = new Set();
 const favoriteMethods = [];
 const eventReads = new Map();
-const browserControls = { failPath: null, losePublicationResponse: false, publicationKeys: [], reads: new Map() };
+const browserControls = {
+    failPath: null, losePublicationResponse: false, publicationKeys: [], reads: new Map(),
+    loseVendorReservation: false, vendorReservationKeys: [], paymentWrites: 0, deferredRead: null,
+};
 let loseBookingResponse = false;
 let failDiscovery = false;
 let failFavorite;
@@ -33,7 +40,9 @@ let orderReads = 0;
 
 const gateway = createServer(async (incoming, response) => {
     const path = incoming.url;
-    if (suite === 'm3' && browserControls.failPath === path) {
+    const deferred = browserControls.deferredRead;
+    if (deferred?.path === path && incoming.method === 'GET') await deferred.ready;
+    if (browserControls.failPath === path) {
         incoming.resume();
         response.writeHead(503, { 'Content-Type': 'application/json' }).end('{}');
         return;
@@ -72,6 +81,9 @@ const gateway = createServer(async (incoming, response) => {
 
     const isBooking = path === '/api/ticket-orders' && incoming.method === 'POST';
     const isPublication = /^\/api\/organizer\/events\/\d+\/publish$/.test(path) && incoming.method === 'POST';
+    const isVendorBooking = path === '/api/vendor-applications' && incoming.method === 'POST';
+    if (isVendorBooking) browserControls.vendorReservationKeys.push(incoming.headers['idempotency-key']);
+    if (path === '/api/payments' && incoming.method === 'POST') browserControls.paymentWrites++;
     if (isPublication) browserControls.publicationKeys.push(incoming.headers['idempotency-key']);
     const isTicketDetail = /^\/api\/tickets\/\d+$/.test(path);
     const headers = { ...incoming.headers };
@@ -82,7 +94,13 @@ const gateway = createServer(async (incoming, response) => {
         port: api ? apiPort : vitePort,
         method: incoming.method, path, headers,
     }, upstream => {
-        if (suite === 'm3' && api) browserControls.reads.set(path, upstream.statusCode);
+        if (suite !== 'm2' && api) browserControls.reads.set(path, upstream.statusCode);
+        if (isVendorBooking && browserControls.loseVendorReservation && upstream.statusCode === 201) {
+            browserControls.loseVendorReservation = false;
+            upstream.resume();
+            upstream.once('end', () => response.writeHead(502, { 'Content-Type': 'application/json' }).end('{}'));
+            return;
+        }
         if (isPublication && browserControls.losePublicationResponse && upstream.statusCode === 200) {
             browserControls.losePublicationResponse = false;
             upstream.resume();
@@ -249,8 +267,9 @@ async function runBrowser() {
         }
     }
 
-    if (suite === 'm3') {
-        await runOrganizerVendorBrowser({
+    if (suite !== 'm2') {
+        const runSuite = suite === 'm3' ? runOrganizerVendorBrowser : runReservationBrowser;
+        await runSuite({
             chrome, fixture, prisma, browserControls, go, text, route, click, button, field, login, logout, openWithinApp,
         });
         return;

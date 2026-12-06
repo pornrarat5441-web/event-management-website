@@ -4,8 +4,8 @@ set -euo pipefail
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 mode=${1:-all}
 case "$mode" in
-    integration|browser|m3-browser|all) ;;
-    *) printf 'Usage: %s [integration|browser|m3-browser|all]\n' "$0" >&2; exit 2 ;;
+    integration|browser|m3-browser|m4-browser|upgrade|all) ;;
+    *) printf 'Usage: %s [integration|browser|m3-browser|m4-browser|upgrade|all]\n' "$0" >&2; exit 2 ;;
 esac
 
 run_dir=$(mktemp -d /tmp/eventhub-m2.XXXXXX)
@@ -56,11 +56,23 @@ test_url="postgresql://eventhub_fixture@127.0.0.1:$pg_port/eventhub_test"
 umask 077
 printf 'TEST_DATABASE_URL=%s\n' "$test_url" > .env.test
 
+if [ "$mode" = upgrade ]; then
+    migration=20261206021500_reservation_integrity
+    mv "prisma/migrations/$migration" "$run_dir/$migration"
+    npx --no-install prisma migrate deploy --config prisma.test.config.ts
+    psql -X -v ON_ERROR_STOP=1 -h "$run_dir/socket" -p "$pg_port" -U eventhub_fixture -d eventhub_test -f integration/seed-m4-upgrade.sql
+    mv "$run_dir/$migration" "prisma/migrations/$migration"
+fi
+
 npx --no-install prisma validate --config prisma.test.config.ts
 npx --no-install prisma generate --config prisma.test.config.ts
 npx --no-install prisma migrate deploy --config prisma.test.config.ts
 npx --no-install prisma migrate status --config prisma.test.config.ts
 npx --no-install prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code --config prisma.test.config.ts
+
+if [ "$mode" = upgrade ]; then
+    psql -X -v ON_ERROR_STOP=1 -h "$run_dir/socket" -p "$pg_port" -U eventhub_fixture -d eventhub_test -f integration/assert-m4-upgrade.sql
+fi
 
 if [ "$mode" = integration ] || [ "$mode" = all ]; then
     env NODE_ENV=test PAYMENT_WEBHOOK_SECRET= npm test
@@ -68,8 +80,10 @@ if [ "$mode" = integration ] || [ "$mode" = all ]; then
     npx --no-install vitest run --config vitest.integration.config.js
 fi
 
-if [ "$mode" != integration ]; then
-    NODE_ENV=test PORT="$api_port" FRONTEND_URL="http://127.0.0.1:$browser_port" DATABASE_URL="$test_url" \
+if [ "$mode" != integration ] && [ "$mode" != upgrade ]; then
+    worker=false
+    if [ "$mode" = m4-browser ]; then worker=true; fi
+    NODE_ENV=test RESERVATION_WORKER_ENABLED="$worker" RESERVATION_SWEEP_INTERVAL_MS=300 PORT="$api_port" FRONTEND_URL="http://127.0.0.1:$browser_port" DATABASE_URL="$test_url" \
         JWT_ACCESS_SECRET="$(openssl rand -hex 32)" JWT_ISSUER=eventhub-m2 JWT_AUDIENCE=eventhub-m2 \
         SMTP_HOST=127.0.0.1 SMTP_PORT=1 SMTP_SECURE=false SMTP_USER=fixture SMTP_PASS=fixture \
         MAIL_FROM=fixture@example.invalid PASSWORD_RESET_URL="http://127.0.0.1:$browser_port/reset-password" \
@@ -89,5 +103,6 @@ if [ "$mode" != integration ]; then
 
     suite=m2
     if [ "$mode" = m3-browser ]; then suite=m3; fi
+    if [ "$mode" = m4-browser ]; then suite=m4; fi
     node "$run_dir/backend/integration/m2-browser.mjs" "$run_dir" "$api_port" "$vite_port" "$browser_port" "$suite"
 fi

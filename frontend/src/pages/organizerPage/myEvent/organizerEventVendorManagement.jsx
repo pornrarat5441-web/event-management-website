@@ -61,7 +61,7 @@ function ApplicationList({ event }) {
                 <article className="min-w-0 space-y-2 rounded-2xl bg-white p-5 shadow" key={application.id}>
                   <h2 className="break-words text-xl font-bold">{application.shopName}</h2>
                   <p>บูธ {application.boothCode} · {statuses[application.status]}</p>
-                  <p>{money.format(application.amount)} · {displayDate(application.createdAt)}</p>
+                  <p>{application.amount == null ? "ไม่ทราบยอดเดิม" : money.format(application.amount)} · {displayDate(application.createdAt)}</p>
                   {application.paymentStatus && <p>การชำระเงิน · {financialStatuses[application.paymentStatus]}</p>}
                   {application.refundStatus && <p>การคืนเงิน · {financialStatuses[application.refundStatus]}</p>}
                   <button className="text-indigo-800 underline" type="button" aria-expanded={selected === application.id}

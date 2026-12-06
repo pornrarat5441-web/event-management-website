@@ -62,15 +62,6 @@ export async function getVendorCategories(signal) {
     return result.data;
 }
 
-export async function getVendorApplicationsDetail(authenticatedFetch, signal) {
-    const response = await authenticatedFetch('/api/vendor/applications', { signal });
-    const result = await response.json().catch(() => null);
-    if (!response.ok || !Array.isArray(result)) {
-        throw new Error('โหลดรายการจองบูธไม่สำเร็จ');
-    }
-    return result;
-}
-
 export async function getMyVendorProducts(authenticatedFetch, { page = 1, isActive, signal } = {}) {
     const params = new URLSearchParams({ page, pageSize: 12 });
     if (isActive !== undefined) {

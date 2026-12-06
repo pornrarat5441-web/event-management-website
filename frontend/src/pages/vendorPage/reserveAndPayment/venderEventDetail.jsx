@@ -1,16 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 
 import { useAuth } from '../../../api/AuthProvider.jsx';
 import { getEventDetail } from '../../../api/eventDetailApi.js';
 import {
-    cancelVendorApplication,
     createVendorApplication,
     getEventBooths,
-    getMyVendorApplications,
-    getVendorApplication,
 } from '../../../api/vendorBoothApi.js';
 
+import { readReservationRequest, requestRetentionMs, saveReservationRequest } from '../vendorReservationStorage.js';
 import '../../event-detail.css';
 
 const dateFormatter = new Intl.DateTimeFormat('th-TH', {
@@ -49,25 +47,6 @@ const boothStatusClasses = {
     REFUND_HOLD: 'bg-orange-100 text-orange-800 border-orange-200',
     UNAVAILABLE: 'bg-rose-100 text-rose-700 border-rose-200',
 };
-
-const applicationStatusLabels = {
-    PENDING_PAYMENT: 'รอชำระเงิน',
-    PAYMENT_EXPIRED: 'หมดเวลาชำระเงิน',
-    PAID_PENDING_REVIEW: 'ชำระแล้ว รอผู้จัดตรวจสอบ',
-    CONFIRMED: 'อนุมัติแล้ว',
-    REJECTED: 'ไม่ผ่านการพิจารณา',
-    CANCELLED: 'ยกเลิกแล้ว',
-};
-
-function formatCountdown(targetIso, nowMs) {
-    if (!targetIso) return null;
-    const diff = Date.parse(targetIso) - nowMs;
-    if (Number.isNaN(diff) || diff <= 0) return '00:00';
-    const totalSeconds = Math.floor(diff / 1000);
-    const minutes = Math.floor(totalSeconds / 60);
-    const seconds = totalSeconds % 60;
-    return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
-}
 
 // ========================================
 // ร้านค้าและสินค้าภายในงาน (เหมือน event-detail.jsx)
@@ -159,146 +138,6 @@ function EventShops({ shops }) {
 }
 
 // ========================================
-// สถานะการชำระเงินและการถือบูธ
-// ========================================
-function VendorPaymentPanel({
-    application,
-    paymentError,
-    actionBusy,
-    onRefreshStatus,
-    onCancelApplication,
-}) {
-    const [nowMs, setNowMs] = useState(() => Date.now());
-    const countdown = formatCountdown(
-        application.paymentDueAt,
-        nowMs,
-    );
-
-    useEffect(() => {
-        if (application.status !== 'PENDING_PAYMENT') return undefined;
-        const timer = setInterval(() => setNowMs(Date.now()), 1000);
-        return () => clearInterval(timer);
-    }, [application.status]);
-
-    const isPaid =
-        application.status === 'PAID_PENDING_REVIEW' ||
-        application.status === 'CONFIRMED';
-
-    const isExpired =
-        application.status === 'PAYMENT_EXPIRED' ||
-        (application.status === 'PENDING_PAYMENT' && countdown === '00:00');
-
-    return (
-        <section
-            id="vendor-payment-section"
-            className="rounded-2xl border border-indigo-200 bg-indigo-50/70 p-6"
-            aria-labelledby="vendor-payment-title"
-        >
-            <div className="flex flex-wrap items-start justify-between gap-4">
-                <div>
-                    <h2 id="vendor-payment-title" className="text-xl font-bold text-slate-900">
-                        การชำระเงินค่าบูธ {application.boothCode}
-                    </h2>
-                    <p className="mt-1 text-sm text-slate-600">
-                        ร้าน {application.shopName} · สถานะใบสมัคร:{' '}
-                        <span className="font-semibold text-indigo-900">
-                            {applicationStatusLabels[application.status] || application.status}
-                        </span>
-                    </p>
-                </div>
-
-                <div className="text-right">
-                    <p className="text-xs text-slate-500">ยอดที่ต้องชำระ</p>
-                    <p className="text-2xl font-bold text-indigo-700">
-                        {moneyFormatter.format(application.amount)}
-                    </p>
-                </div>
-            </div>
-
-            {isPaid && (
-                <div className="mt-5 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-900">
-                    <p className="font-semibold">
-                        ชำระเงินสำเร็จแล้ว!
-                    </p>
-                    <p className="mt-1 text-sm">
-                        ใบสมัครจองบูธ {application.boothCode} ถูกส่งให้ผู้จัดงานตรวจสอบแล้ว
-                        สามารถติดตามผลการอนุมัติได้ที่หน้ารายการจองของคุณ
-                    </p>
-                    <Link
-                        to={`/vendors/${application.vendorProfileId}/reservation`}
-                        className="eh-primary mt-4 inline-flex"
-                    >
-                        ดูรายการจองของฉัน
-                    </Link>
-                </div>
-            )}
-
-            {!isPaid && isExpired && (
-                <div className="mt-5 rounded-xl border border-rose-200 bg-rose-50 p-4 text-rose-900">
-                    <p className="font-semibold">หมดเวลาการชำระเงิน</p>
-                    <p className="mt-1 text-sm">
-                        รายการนี้พ้นกำหนดถือบูธแล้ว โปรดตรวจสอบรายการบูธล่าสุดก่อนจองอีกครั้ง
-                    </p>
-                </div>
-            )}
-
-            {application.status === 'PENDING_PAYMENT' && !isExpired && (
-                <div className="mt-5">
-                    <div className="space-y-3 text-sm text-slate-700">
-                        {countdown && (
-                            <p className="text-base">
-                                เวลาถือบูธคงเหลือ{' '}
-                                <span className="font-mono text-lg font-bold text-amber-700">
-                                    {countdown}
-                                </span>{' '}
-                                นาที
-                            </p>
-                        )}
-
-                        {application.paymentDueAt && (
-                            <p>
-                                ครบกำหนด:{' '}
-                                {dateFormatter.format(new Date(application.paymentDueAt))}
-                            </p>
-                        )}
-
-                        <p className="text-slate-600">
-                            การชำระเงินค่าบูธปิดชั่วคราว คุณยังตรวจสอบสถานะหรือยกเลิกการถือบูธได้
-                        </p>
-
-                        {paymentError && (
-                            <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-rose-700">
-                                {paymentError}
-                            </p>
-                        )}
-
-                        <div className="flex flex-wrap gap-3 pt-2">
-                            <button
-                                type="button"
-                                onClick={onRefreshStatus}
-                                disabled={actionBusy}
-                                className="rounded-xl border border-indigo-300 bg-white px-4 py-2 text-sm font-medium text-indigo-700 hover:bg-indigo-50 disabled:opacity-50"
-                            >
-                                ตรวจสอบสถานะใบสมัคร
-                            </button>
-
-                            <button
-                                type="button"
-                                onClick={onCancelApplication}
-                                disabled={actionBusy}
-                                className="rounded-xl border border-rose-300 bg-white px-4 py-2 text-sm font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-50"
-                            >
-                                ยกเลิกการจองบูธ
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            )}
-        </section>
-    );
-}
-
-// ========================================
 // ส่วนเลือกบูธและส่งคำขอจองบูธ
 // ========================================
 function BoothBookingSection({
@@ -308,7 +147,6 @@ function BoothBookingSection({
     boothsError,
     boothControls,
     onReloadBooths,
-    myApplications,
     user,
     authenticatedFetch,
 }) {
@@ -317,24 +155,15 @@ function BoothBookingSection({
     const [submitError, setSubmitError] = useState('');
     const [submitting, setSubmitting] = useState(false);
 
-    const [activeApp, setActiveApp] = useState(null);
-    const [paymentError, setPaymentError] = useState('');
-    const [actionBusy, setActionBusy] = useState(false);
+    const navigate = useNavigate();
+    const key = `eventhub:vendor-book:${user.id}:${event.id}`;
+    const [pending, setPending] = useState(() => readReservationRequest(key));
+    const inFlight = useRef(false);
 
-    // เก็บ Idempotency-Key ต่อความตั้งใจกด 1 ครั้ง (สำหรับ retry หาก network หลุด)
-    const applyKeyRef = useRef(null);
-    const cancelKeyRef = useRef(null);
-
-    // ถ้ามีใบสมัครที่กำลังรอชำระเงินของงานนี้อยู่แล้ว ให้แสดงขึ้นมาอัตโนมัติ
-    useEffect(() => {
-        if (activeApp) return;
-        const pending = myApplications.find(
-            (app) => app.status === 'PENDING_PAYMENT' && app.paymentDueAt,
-        );
-        if (pending) {
-            setActiveApp(pending);
-        }
-    }, [myApplications, activeApp]);
+    function retain(request) {
+        setPending(request);
+        saveReservationRequest(key, request);
+    }
 
     const { filters, zones, totalPages, change } = boothControls;
     const selectedBooth = booths.find(booth => booth.id === selectedBoothId) ?? null;
@@ -353,88 +182,38 @@ function BoothBookingSection({
 
     async function handleBookBooth(e) {
         e.preventDefault();
-        if (!selectedBooth?.canBook || submitting) return;
+        if (inFlight.current || (!pending && !selectedBooth?.canBook)) return;
+        const age = pending ? Date.now() - pending.createdAt : 0;
+        if (pending && (!Number.isFinite(age) || age < 0 || age >= requestRetentionMs)) {
+            const profileId = pending.profileId;
+            retain(null);
+            setSubmitError('หมดเวลาตรวจสอบคำขอเดิม กรุณาดูประวัติการจองก่อนเริ่มใหม่');
+            if (profileId) navigate(`/vendors/${profileId}/history?eventId=${event.id}`);
+            return;
+        }
 
+        const request = pending ?? {
+            eventId: event.id, boothId: selectedBooth.id, applicationMessage: applicationMessage.trim(),
+            idempotencyKey: crypto.randomUUID(), createdAt: Date.now(),
+        };
+        inFlight.current = true;
         setSubmitError('');
         setSubmitting(true);
-
-        const message = applicationMessage.trim();
-        if (applyKeyRef.current?.boothId !== selectedBooth.id || applyKeyRef.current.message !== message) {
-            applyKeyRef.current = { boothId: selectedBooth.id, message, key: crypto.randomUUID() };
-        }
-
+        retain(request);
         try {
-            const createdApp = await createVendorApplication(authenticatedFetch, {
-                eventId: event.id,
-                boothId: selectedBooth.id,
-                applicationMessage: message,
-                idempotencyKey: applyKeyRef.current.key,
-            });
-
-            applyKeyRef.current = null;
-            setActiveApp(createdApp);
-            setSelectedBoothId(null);
-            setApplicationMessage('');
-            onReloadBooths();
-
-            setTimeout(() => {
-                document
-                    .getElementById('vendor-payment-section')
-                    ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-            }, 100);
+            const app = await createVendorApplication(authenticatedFetch, request);
+            retain(null);
+            navigate(`/vendors/${app.vendorProfileId}/reservation?applicationId=${app.id}`);
         } catch (err) {
-            if (err.status >= 400 && err.status < 500 && err.code !== 'REQUEST_IN_PROGRESS') {
-                applyKeyRef.current = null;
+            if ([400, 403, 404, 415, 422].includes(err.status)
+                || (err.status === 409 && err.code !== 'REQUEST_IN_PROGRESS')) {
+                retain(null);
             }
             setSubmitError(err.message || 'จองบูธไม่สำเร็จ');
-            if (['BOOTH_UNAVAILABLE', 'BOOKING_NOT_OPEN', 'VENDOR_CATEGORY_NOT_ALLOWED'].includes(err.code)) {
-                onReloadBooths();
-            }
+            if (['BOOTH_UNAVAILABLE', 'BOOKING_NOT_OPEN', 'VENDOR_CATEGORY_NOT_ALLOWED'].includes(err.code)) onReloadBooths();
         } finally {
+            inFlight.current = false;
             setSubmitting(false);
-        }
-    }
-
-    async function handleRefreshStatus() {
-        if (!activeApp?.id || actionBusy) return;
-        setActionBusy(true);
-        setPaymentError('');
-        try {
-            const latest = await getVendorApplication(authenticatedFetch, activeApp.id);
-            setActiveApp(latest);
-            onReloadBooths();
-        } catch (err) {
-            setPaymentError(err.message || 'ตรวจสอบสถานะไม่สำเร็จ');
-        } finally {
-            setActionBusy(false);
-        }
-    }
-
-    async function handleCancelApplication() {
-        if (!activeApp?.id || actionBusy) return;
-        setActionBusy(true);
-        setPaymentError('');
-
-        if (!cancelKeyRef.current) {
-            cancelKeyRef.current = crypto.randomUUID();
-        }
-
-        try {
-            const cancelled = await cancelVendorApplication(
-                authenticatedFetch,
-                activeApp.id,
-                cancelKeyRef.current,
-            );
-            cancelKeyRef.current = null;
-            setActiveApp(cancelled);
-            onReloadBooths();
-        } catch (err) {
-            if (err.code !== 'REQUEST_IN_PROGRESS') {
-                cancelKeyRef.current = null;
-            }
-            setPaymentError(err.message || 'ยกเลิกการจองไม่สำเร็จ');
-        } finally {
-            setActionBusy(false);
         }
     }
 
@@ -477,15 +256,13 @@ function BoothBookingSection({
                 </div>
             </div>
 
-            {activeApp && (
-                <VendorPaymentPanel
-                    application={activeApp}
-                    paymentError={paymentError}
-                    actionBusy={actionBusy}
-                    onRefreshStatus={handleRefreshStatus}
-                    onCancelApplication={handleCancelApplication}
-                />
+            {pending && (
+                <form onSubmit={handleBookBooth} className="space-y-3 rounded-xl border bg-white p-4">
+                    <p>มีคำขอจองบูธที่ยังต้องตรวจสอบผล</p>
+                    <button type="submit" disabled={submitting} className="eh-primary">ตรวจสอบผลการจองเดิม</button>
+                </form>
             )}
+            {submitError && <p role="alert" className="text-red-700">{submitError}</p>}
 
             {!bookingOpen && (
                 <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
@@ -524,7 +301,7 @@ function BoothBookingSection({
                 <div className="ed-grid">
                     {booths.map((booth) => {
                         const isAvailable = booth.canBook;
-                        const canSelect = isVendor && bookingOpen && isAvailable;
+                        const canSelect = isVendor && bookingOpen && isAvailable && !pending;
                         const isSelected = selectedBoothId === booth.id;
 
                         return (
@@ -618,7 +395,7 @@ function BoothBookingSection({
             )}
 
             {/* ฟอร์มยืนยันการเลือกบูธ */}
-            {selectedBooth?.canBook && isVendor && bookingOpen && (
+            {!pending && selectedBooth?.canBook && isVendor && bookingOpen && (
                 <form
                     onSubmit={handleBookBooth}
                     className="rounded-2xl border border-indigo-200 bg-white p-6 shadow-sm"
@@ -654,15 +431,6 @@ function BoothBookingSection({
                             className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-indigo-500 focus:outline-none"
                         />
                     </div>
-
-                    {submitError && (
-                        <p
-                            role="alert"
-                            className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-700"
-                        >
-                            {submitError}
-                        </p>
-                    )}
 
                     <div className="mt-5 flex flex-wrap items-center gap-3">
                         <button
@@ -700,7 +468,6 @@ function VendorDetails({
     boothsError,
     boothControls,
     onReloadBooths,
-    myApplications,
     user,
     authenticatedFetch,
 }) {
@@ -819,7 +586,6 @@ function VendorDetails({
                 boothsError={boothsError}
                 boothControls={boothControls}
                 onReloadBooths={onReloadBooths}
-                myApplications={myApplications}
                 user={user}
                 authenticatedFetch={authenticatedFetch}
             />
@@ -842,8 +608,6 @@ function VendorDetailPage({ slug }) {
     const [boothsLoading, setBoothsLoading] = useState(false);
     const [boothsError, setBoothsError] = useState('');
     const [boothReloadTick, setBoothReloadTick] = useState(0);
-
-    const [myApplications, setMyApplications] = useState([]);
 
     useEffect(() => {
         const controller = new AbortController();
@@ -897,26 +661,6 @@ function VendorDetailPage({ slug }) {
         return () => controller.abort();
     }, [eventId, boothReloadTick, authenticatedFetch, filters]);
 
-    useEffect(() => {
-        if (!eventId || user?.role !== 'VENDOR') return undefined;
-        const controller = new AbortController();
-
-        getMyVendorApplications(authenticatedFetch, {
-            eventId,
-            signal: controller.signal,
-        })
-            .then((res) => {
-                if (!controller.signal.aborted) {
-                    setMyApplications(res.data);
-                }
-            })
-            .catch(() => {
-                // ignore if unable to fetch existing applications
-            });
-
-        return () => controller.abort();
-    }, [eventId, user?.role, authenticatedFetch, boothReloadTick]);
-
     const handleReloadBooths = useCallback(() => {
         setBoothReloadTick((n) => n + 1);
     }, []);
@@ -961,8 +705,7 @@ function VendorDetailPage({ slug }) {
                     boothsLoading={boothsLoading}
                     boothsError={boothsError}
                     onReloadBooths={handleReloadBooths}
-                    myApplications={myApplications}
-                    user={user}
+                        user={user}
                     authenticatedFetch={authenticatedFetch}
                 />
             )}
@@ -972,5 +715,6 @@ function VendorDetailPage({ slug }) {
 
 export default function VenderEventDetail() {
     const { slug } = useParams();
-    return <VendorDetailPage key={slug} slug={slug} />;
+    const { user } = useAuth();
+    return <VendorDetailPage key={`${user.id}:${slug}`} slug={slug} />;
 }

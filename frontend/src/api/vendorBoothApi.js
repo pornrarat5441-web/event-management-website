@@ -141,43 +141,6 @@ export async function cancelVendorApplication(
     return result.data;
 }
 
-export async function createVendorPayment(
-    authenticatedFetch,
-    { vendorApplicationId, idempotencyKey },
-) {
-    const response = await authenticatedFetch('/api/payments', {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-            'Idempotency-Key': idempotencyKey,
-        },
-        body: JSON.stringify({
-            vendorApplicationId: String(vendorApplicationId),
-        }),
-    });
-
-    const result = await response.json().catch(() => null);
-    if (!response.ok || !result?.data?.id) {
-        const messages = {
-            401: 'กรุณาเข้าสู่ระบบใหม่อีกครั้ง',
-            403: 'บัญชีนี้ไม่มีสิทธิ์ชำระเงินรายการนี้',
-            404: 'ไม่พบใบจองบูธ',
-            409: result?.error === 'RESERVATION_EXPIRED'
-                ? 'หมดเวลาการถือบูธแล้ว กรุณาเลือกบูธใหม่อีกครั้ง'
-                : result?.error === 'PAYMENT_ALREADY_PAID'
-                    ? 'ใบจองนี้ชำระเงินเรียบร้อยแล้ว'
-                    : 'ไม่สามารถสร้างรายการชำระเงินได้ในสถานะนี้',
-            503: 'ระบบชำระเงินไม่พร้อมให้บริการชั่วคราว กรุณาลองใหม่',
-        };
-        throw buildApiError(
-            response,
-            result,
-            messages[response.status] || 'สร้างรายการชำระเงินไม่สำเร็จ',
-        );
-    }
-    return result.data;
-}
-
 export async function getPaymentStatus(authenticatedFetch, paymentId, signal) {
     const response = await authenticatedFetch(
         `/api/payments/${encodeURIComponent(paymentId)}`,
