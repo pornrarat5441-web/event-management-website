@@ -1,6 +1,6 @@
 # EventHub database rollout plan
 
-Status **Dedicated Demo provisioned. Rollout awaits execution approval.** Original, Review and Shadow remain outside the demo. Original and Review were inspected and backed up read-only. Their public application schemas were restored locally in a protected cluster. The new Neon project was created under separate authorization. [Backup runbook](database-backup-recovery-runbook.md)
+Status **Exact Demo rollout authorized. Restricted roles verified. Migrations await the Render identity.** Original, Review and Shadow remain outside the demo. The two historical archives and their protected local restore evidence are retained. [Backup runbook](database-backup-recovery-runbook.md)
 
 ## Exact Demo execution approval
 
@@ -10,11 +10,11 @@ Status **Dedicated Demo provisioned. Rollout awaits execution approval.** Origin
 | Organization and plan | `org-aged-snow-86135863`, Free |
 | Project | `eventhub-zero-demo`, `soft-glade-06808763`, AWS Singapore, PostgreSQL 18 |
 | Root branch | `production`, `br-withered-sky-bi6pxma7`, default, no parent |
-| Database | `eventhub_demo`, ID `155379`, owner `eventhub_demo_owner`, empty `public` catalog |
+| Database | `eventhub_demo`, Neon ID `155379`, SQL catalog OID `16397`, owner `eventhub_demo_owner`, empty `public` catalog |
 | Direct endpoint | `ep-divine-salad-biw2k2n0.c-5.ap-southeast-1.aws.neon.tech:5432`, TLS 1.3 with hostname verified |
 | Runtime database fingerprint | `8ebff7f2620cc2f5396c3d00ae172e00b6af3b6e27e8aaa01fe8b02da7f4af4f` |
 
-Request authorization to apply all eight repository migrations from RC1, create restricted SQL roles `eventhub_demo_runtime` and `eventhub_operator_demo`, install the additive `hosted_demo` control schema with its marker disabled, and provision the repository's synthetic demo fixtures in this database. Record migration history, zero Prisma drift and restricted privileges before deployment. Complete the E06 identity manifest using the assigned Render service ID and approved origin before running the owner commands. Render creation, external mail and Hosted Sandbox activation have their own target preconditions. [Hosted Sandbox runbook](hosted-sandbox-operator-runbook.md)
+MAIN authorized all eight RC1 migrations, the restricted roles `eventhub_demo_runtime` and `eventhub_operator_demo`, the additive `hosted_demo` control schema with its marker disabled and the repository's synthetic fixtures. Both restricted roles have been created and authenticated against the exact direct TLS endpoint. Prisma reports eight pending migrations and Release Preflight reports `MIGRATION_HISTORY_MISSING`. The existing owner commands validate the full manifest, including the assigned Render Service ID and approved HTTPS origin, before connecting. Record migration history, zero Prisma drift, required catalog objects, restricted grants and fixture integrity after completing the remaining steps. [Hosted Sandbox runbook](hosted-sandbox-operator-runbook.md)
 
 | Starting target | Exact pending migration directories |
 | --- | --- |

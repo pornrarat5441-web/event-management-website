@@ -32,6 +32,23 @@ node --input-type=module -e 'import { databaseFingerprint } from "./src/config/r
 
 ## Rollout and target verification
 
+### RC1 service creation approval
+
+The owner approved the pinned RC1 source and exact dedicated Neon rollout. The Render workspace ID, GitHub repository linkage, quota and authorization for the cloud creation still need confirmation. The E06 owner commands require the assigned service ID and origin, so reserve and verify the service identity before the guarded database rollout. [Exact Demo target](database-rollout-plan.md#exact-demo-execution-approval)
+
+| Item | Proposed creation and deployment scope |
+| --- | --- |
+| Workspace | Owner-selected Hobby workspace with sufficient free build and runtime quota, no payment method and no paid add-ons |
+| Service | One `eventhub-zero-demo` Web Service, Node, Singapore, `plan: free`, `autoDeployTrigger: off` |
+| Source | Private GitHub repo `pornrarat5441-web/event-management-website`, branch `feat/agent-final-integration`, pinned RC1 `44e6d7b986ca5b9f6ae7e54d50bb084274df76d9` |
+| Build and runtime | Existing build and start commands from `render.yaml`, one instance, root directory empty, health check `/api/health/ready`, Render HTTPS subdomain |
+| Bootstrap | Creation can start the initial build from the verified branch tip. Keep runtime secrets unset and the financial and SMTP modes disabled. A bootstrap build does not establish application readiness. |
+| Configured deploy | After exact cloud identity, authorized DB rollout and protected configuration, manually deploy the same pinned commit and verify the deployed SHA. |
+
+The API has a paid default instance if the plan is omitted. Set the Free plan explicitly and verify it in the service record. If connector setup is unavailable, the owner can sign in to the selected Render workspace and authorize the existing GitHub repo. If service creation must use the Dashboard, use **New → Web Service**, select the pinned branch, choose Node, Singapore and Free, disable automatic deployment, and use the build/start/health settings above after confirming the initial deployment scope. Record the assigned `srv-…` identifier and HTTPS origin. [Render Free](https://render.com/docs/free) · [Create Service API](https://api-docs.render.com/reference/create-service) · [Render deploys](https://render.com/docs/deploys)
+
+### Runtime rollout
+
 1. Confirm owner execution approval, the exact new demo endpoint and zero-cost constraints. Do not use provider trial credits that require a paid subscription. Use a Render workspace without a payment method or paid add-ons. Check build/bandwidth quota and authorized repo linkage.
 2. Use the [database rollout plan](database-rollout-plan.md) from an authorized Mac. Verify release schema against the direct synthetic endpoint and apply migrations manually using the dedicated migration credential. Render Free has no one-off jobs or remote shell. Never inject the migration role into the running app.
 3. Approve push and manual deploy by commit. After verifying the assigned HTTPS URL, supply the origin/reset paths and protected settings. Check that the deployed commit and site match the approval.
