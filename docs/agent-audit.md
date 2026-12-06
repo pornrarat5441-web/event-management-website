@@ -336,3 +336,36 @@ Checkpoint เริ่ม `f5f8807` หลัง M1. หลักฐานใ�
 - Publication ล็อก advisory key ตาม user/method/path/key ก่อน event row จากนั้นตรวจ readiness, update และเก็บ response ใน transaction เดียว. Replays ตรวจ actor/ownership ภายใน transaction. Booking ตั๋วใน M2 ใช้ event lock เดียวกัน จึง serialize กับการ publish. Booth application ยังใช้ booth lock เดิมและตรวจ server time อีกครั้งหลังได้ lock. Cross-domain lock order และ release worker ยังเป็นงาน M4.
 - Organizer reads แสดง projected status พร้อม stored status. การค้นหา รายการบูธ การจอง และ readiness ของงานตรวจความสัมพันธ์ของประเภทบูธ โซน และใบสมัครที่ถือบูธ เพื่อกันข้อมูลที่ผูกผิดอีเวนต์. Hold ที่จองซ้ำต้องอ้างถึงงานและบูธเดิมและไม่มีหลักฐานชำระ. Refund ที่เสร็จแล้วต้องมีการปล่อย physical booth ก่อนจองใหม่. หลักฐานครอบคลุม static/read behavior และธุรกรรมที่ระบุ. Schema 30 models และ migrations 3 รายการเดิม.
 - Vendor application amount ยังอ่านจาก `booth_types.price`. Payment attempt service เดิมอ้างราคานั้นตอนสร้าง attempt ส่วน M3 ปิด initiation. งาน M4/M5 ต้องกำหนด immutable amount snapshot และ lock graph. Legacy `GET /api/vendor/applications` ยังมี caller ใน `vendorReserve.jsx`, `vendorHistory.jsx`, `vendorPayment.jsx` ผ่าน `getVendorApplicationsDetail`. ต้องย้าย raw nested booth/event/payments/refunds และสถานะ projected ไปยัง canonical APIs โดยรักษา UI state กับ C19.
+
+## M4 — Reservation & Expiration
+
+ฐานตรวจคือ M3 checkpoint `542f80e9015d877cd03f9865a67b0de3bfddcd5d` บน `feat/agent-final-integration`. งานระหว่างทำที่กู้มา, implementation commits และคำสั่งพร้อมผลอยู่ใน [agent-progress.md](agent-progress.md#m4--reservation--expiration). หลักเกณฑ์มาจาก D01–D06 และ C19 ใน [agent-decisions.md](agent-decisions.md).
+
+| Requirement | ก่อน M4 | หลัง M4 | หลักฐานและขอบเขต |
+| --- | --- | --- | --- |
+| R09 / R11 Vendor discovery, hold และ cancellation | Partially implemented | Complete and verified สำหรับ reservation lifecycle ที่อนุมัติใน M4 | การค้นหาและจองใช้เงื่อนไข category/window/price ร่วมกัน. PostgreSQL ตรวจหนึ่ง hold ต่อบูธ, การจองหลายบูธ, stale release, rollback และ idempotency. Chrome ตรวจ canonical history, cancellation, reload และ retry. T27/T30/T32–T35/T52 |
+| T18–T25 / T31 Visitor booking | Partially implemented ในส่วน persistent expiry | Complete and verified สำหรับ booking/cancellation/expiration ที่อนุมัติใน M4 | Event lock เดิมคุมความจุทุก Ticket Type. Worker เปลี่ยน PENDING_PAYMENT เป็น EXPIRED พร้อม attempts ที่เข้าเกณฑ์. Real PG ตรวจ free issuance, ความจุ, ownership และ concurrent requests. Chrome ตรวจสถานะหมดเวลา. Paid fulfillment ใน M5 |
+| R12 / R13 Organizer scope และ publication | Complete and verified ใน M3 | Complete and verified สำหรับ regression ที่เกี่ยวกับ M4 | Owner-scoped inventory และ publication ยังคงใช้งาน. Real PG ตรวจ publication แข่งกับ reservation บน Event row เดียวกัน. Chrome ตรวจ current hold/ใบสมัครใน inventory. T11/T13/T29/T49/T53 |
+| R15 / T36–T40 Payment | Partially implemented | Partially implemented | T39 containment ผ่าน. Expiration ของ attempt ที่ไม่มีหลักฐาน capture ทำได้โดยไม่ปิด parent ที่ยัง live, private GET งด QR. T36–T38/T40 ตรวจเฉพาะ prerequisite ของ M4. Trusted initiation, confirmation และ payment concurrency รอ M5 |
+| R16 Expiration และ recovery | Partially implemented | Complete and verified สำหรับ D01–D06 | Worker startup/interval, bounded sweep, retry, restart, graceful stop และรันพร้อมกัน. Real PG ตรวจ persisted state และ rollback/retry. Chrome ตรวจ Vendor/Visitor expiry ผ่าน API และฐานจริง. T25/T35 |
+| R14 / R17 / R18 Review, refund และ payout | Partially implemented ในภาพรวม | Out of scope สำหรับการเปิด workflow ใน M4 | T41–T45 ตรวจการคงสถานะเดิมและการกัน REFUND_HOLD/หลักฐานการชำระ. C09/C13 และการเปลี่ยนสถานะการเงินจริงรอ M5/M6 |
+| R22 / R23 UI, auth และ test infrastructure | Partially implemented ในภาพรวม | Partially implemented | T47/T50/T51/T52/T53/T55/T56 ผ่านเฉพาะหลักฐาน M4 ที่ระบุใน progress. Release-wide QA อยู่ M8 |
+
+### API, UI และ schema
+
+- API มี 53 mounted method/path entries รวม `GET /` (52 ใต้ `/api`) และ React มี 40 paths เท่า M3. `POST /api/vendor-applications`, `GET /api/me/vendor-applications`, `GET /api/vendor-applications/:id` และ `POST /api/vendor-applications/:id/cancel` ใช้ routes เดิม. DTO Canonical เพิ่ม context ของ event/booth, immutable `amount` และ `reservationExpiresAt`, effective/stored status, `canCancel` และสรุป payment/refund. List คง `data`/`meta` และ event/status filters. Payment read ใช้ `GET /api/payments/:id` แบบ owner-scoped และ `qrPayload: null`. การสร้าง payment และ webhook ยังคืน 503. [API contract](api-contract.md)
+- `vendorReserve.jsx`, `vendorHistory.jsx`, `vendorPayment.jsx` และ `reserveAndPayment/venderEventDetail.jsx` ใช้ canonical endpoints ผ่าน clients เดิม. เก็บ key พร้อม payload สำหรับ lost-response retry ใน session storage และอ่าน detail ใหม่หลัง replay. Chrome gateway ตรวจการเรียก API ของ browser. Legacy `GET /api/vendor/applications` ยังคืน raw array ที่จำกัดเจ้าของ พร้อม `Cache-Control: no-store`, `Deprecation` และ successor `Link`. Scanned runtime callers ของ legacy endpoint เป็น 0 รายการ.
+- Prisma มี 31 models และ 4 migrations. Migration `20261206021500_reservation_integrity` เพิ่ม immutable `amount_snapshot` และ `reservation_expires_at`, trigger, สี่ candidate indexes และ `reservation_exceptions`. Fresh deploy และ populated M3 upgrade รักษา IDs/FKs และ historical records. Legacy ที่ไม่มี snapshot คืน null. [DBML](database/eventhub-schema.dbml)
+- Lock sequence ใช้ advisory key → Event → Vendor Profile/category → inventory → Application/Order → Payment. ล็อกและอ่านเวลาซ้ำก่อน write. Release ใช้ matching Event/Booth/Application/deadline + unpaid evidence และตรวจ row count. Worker ที่เจอหลักฐานขัดกันบันทึก exception แล้วคง business records เดิม. [Lock graph และ runbook](reservation-architecture.md)
+
+### Test IDs เพิ่มเติมของ M4
+
+| ID | Test evidence | ผลหลังตรวจ |
+| --- | --- | --- |
+| M4-SNAPSHOT | เปลี่ยนราคาประเภทบูธหลังจอง, เปรียบเทียบ list/detail/legacy/Organizer และ rebook, ตรวจ Decimal กับ trigger | Complete and verified |
+| M4-LEGACY | Deadline ว่าง, issued entitlement, provider reference, ผิด event/booth/ผู้จ่าย และ unknown amount. Filtered list และ detail คืนสถานะเดียวกันโดยซ่อน attempt ที่ผูกผิดผู้จ่าย | Complete and verified สำหรับ fixture scope |
+| M4-REASSIGN | ยกเลิก/หมดอายุของใบสมัครเก่าหลังมี holder ใหม่, contender พร้อม worker; ตรวจ row และ deadline | Complete and verified |
+| M4-RESTART | หยุด worker, เลื่อนเวลาถึง deadline และเริ่มใหม่จาก persisted state | Complete and verified |
+| M4-MULTIWORKER | สอง worker พร้อมกัน, no overlap ใน instance, bounded batch, failure deferral และ retry ทั้ง transaction | Complete and verified |
+| M4-DRIVER | เก็บ stack ของคำเตือน `pg` และตรวจ integrity ด้วย real PostgreSQL | Complete and verified สำหรับการสืบสาเหตุและ regression. Compatibility กับ pg 9 ยังไม่ได้ทดสอบ |
+| M4-UPGRADE | Fresh install และอัปเกรด M3 ที่ใส่ legacy data, ตรวจ indexes/trigger/FKs และ Prisma diff | Complete and verified บน loopback PostgreSQL |

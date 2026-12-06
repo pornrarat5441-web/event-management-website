@@ -52,6 +52,6 @@
 
 | ID | นโยบายที่รอเจ้าของ | ช่วงที่ต้องตัดสิน |
 | --- | --- | --- |
-| C09 / C13 | Trusted sandbox model, currency/exact amount, late captures, refund/release/payout/cancellation/fees | M4–M6 (T35–45) |
+| C09 / C13 | Trusted sandbox model, currency/exact amount, late captures, refund/release/payout/cancellation/fees | M5–M6 (T36–45). M4 ปิด prerequisite เรื่อง lock order, snapshot, expiry และ containment แล้ว |
 | C12 | QR validity window, check-in states, scan method/attendee fields | M7 (T46–47) |
 | C07 / C14 / C16 | Endpoint-specific pagination, analytics/contact scope และ deployment/SMTP | ดูข้อเสนอและ affected test IDs ใน M0 audit |

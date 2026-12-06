@@ -61,3 +61,26 @@ NODE_OPTIONS=--trace-deprecation bash backend/integration/run-local-m2.sh integr
 - ในงานจริง ทีม EventHub สร้างผู้ใช้ ORGANIZER สถานะ ACTIVE และโปรไฟล์ผ่าน back-office แล้วระบุ `organizer_profiles.id` ลง `events.organizer_profile_id`. ตรวจ email ซ้ำและ slug ซ้ำก่อนบันทึก. ส่งรหัสผ่านเริ่มต้นผ่านช่องทางที่กำหนดและใช้ flow login/recovery เดิม.
 - เตรียมวันเริ่ม/สิ้นสุดและขอบเวลาเปิดจอง/ขายตามแผน แล้วผูก event categories, images, floor plan, allowed Vendor categories, zones, booth types, booths และ ticket types กับ event ที่ถูกต้อง. Event ที่ไม่ต้องการบูธหรือบัตรเผยแพร่ได้ถ้าข้อมูลบังคับครบ. ตรวจ zone และ booth type อยู่ในงานเดียวกันก่อนนำข้อมูลเข้า.
 - Organizer ใช้หน้า Event Detail เพื่อ publish งานที่ได้รับมอบหมาย ส่วนการเปิด VENDOR_OPEN และการเตรียม event/inventory ใช้ back-office ตาม C04/C18.
+
+## M4 reservation, expiry และ populated upgrade
+
+รันจาก repository root ด้วย PostgreSQL และ Chrome ที่ติดตั้งไว้แล้ว.
+
+```bash
+# Backend, real PostgreSQL M1–M4 และ Chrome M2
+NODE_OPTIONS=--trace-deprecation bash backend/integration/run-local-m2.sh all
+
+# ทดสอบ reservation, concurrency และ worker เฉพาะ M4
+bash backend/integration/run-local-m2.sh m4-integration
+
+# Chrome M3 และ Chrome M4 บนคลัสเตอร์แยก
+bash backend/integration/run-local-m2.sh m3-browser
+bash backend/integration/run-local-m2.sh m4-browser
+
+# ใส่ synthetic legacy records หลัง migration M3 แล้ว upgrade ด้วย migration M4
+bash backend/integration/run-local-m2.sh upgrade
+```
+
+Runner ยืนยัน data directory, DB name และ loopback ของคลัสเตอร์ใหม่ก่อนทุก migration/fixture step. โหมด upgrade ย้าย migration M4 เฉพาะใน scratch copy เพื่อใช้ Prisma deploy ลงสาม migrations เดิม จากนั้นรัน synthetic SQL, นำ migration กลับมา deploy และตรวจ PostgreSQL catalog, immutability และ legacy state. โหมดนี้ไม่แตะ migration files ของ repository.
+
+Chrome M4 เปิด lifecycle worker จริงที่ interval 300 ms สำหรับ fixture. Chrome M2/M3 ใช้ effective-state regression โดยปิด worker ใน process ทดสอบ เพื่อคงหลักฐานว่า GET ไม่ persist expiry. Integration tests รัน worker สอง instance, หยุด/เริ่มใหม่จาก persisted deadlines, ตรวจ real lock waits, inject write failure แล้วตรวจ exact row state หลัง rollback. Browser แยก role ด้วย browser contexts และตรวจ canonical network reads. [Worker configuration, anomaly inspection และ M5 resume](reservation-architecture.md)

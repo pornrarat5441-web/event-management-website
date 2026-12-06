@@ -26,7 +26,46 @@
 - `NODE_OPTIONS=--trace-deprecation npm_config_cache=/private/tmp/eventhub-m0.5bmL8y/npm-cache bash backend/integration/run-local-m2.sh integration` ต่อมาผ่าน 298 ordinary tests และ 61 PostgreSQL tests. เก็บ migration กับ Backend ที่เขียน snapshot ใน commit เดียวกันเพื่อให้ trigger และ application ใช้งานคู่กันได้ทุก checkpoint.
 - `EVENTHUB_M2_PG_PORT=55567 npm_config_cache=/private/tmp/eventhub-m0.5bmL8y/npm-cache bash backend/integration/run-local-m2.sh upgrade` ออก 0. Deploy สาม migrations ของ M3, ใส่ synthetic legacy application/payment, deploy migration M4 แล้วตรวจ IDs, FKs, historical amount, legacy null, indexes, trigger และการปฏิเสธ snapshot ที่ผิด. Prisma diff ว่างทั้ง fresh และหลังอัปเกรด.
 - Backend slice `c34e9567e1bce05877922f97b25fa5a47bcd0133` ผ่าน ordinary tests 298 และ PostgreSQL 68 (M4 ใหม่ 19) พร้อม backend lint. เก็บข้อจำกัด rollout, lock graph, worker config, reconciliation และ `pg` warning ใน [reservation-architecture.md](reservation-architecture.md).
-- UI slice ย้าย Vendor reservation/history/payment ไปใช้ข้อมูล canonical. Chrome M4 ผ่าน 8 กลุ่ม, M3 ผ่าน 9 และ M2 ผ่าน 14. Frontend lint และ build ผ่าน. ตรวจ browser network ว่าไม่มี legacy read หรือ payment initiation. เหลือตรวจ staged documentation, DBML และบันทึก checkpoint ฉบับสุดท้าย.
+- UI slice ย้าย Vendor reservation/history/payment ไปใช้ข้อมูล canonical. Chrome M4 ผ่าน 8 กลุ่ม, M3 ผ่าน 9 และ M2 ผ่าน 14. Frontend lint และ build ผ่าน. ตรวจ browser network ว่าไม่มี legacy read หรือ payment initiation.
+
+### M4 checkpoint วันที่ 6 ธันวาคม 2026 (Asia/Bangkok)
+
+M4 ผ่าน exit gate ของ Reservation & Expiration. Implementation commits คือ Backend `c34e9567e1bce05877922f97b25fa5a47bcd0133`, Vendor UI/Chrome `73bef11052df5b4620c568e3c547351b9de9e0ba` และ Vendor read hardening กับ targeted runner `5636b9bf31f908d666c56dca1a65ec76a93c2834`. ใช้ `git log -1 -- docs/agent-progress.md` ดู SHA ของ documentation checkpoint และ `git diff --name-status 542f80e9015d877cd03f9865a67b0de3bfddcd5d..HEAD` ดูไฟล์ทั้งหมด. `git ls-remote --heads origin` อ่าน refs อย่างเดียว ทั้ง 10 heads ตรงกับ cached refs ก่อนเริ่มและก่อนปิดงาน. `main` อยู่ที่ `8835884a5fbd0f9f8f0be8e21f0135825c4faab6` ไม่มี ref ใหม่จาก Developer B/Gemini ให้ integrate. Migration ใช้เฉพาะคลัสเตอร์ชั่วคราวที่ตรวจ identity แล้ว. Working tree ของ `feat/agent-final-integration` สะอาดที่ checkpoint.
+
+| Slice | Final status | หลักฐาน |
+| --- | --- | --- |
+| M4.0–M4.2 | Complete and verified | มติ D01–D06/C19, canonical lock graph, fresh deploy และ M3 populated upgrade, immutable snapshot/deadline และ database trigger |
+| M4.3–M4.4 | Complete and verified | Concurrent booking/cancel/reclaim, exact time boundary หลัง locks, historical amount, one hold per booth, stale operations, matching release, rollback และ replay. T22/T27/T30/T32–T35 |
+| M4.5–M4.6 | Complete and verified สำหรับ M4 | Real PG ตรวจ ticket/vendor expiry, capacity เดิม, independent attempt, terminal states, paid/issued/refund protection, effective GET และ containment. T18–T25/T31/T35/T39/T47 |
+| M4.7 | Complete and verified | Database lock monitoring, startup/restart, bounded worker batches, multi-instance, in-flight shutdown, retry และ reconciliation. T25/T35 |
+| M4.8–M4.10 | Complete and verified | Existing canonical APIs และ React paths, PostgreSQL overlap/rollback, legacy deprecation, Chrome network, countdown/reload, role switching, mobile และ keyboard. T11/T13/T23/T26/T29/T34/T49–T53/T55/T56 |
+| M4.11 | Complete and verified | Backend/frontend lint, build, Prisma validate/generate/migrate/status/diff, documents, DBML และ Git checks |
+
+`backend/src/reservations/` รวม lock graph, deadline/evidence, transition, discovery และ worker. `server.js` ต่อเข้ากับ lifecycle. `ticket-orders`, `vendorApplication`, `events`, `payments` และ shared idempotency ใช้ข้อมูลจริงและ state guards ใน scope M4. Prisma/DBML บันทึก vendor amount/deadline, exception table และ 4 candidate indexes. `VendorApplications.jsx`, `vendorReservationStorage.js`, reservation/history/payment และ Event Detail ใช้ canonical endpoints เดิม. รายละเอียดขอบเขตและ tests เพิ่มเติมอยู่ใน [agent-audit.md](agent-audit.md#m4--reservation--expiration).
+
+### คำสั่งและผล M4
+
+Node 26.9.0, npm 11.19.1, PostgreSQL 18.6, Prisma 7.10.1 และ Chrome 158.0.8127.108 บน macOS. ทุกชุดสุดท้ายมี 0 failed และ 0 skipped.
+
+| Exact command | Exit / ผล |
+| --- | --- |
+| `NODE_OPTIONS=--trace-deprecation npm_config_cache=/private/tmp/eventhub-m0.5bmL8y/npm-cache bash backend/integration/run-local-m2.sh all` | 0. Ordinary 298/25 files, PostgreSQL 69/4 files (Auth 10, M2 25, M3 14, M4 20), Chrome M2 14 groups, backend lint, fresh Prisma deploy ครบ 4 และ no schema drift |
+| `EVENTHUB_M2_PG_PORT=55767 npm_config_cache=/private/tmp/eventhub-m0.5bmL8y/npm-cache bash backend/integration/run-local-m2.sh m4-integration` | 0. PostgreSQL M4 20/1 file |
+| `EVENTHUB_M2_PG_PORT=55667 EVENTHUB_M2_API_PORT=55668 EVENTHUB_M2_VITE_PORT=55669 EVENTHUB_M2_BROWSER_PORT=55670 npm_config_cache=/private/tmp/eventhub-m0.5bmL8y/npm-cache bash backend/integration/run-local-m2.sh m3-browser` | 0. Chrome M3 9 groups |
+| `EVENTHUB_M2_PG_PORT=55567 EVENTHUB_M2_API_PORT=55568 EVENTHUB_M2_VITE_PORT=55569 EVENTHUB_M2_BROWSER_PORT=55570 npm_config_cache=/private/tmp/eventhub-m0.5bmL8y/npm-cache bash backend/integration/run-local-m2.sh m4-browser` | 0. Chrome M4 8 groups พร้อม worker จริงและ API network assertions |
+| `EVENTHUB_M2_PG_PORT=55667 npm_config_cache=/private/tmp/eventhub-m0.5bmL8y/npm-cache bash backend/integration/run-local-m2.sh upgrade` | 0. Deploy M3, ใส่ legacy data, deploy M4, preserve IDs/FKs/history/legacy nulls, ตรวจ trigger/indexes และ Prisma no schema drift |
+| `npm --prefix frontend run lint` และ `VITE_API_URL=http://127.0.0.1:3000 npm --prefix frontend run build -- --mode audit` | 0 ทั้งสองคำสั่ง. 99 modules, JS 483.65 kB / gzip 133.54 kB |
+| `bash -n backend/integration/run-local-m2.sh` และ `git -c core.whitespace=cr-at-eol diff --check 542f80e..HEAD` | 0. คง CRLF เดิมของ API contract |
+
+Runner เรียก `npm ci --prefer-offline --ignore-scripts --no-audit --no-fund --fetch-retries=0`, `env NODE_ENV=test PAYMENT_WEBHOOK_SECRET= npm test`, `npm run lint` และ `npx --no-install vitest run --config vitest.integration.config.js`. Prisma ใช้ `npx --no-install prisma validate --config prisma.test.config.ts`, `generate`, `migrate deploy`, `migrate status` และ `migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code` กับ config เดียวกัน. ตรวจ catalog และข้อมูลเก่าด้วย `integration/assert-m4-upgrade.sql` เพิ่มเติม. `rg -n '/api/vendor/applications|createVendorPayment|getVendorApplicationsDetail' frontend/src frontend/index.js` ออก 1 เพราะไม่มี runtime matches ตาม C19.
+
+หลักฐาน PostgreSQL หลัง commit transaction ได้แก่ ผู้ชนะหนึ่งรายต่อบูธและหนึ่งใบสมัครใหม่จาก concurrent contenders, ใบสมัครเก่าคงอยู่เป็น PAYMENT_EXPIRED, pending attempt เป็น EXPIRED, ผู้ถือใหม่คง ID/deadline เดิมหลัง stale expiry/cancel, และการยกเลิกหนึ่งบูธไม่เปลี่ยนบูธที่สอง. Price `19.99` คงเดิมหลังราคาปัจจุบันเป็น `124.52` และการจองใหม่ snapshot `124.52`. บังคับ lock รอครบด้วย `pg_stat_activity`, inject write failure ตรวจ rollback ของ business/idempotency และเริ่ม worker สอง instance หลังถึง deadline โดยได้ final state เดียว. Regression สำหรับ attempt ที่ผูกผิดผู้จ่ายตรวจให้ list/detail คืนสถานะเดียวกัน ซ่อน payment และปิด cancellation โดยรักษา hold และ attempt. Chrome ตรวจ loading/error/empty, payment read redaction และไม่พบ client calls ไปยัง legacy endpoint.
+
+ระหว่างทำงาน `all` เคยออก 1 จาก fixture ของเทสต์ใหม่สองกรณี ปรับการเรียก helper ให้ส่ง Booth object และปรับ cross-event fixture ให้เคารพ unique constraint บน `held_by_application_id`. macOS sandbox เคยปฏิเสธ `initdb` ที่ `shmget` ทั้ง `all` และ `m4-browser` ก่อนสร้างฐานได้ รันซ้ำด้วยการอนุญาตสำหรับ loopback จึงผ่าน. `pg` 8.23.1 ยังเตือนการเรียก query ซ้อนจาก Prisma adapter. Trace และข้อจำกัด pg 9 อยู่ใน [reservation-architecture.md](reservation-architecture.md#postgresql-driver-warning).
+
+### งานหลัง checkpoint
+
+ใช้ [M5 resume boundary](reservation-architecture.md#m5-resume-boundary) เมื่อได้รับอนุมัติ M5. `POST /api/payments` และ `/api/payments/webhook` ยังคืน `503 PAYMENT_PROVIDER_UNAVAILABLE`, private read ใช้ `qrPayload: null`. T36–T38 และ T40 ส่วน trusted payment/fulfillment ยังรอ M5. C09/C13, late-payment compensation, review, refund และ payout รอเจ้าของอนุมัติตาม milestone. ข้อมูล legacy ที่ไม่ทราบยอดคง null. Shared Neon rollout และตรวจ anomalies จริงต้องได้รับอนุมัติแยก. M4 หยุดที่ local checkpoint.
 
 ## M3 — Organizer Setup & Vendor Features
 

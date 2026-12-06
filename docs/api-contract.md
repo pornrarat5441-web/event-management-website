@@ -579,11 +579,12 @@ Request:
 - Event ต้องเป็น VENDOR_OPEN หรือ PUBLISHED และอยู่ในช่วงเปิดจอง; ถ้าขอบเวลาฝั่งใดเป็น null ให้ใช้ไม่มีข้อจำกัดฝั่งนั้น แต่ต้องก่อน startAt ของงาน
 - บูธต้องเป็นของ eventId นี้, AVAILABLE จริง และราคา > 0
 - Category ของ Vendor ต้องตรงอย่างน้อย 1 ID ที่งานเปิดรับ; ถ้างานไม่กำหนด category ที่รับเลยให้จองไม่ได้
-- Backend กันบูธ PAYMENT_HOLD และสร้าง application PENDING_PAYMENT พร้อมกัน
+- Backend สร้าง application PENDING_PAYMENT พร้อม immutable amount/deadline และจับคู่ hold ของบูธใน transaction เดียว. Vendor จองบูธอื่นได้ และจองบูธเดิมใหม่ได้หลัง release ที่ปลอดภัยตาม C11/D03
+- D01 ใช้เวลา server หลังได้ locks และตั้ง deadline เป็นค่าต่ำสุดของเวลาสร้าง +15 นาที เวลาปิดจอง Vendor และเวลาเริ่มอีเวนต์. คำขอ replay คืนผลเดิม ให้ Client อ่านรายละเอียดล่าสุดผ่าน GET
 - Success 201: data: Application; Location /api/vendor-applications/{id}
 - Errors: 404 EVENT_NOT_FOUND, 404 BOOTH_NOT_FOUND, 403 VENDOR_CATEGORY_NOT_ALLOWED, 409 BOOKING_NOT_OPEN, 409 BOOTH_UNAVAILABLE
 3. ทำการจ่ายเงินไปก่อน
-เมื่อผ่าน M5 ให้ POST /api/payments พร้อม vendorApplicationId ตามหมวด Payments. ระหว่าง M3 endpoint ตอบ 503
+เมื่อผ่าน M5 ให้ POST /api/payments พร้อม vendorApplicationId ตามหมวด Payments. ระหว่าง M4 endpoint ตอบ 503
 - Backend เป็นคนสร้าง/อัปเดตข้อมูลชำระเงิน และสร้าง notifications เมื่อมีผลที่ยืนยันแล้ว
 - ไม่ให้หน้าเว็บเรียก POST notifications หรือ POST payout_items
 - payout_items สร้างตอนทำ settlement ไม่ใช่ทุกครั้งที่ขอ QR
@@ -600,8 +601,13 @@ Application:
   "applicationMessage": "ร้านขายกาแฟและเครื่องดื่ม",
   "rejectionReason": null,
   "paymentDueAt": "2027-03-01T03:15:00Z",
+  "reservationExpiresAt": "2027-03-01T03:15:00Z",
+  "storedStatus": "PENDING_PAYMENT",
+  "canCancel": true,
   "paymentId": null,
+  "paymentStatus": null,
   "refundId": null,
+  "refundStatus": null,
   "createdAt": "2027-03-01T03:00:00Z",
   "paidAt": null,
   "reviewedAt": null,
@@ -610,18 +616,19 @@ Application:
   "cancelledAt": null,
   "updatedAt": "2027-03-01T03:00:00Z"
 }
-- amount อ่านจากราคาบูธที่ห้ามแก้หลังเปิดจอง ไม่รับ amount หรือ quotedAmount จากหน้าเว็บ
+- amount เป็น number (THB) จาก Decimal snapshot ที่จัดเก็บตอนจอง. Historical snapshot ที่ไม่ทราบคืน null และไม่มีการแทนด้วยราคาบูธปัจจุบัน. Request ไม่รับราคา ยอดชำระ หรือ deadline จากหน้าเว็บ
 - applicationMessage, rejectionReason, paymentDueAt, paymentId, refundId และเวลาอื่นนอกจาก createdAt/updatedAt nullable
-- paymentDueAt ใน Response เป็นข้อมูลคำนวณ: ตอน PENDING_PAYMENT อ่านจาก holdExpiresAt ของบูธที่ยังถือโดย application นี้ หลังจบ hold คืน null ไม่ต้องเพิ่ม column เพียงเพื่อ Response นี้
+- paymentDueAt มีค่าเมื่อ hold ยังมีผลและตรงกับ application ตาม D03. reservationExpiresAt เก็บเวลาเดิมสำหรับการจองใหม่ทุกใบและยังคืนหลังยกเลิก/หมดเวลา. Legacy ที่ขาด snapshot deadline ใช้ hold ที่ตรวจยืนยันได้เท่านั้น. status แสดงผลตาม effective expiry ขณะที่ storedStatus เป็นค่าจริงใน DB. GET ไม่ทำ write
 - paymentId ใช้รายการ PAID ถ้ามี มิฉะนั้นใช้รายการ PENDING หรือรายการล่าสุด; refundId ใช้รายการคืนเงินของ payment นั้น ถ้ามี
-- Application สำหรับ Vendor ไม่คืน organizerNote; OrganizerApplication เพิ่ม organizerNote, paymentStatus และ refundStatus ของ payment/refund ที่ API เลือก ทั้งหมด nullable
+- Application เพิ่ม event summary, boothName, canCancel, paymentStatus และ refundStatus ของ attempt ที่เลือก. ระบบคืน attempt ที่ผูกกับผู้จ่ายเจ้าของใบสมัครเท่านั้น และปิดการยกเลิกเมื่อมีหลักฐานขัดแย้ง. OrganizerApplication เพิ่ม organizerNote แบบ nullable เฉพาะ Organizer เจ้าของงาน
 - สถานะ: PENDING_PAYMENT, PAYMENT_EXPIRED, PAID_PENDING_REVIEW, CONFIRMED, REJECTED, CANCELLED
 
 # Get my applications
 GET /api/me/vendor-applications
 - Authentication: VENDOR
-- Query optional: eventId, status
-- Success 200: data: Application[] พร้อม meta เฉพาะร้านของตัวเอง
+- Query optional: page, pageSize, eventId, status. กรองก่อนนับและแบ่งหน้า เรียง createdAt/id จากใหม่ไปเก่า
+- Success 200: data: Application[] พร้อม meta เฉพาะร้านของตัวเอง. Private response ใช้ no-store
+- GET /api/vendor/applications เป็น compatibility route เจ้าของใบสมัคร พร้อม Deprecation และ Link ไป canonical list. คง raw array และ nested fields เดิม. booth.price เป็น string เมื่อทราบ snapshot และเป็น null เมื่อไม่ทราบ. Runtime React ใช้ canonical routes
 GET /api/vendor-applications/{applicationId}
 - Authentication: VENDOR เจ้าของใบสมัคร หรือ ORGANIZER เจ้าของอีเวนต์
 - Success 200: data: Application สำหรับ Vendor หรือ data: OrganizerApplication สำหรับ Organizer
@@ -632,7 +639,7 @@ POST /api/vendor-applications/{applicationId}/cancel
 Authentication: VENDOR เจ้าของใบสมัคร; ส่ง Idempotency-Key
 Body: {}
 - ยกเลิกได้เฉพาะ PENDING_PAYMENT ที่ยังไม่หมดอายุและยังไม่ได้จ่าย
-- Backend เปลี่ยนเป็น CANCELLED, ยกเลิกช่องทางจ่ายที่ยังค้าง และคืนบูธเป็น AVAILABLE
+- Backend เปลี่ยน application และ pending Payment attempts ที่ปลอดภัยเป็น CANCELLED พร้อมคืนเฉพาะบูธ PAYMENT_HOLD ที่มี event, booth, current application และ deadline ตรงกัน. การทำซ้ำรักษา hold ใหม่
 - การจ่ายกับยกเลิกที่เกิดพร้อมกันต้องตัดสินใน Backend ถ้าเงินเข้าไปแล้วห้ามคืนบูธด้วยการยกเลิกก่อนจ่าย
 - Success 200: data: Application; ถ้ายกเลิกไปแล้วตอบข้อมูลเดิมได้
 - Errors: 404 APPLICATION_NOT_FOUND, 409 INVALID_STATE, 409 RESERVATION_EXPIRED
@@ -822,7 +829,7 @@ TicketType:
 }
 - description, saleStartAt, saleEndAt nullable; eventAvailableQuantity nullable ถ้า event ไม่กำหนด maxAttendees
 - confirmedQuantity = ผลรวม quantity ของ items ที่ order เป็น CONFIRMED รวมตั๋วฟรีและเสียเงิน ตั๋ว USED ยังนับเพราะ order ยัง CONFIRMED
-- pendingQuantity = ผลรวม quantity ของ items ที่ order PENDING_PAYMENT, paymentDueAt มีค่า และยังไม่ถึงกำหนด
+- pendingQuantity นับ PENDING_PAYMENT ที่ deadline ยังไม่ถึง. Legacy ที่มีหลักฐานจ่ายหรือออกบัตรขัดแย้งยังกันจำนวนตามรายการเดิมเพื่อ fail closed จนตรวจสอบได้
 - availableQuantity = max(0, quantityTotal − confirmedQuantity − pendingQuantity) ของประเภทนี้
 - eventAvailableQuantity คำนวณแบบเดียวกันข้ามทุกประเภท โดยใช้ maxAttendees แทน quantityTotal
 - จำนวนที่จองได้จริงต้องไม่เกินทั้ง availableQuantity และ eventAvailableQuantity ถ้ามีเพดานรวม
@@ -904,7 +911,7 @@ GET /api/me/ticket-orders
 - Query optional: eventId, status
 - Success 200: data: TicketOrder[] พร้อม meta เฉพาะบัญชีตัวเอง
 GET /api/ticket-orders/{orderId}
-- List และ Detail แสดง pending ที่ครบกำหนดหรือไม่มี paymentDueAt เป็น EXPIRED. รายการดังกล่าวไม่กันความจุและใช้ยกเลิกหรือชำระไม่ได้. การแก้สถานะจริงในฐานข้อมูลอยู่ใน M4 (C08)
+- List และ Detail แสดง pending ที่ครบกำหนดหรือไม่มี paymentDueAt เป็น EXPIRED โดย GET ไม่ทำ write. Worker persist EXPIRED สำหรับรายการ unpaid ที่ไม่มี issued entitlement และ expire pending attempts ที่เกี่ยวข้อง. เมื่อมีหลักฐานขัดแย้งให้บันทึก exception และรักษา record กับ capacity ที่อาจยังมีสิทธิ์
 - Authentication: VISITOR เจ้าของ order
 - Success 200: data: TicketOrder
 - Errors: 404 ORDER_NOT_FOUND
@@ -981,7 +988,7 @@ Authentication: ORGANIZER เจ้าของงาน
 # Create payment
 POST /api/payments
 Authentication: VENDOR เจ้าของ application หรือ VISITOR เจ้าของ order; ส่ง Idempotency-Key
-- ข้อจำกัด M3: การเริ่มชำระทั้งค่าตั๋วและบูธตอบ 503 PAYMENT_PROVIDER_UNAVAILABLE หลังผ่าน role, key และ body validation. ตัวอย่าง lifecycle ด้านล่างมีผลเมื่อ sandbox M5 ผ่าน
+- ข้อจำกัด M4: การเริ่มชำระทั้งค่าตั๋วและบูธตอบ 503 PAYMENT_PROVIDER_UNAVAILABLE หลังผ่าน role, key และ body validation. ตัวอย่าง lifecycle ด้านล่างมีผลเมื่อ sandbox M5 ผ่าน
 Request ของบูธ:
 { "vendorApplicationId": "301" }
 Request ของตั๋ว:
@@ -1029,8 +1036,8 @@ Payment:
 4. หน้าเว็บอ่านผลด้วย API นี้ ไม่ใช้ PATCH payments เพื่อบอกว่าจ่ายแล้ว
 GET /api/payments/{paymentId}
 - Authentication: ผู้จ่ายเจ้าของ payment หรือ ORGANIZER เจ้าของอีเวนต์ที่เกี่ยวข้อง
-- Success 200: data: Payment; M3 ให้ qrPayload=null สำหรับทุก role และอนุญาตให้อ่านเฉพาะสถานะที่มีสิทธิ์
-- Frontend poll ได้ทุก 3–5 วินาทีเมื่อหน้า payment ยังเปิด; หยุดเมื่อได้ผลสิ้นสุดหรือออกจากหน้า
+- Success 200: data: Payment; M4 ให้ qrPayload=null สำหรับทุก role และอนุญาตให้อ่านเฉพาะสถานะที่มีสิทธิ์
+- ระหว่าง M4 หน้า Vendor อ่านเฉพาะข้อมูลที่มีสิทธิ์และแสดงว่าการชำระเงินปิดอยู่. การ poll ทุก 3–5 วินาทีเป็นแนวทางเมื่อเปิด trusted sandbox ใน M5
 - Errors: 404 PAYMENT_NOT_FOUND
 
 # Gateway confirmation — Backend เท่านั้น

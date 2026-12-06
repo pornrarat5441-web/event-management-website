@@ -505,6 +505,7 @@ Table booths {
 
     event_id
     status
+    (status, hold_expires_at, id)
     held_by_application_id
   }
 
@@ -589,6 +590,8 @@ Table vendor_applications {
   approved_at timestamp
   rejected_at timestamp
 
+  amount_snapshot decimal(12,2) [note: 'Write-once D04. Null means an unverified legacy amount.']
+  reservation_expires_at timestamp [note: 'Write-once D01 deadline. Legacy rows may be null.']
   cancelled_at timestamp
 
   updated_at timestamp [not null, default: `now()`]
@@ -600,20 +603,20 @@ Table vendor_applications {
     status
 
     (event_id, vendor_profile_id)
+    (status, reservation_expires_at, id)
   }
 
   Note: '''
   ปัจจุบัน (event_id, vendor_profile_id) ไม่เป็น UNIQUE
   จึงยังรองรับ Vendor เดียวจองมากกว่า 1 Booth ใน Event เดียวได้
-  หากภายหลังต้องการบังคับ 1 Vendor = 1 Booth/Event
-  ค่อยเปลี่ยน index นี้เป็น UNIQUE
+  C11 อนุญาตหลายบูธต่อร้าน โดยมี active hold ได้หนึ่งรายการต่อบูธ
 
   Flow:
 
   Vendor เลือก Booth
       ↓
   PENDING_PAYMENT
-      ↓ Payment Hold หมดเวลา / QR หมดอายุโดยไม่จ่าย
+      ↓ Payment Hold หมดเวลา และตรวจว่า safely unpaid
   PAYMENT_EXPIRED
 
   หรือถ้าจ่ายสำเร็จ:
@@ -703,6 +706,7 @@ Table ticket_orders {
     user_id
     event_id
     status
+    (status, payment_due_at, id)
   }
 
   Note: '''
@@ -824,6 +828,7 @@ Table payments {
     ticket_order_id
     payer_user_id
     status
+    (status, qr_expires_at, id)
   }
 
   Note: '''
@@ -1205,3 +1210,18 @@ Ref: notifications.related_refund_id > refunds.id
 
 Ref: notifications.related_payout_id > payouts.id
 
+
+// M4 reconciliation metadata, keyed by resource and reason.
+Table reservation_exceptions {
+  resource_type varchar(24) [not null]
+  resource_id bigint [not null]
+  reason varchar(48) [not null]
+  detected_at timestamp [not null, default: `now()`]
+  last_detected_at timestamp [not null, default: `now()`]
+  resolved_at timestamp
+  details jsonb [not null]
+
+  Indexes {
+    (resource_type, resource_id, reason) [pk]
+  }
+}
