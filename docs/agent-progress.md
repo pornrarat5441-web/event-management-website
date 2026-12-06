@@ -324,3 +324,18 @@ Frontend lint errors: `frontend/index.js` 1 (unused SiteNavbar), `src/components
 | R24 | ยังไม่มี browser journeys/deployed validation | เก็บ T51–56 และ isolated fixture/runbook ใน M8; ไม่ใช้ผล local smoke แทน E2E |
 
 ขั้นต่อไปหลังเจ้าของเลือก milestone: ตรวจ `git status -sb -uall`, `git log -1 --oneline`, `git ls-remote --heads origin` และ `git diff --name-status c0c04b7..HEAD`. คงผลที่ใช้ได้กับไฟล์ที่ไม่เปลี่ยน. เปิดเฉพาะ milestone ที่อนุมัติและรัน tests ที่เกี่ยวข้อง. M0 ใช้ branch แยกเดิม, ไม่มี push/merge/deploy หรืองานเปลี่ยนพฤติกรรม.
+
+
+## Post-M5 Manual Verification — 6 December 2026
+
+- Owner observations on the development machine. Events returned HTTP 500 and the Reservation Worker reported `discoveryFailures: 4`. Three migrations were missing from the original Neon database.
+- Owner verified the SQL and applied `20261206021500_reservation_integrity`, `20261206030000_internal_payment_sandbox` and `20261206034500_sandbox_compensation_guard` to temporary Review Branch `eventhub-m5-review`. Six migrations were then present. Prisma validation and Client 7.10.1 generation passed. The owner backed up the backend configuration outside the repo and switched the development connection to the Review Branch. The original database received no migrations in that correction.
+- Owner confirmed `GET /api/events?page=1&pageSize=6` returned 200 and `totalItems: 12`. Review Branch worker behavior, broader API coverage and manual Visitor/Vendor payment demonstrations remain unverified.
+- The accepted M5 checkpoint remains `f23d8acc79331f2ae85d53741e379ed11683d217`. Its isolated automated results are recorded above. The owner observations are separate evidence.
+- Payment Sandbox unavailability on Neon is expected. Activation requires explicit test/development configuration, the internal provider and a valid signing secret, plus verified loopback PostgreSQL, database name and data directory.
+- M8 must decide the final demonstration and deployment environment. Preserve trusted event verification and isolation for simulated Visitor/Vendor payment, review, compensation, refunds, settlement/payout and check-in. Review temporary branch expiration, retention and cleanup, migration compatibility, permanent database selection and rollout, owner manual checks, deployment configuration, cross-browser qualification, SMTP and pg compatibility. `eventhub-m5-review` is temporary.
+
+## M6 — Approval, Refund & Payout
+
+- Started on clean `feat/agent-final-integration` at the exact accepted M5 checkpoint. Read-only remote listing returned ten unchanged heads after approved retry outside the DNS-restricted sandbox. No later local commit or separate remote Developer B/Gemini change was identified.
+- Recorded F01–F08 and reconciled C13 for the authorized scope. Implementation and M6 acceptance checks are in progress.

@@ -1021,6 +1021,8 @@ GET /api/refunds/{refundId}
 - สถานะ PENDING, PROCESSING, COMPLETED, FAILED, CANCELLED. Sandbox refund ผูก capture ที่เข้าเกณฑ์อย่างมาก 1 รายการและคืนเท่ากับยอด capture. COMPLETED ต้องมี accepted provider evidence
 - General refund, review, release after rejection, event cancellation และ payouts อยู่ใน M6
 
+M6 owner amendment (6 December 2026, Asia/Bangkok). F01–F08 require the verified entitlement-granting THB capture for Organizer review and entitlement refunds. Capture-specific compensation remains separate. Refund initiation durably suspends admission where applicable. EventHub back-office cancellation immediately closes booking, payment initiation, fulfillment, review, admission and ordinary settlement, with a recoverable cascade and C02 visibility. Settlement uses full verified capture allocations with exact amounts, zero platform fee, and trusted sandbox confirmation. Organizer finance access is read-only. C13 exceptional or contradictory evidence and later adjustment execution require reconciliation.
+
 # Organizer view payments / refunds / payouts
 Authentication ทุก endpoint ด้านล่าง: ORGANIZER เจ้าของอีเวนต์
 GET /api/organizer/events/{eventId}/payments

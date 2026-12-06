@@ -65,10 +65,25 @@
 
 [Source, endpoint, database invariants และ runtime behavior](payment-architecture.md) · [Test IDs และหลักฐาน execution](agent-audit.md#m5--shared-payment-sandbox)
 
+## มติที่เจ้าของอนุมัติสำหรับ M6
+
+อนุมัติ 6 December 2026 — Asia/Bangkok ตาม M6 Final Implementation Authorization จาก M5 checkpoint `f23d8acc79331f2ae85d53741e379ed11683d217`. C13 resolved within F01–F08.
+
+| ID | Approved policy |
+| --- | --- |
+| F01 | Active owner Organizer can approve a paid pending application before event start in VENDOR_OPEN or PUBLISHED. Verify the matching booth and legitimate THB capture. Atomically confirm the application, reserve the booth, record reviewer and notification, and persist the UUID-keyed result. |
+| F02 | The same review eligibility governs rejection. Require a trimmed reason of 1–1,000 characters. Atomically reject the application, retain its booth in REFUND_HOLD, create or reuse the legitimate capture refund, and notify the Vendor. Reply 202 for durable acceptance. |
+| F03 | Full verified THB amount, at most one effective refund per capture, for late/excess compensation, Organizer rejection, authorized paid ticket refund or cancellation. Recover with the original provider reference. Trusted provider confirmation establishes completion. Failed and uncertain obligations remain open. |
+| F04 | Only confirmed entitlement-revoking refunds can release the matching booth assignment. Hold remains through pending, failed or uncertain outcomes. C11 permits a new application once the booth is available and the event remains eligible. |
+| F05 | The EventHub team can refund an unused confirmed paid ticket. Suspend admission in the obligation transaction. Trusted completion changes Order and Ticket to REFUNDED. Preserve C10 and checked-in history. Cancellation may invalidate free tickets without a financial refund. |
+| F06 | EventHub cancellation immediately gates booking, initiation, fulfillment, reviews, admission and ordinary settlement. Preserve publication history under C02. Use recoverable per-resource processing for releases, refunds and exceptions. |
+| F07 | EventHub settles eligible completed and ended events, with reviews and financial obligations resolved, using the isolated sandbox. Organizer access is read-only. Platform fee is zero and eligible zero net records an accounting outcome without a provider transfer. |
+| F08 | Allocate verified captures once. Calculate gross and completed refunds from the same batch. Excess and unfulfilled captures contribute zero positive net. Claim submission durably before acting. Preserve PAID payout snapshots and record deduplicated exceptions for later adjustments. |
+
 ## กติกาธุรกิจที่รอยืนยัน
 
 | ID | นโยบายที่รอเจ้าของ | ช่วงที่ต้องตัดสิน |
 | --- | --- | --- |
-| C13 ที่เหลือ | Organizer rejection, general refunds, event cancellation, release after refund, platform fees, settlement และ payouts | M6 (T41–45). P08 ครอบคลุม full compensation ต่อ eligible sandbox capture เท่านั้น |
+| C13 นอกขอบเขต F01–F08 | Unknown historical provenance, mismatches, unsupported currency, contradictory evidence, used-ticket exceptions and later adjustment execution | Reconciliation; require explicit policy before financial execution |
 | C12 | QR validity window, check-in states, scan method/attendee fields | M7 (T46–47) |
 | C07 / C14 / C16 | Endpoint-specific pagination, analytics/contact scope และ deployment/SMTP | ดูข้อเสนอและ affected test IDs ใน M0 audit |
