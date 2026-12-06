@@ -1,6 +1,20 @@
 # EventHub database rollout plan
 
-Status **Blocked pending exact synthetic target execution approval**. Original, Review and Shadow remain outside the demo. Original and Review were inspected and backed up read-only. Their public application schemas were restored locally in a protected cluster. No Neon mutation or migration took place. See [environment and proposed synthetic IDs](deployment-architecture.md#candidate-targets-for-execution-approval) and the [backup runbook](database-backup-recovery-runbook.md).
+Status **Dedicated Demo provisioned. Rollout awaits execution approval.** Original, Review and Shadow remain outside the demo. Original and Review were inspected and backed up read-only. Their public application schemas were restored locally in a protected cluster. The new Neon project was created under separate authorization. [Backup runbook](database-backup-recovery-runbook.md)
+
+## Exact Demo execution approval
+
+| Field | Verified target |
+| --- | --- |
+| Pinned RC1 | `44e6d7b986ca5b9f6ae7e54d50bb084274df76d9` |
+| Organization and plan | `org-aged-snow-86135863`, Free |
+| Project | `eventhub-zero-demo`, `soft-glade-06808763`, AWS Singapore, PostgreSQL 18 |
+| Root branch | `production`, `br-withered-sky-bi6pxma7`, default, no parent |
+| Database | `eventhub_demo`, ID `155379`, owner `eventhub_demo_owner`, empty `public` catalog |
+| Direct endpoint | `ep-divine-salad-biw2k2n0.c-5.ap-southeast-1.aws.neon.tech:5432`, TLS 1.3 with hostname verified |
+| Runtime database fingerprint | `8ebff7f2620cc2f5396c3d00ae172e00b6af3b6e27e8aaa01fe8b02da7f4af4f` |
+
+Request authorization to apply all eight repository migrations from RC1, create restricted SQL roles `eventhub_demo_runtime` and `eventhub_operator_demo`, install the additive `hosted_demo` control schema with its marker disabled, and provision the repository's synthetic demo fixtures in this database. Record migration history, zero Prisma drift and restricted privileges before deployment. Complete the E06 identity manifest using the assigned Render service ID and approved origin before running the owner commands. Render creation, external mail and Hosted Sandbox activation have their own target preconditions. [Hosted Sandbox runbook](hosted-sandbox-operator-runbook.md)
 
 | Starting target | Exact pending migration directories |
 | --- | --- |
