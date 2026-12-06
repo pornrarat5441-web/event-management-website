@@ -25,6 +25,7 @@ import { createPaymentsRouter, createPaymentsWebhook, createRefundReadRouter } f
 
 export function createApp({
     checkDatabase,
+    readiness,
     apiLimit = 300,
     frontendUrl = 'http://localhost:5173',
     isProduction = false,
@@ -91,10 +92,6 @@ export function createApp({
         },
     }));
 
-    if (paymentsService) app.post('/api/payments/webhook', ...createPaymentsWebhook(paymentSandboxEnabled ? paymentEvents : null));
-    app.use(express.json({ limit: 64 * 1024 }));         //65,536 bytes หรือ 64 KiB ส่วน JSON เสียรูปแบบและ body เกินขนาดจะถูกแปลงเป็น 400 และ 413 ใน error handler ที่เราเพิ่มไว้
-    app.use(cookieParser());
-
     app.get('/', (req, res) => {
         res.send('EventHub Backend is running');
     });
@@ -114,8 +111,8 @@ export function createApp({
                 status: 'ok',
                 database: 'connected',
             });
-        } catch (error) {
-            console.error('Database health check failed:', error);
+        } catch {
+            console.error('Database health check failed');
 
             res.status(503).json({
                 status: 'error',
@@ -123,6 +120,24 @@ export function createApp({
             });
         }
     });
+
+    if (readiness) {
+        app.get('/api/health/ready', async (req, res) => {
+            const state = await readiness.status();
+            res.setHeader('Cache-Control', 'no-store');
+            res.status(state.runtime === 'ready' ? 200 : 503).json(state);
+        });
+        app.use('/api', (req, res, next) => {
+            if (!readiness.acceptsBusinessTraffic()) {
+                return next(new AppError(503, 'SERVICE_NOT_READY', 'EventHub is temporarily unavailable'));
+            }
+            next();
+        });
+    }
+
+    if (paymentsService) app.post('/api/payments/webhook', ...createPaymentsWebhook(paymentSandboxEnabled ? paymentEvents : null));
+    app.use(express.json({ limit: 64 * 1024 }));         //65,536 bytes หรือ 64 KiB ส่วน JSON เสียรูปแบบและ body เกินขนาดจะถูกแปลงเป็น 400 และ 413 ใน error handler ที่เราเพิ่มไว้
+    app.use(cookieParser());
 
     //vendor profile service
     if (vendorProfilesService) {

@@ -17,18 +17,21 @@ export function createReservationWorker({ sweep, intervalMs = 30_000, logger = c
     let timer;
     let running = false;
     let lastSuccessAt = null;
+    let lastSweepHealthy;
 
     function runOnce() {
         if (active) return active;
         const start = Date.now();
         active = Promise.resolve().then(sweep).then(stats => {
-            if (!stats.failed && !stats.discoveryFailures) lastSuccessAt = new Date().toISOString();
+            lastSweepHealthy = !stats.failed && !stats.discoveryFailures;
+            if (lastSweepHealthy) lastSuccessAt = new Date().toISOString();
             logger.info(JSON.stringify({
                 event: `${name}_sweep`, outcome: 'complete', ...stats,
                 durationMs: Date.now() - start, lastSuccessAt,
             }));
             return stats;
         }).catch(() => {
+            lastSweepHealthy = false;
             logger.error(JSON.stringify({ event: `${name}_sweep`, outcome: 'failed', durationMs: Date.now() - start }));
             return null;
         }).finally(() => { active = undefined; });
@@ -53,5 +56,11 @@ export function createReservationWorker({ sweep, intervalMs = 30_000, logger = c
         await active;
     }
 
-    return { runOnce, start, stop };
+    function status() {
+        if (!running) return 'stopped';
+        if (lastSweepHealthy === undefined) return 'starting';
+        return lastSweepHealthy ? 'healthy' : 'degraded';
+    }
+
+    return { runOnce, start, stop, status };
 }

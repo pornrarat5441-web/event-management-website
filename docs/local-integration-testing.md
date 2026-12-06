@@ -122,3 +122,13 @@ bash backend/integration/run-local-m2.sh m7-disabled-browser
 ```
 
 Booking compatibility modes archive accepted M6 backend source into the disposable copy. The intentional six-migration mode preserves the M6-generated Prisma Client and verifies the relevant mismatch. M7 browser uses a temporary trusted certificate for a loopback TLS SMTP sink. The sink accepts test domains only, stores the message privately in the scratch run and clears the captured message/key during shutdown. The scanner test draws the actual rendered admission QR into a synthetic canvas stream and uses the local decoder. Physical camera and deployment verification remain in M8. Prisma schema and historical migrations are preserved.
+
+## M8 readiness and recovery rehearsal
+
+```bash
+bash backend/integration/run-local-m2.sh m8-readiness
+bash backend/integration/run-local-m2.sh m8-readiness-old
+bash backend/integration/run-local-m2.sh m8-backup
+```
+
+The first mode exercises actual API startup against a known disposable DB and injects local-only failures in the migration history, catalog, deployment identity and connection. The process restarts after corrections and verifies production Sandbox stays disabled. The old mode applies the first six migrations in a temporary copy, restores the complete release migration inventory on disk and verifies startup refuses live traffic. The backup mode uses PostgreSQL CLI tools to restore populated synthetic data into a second database in the same verified disposable cluster. It compares dumps and checks original IDs and financial guards before shutdown. [Operations and readiness](deployment-runbook.md) · [Backup and restore](database-backup-recovery-runbook.md)

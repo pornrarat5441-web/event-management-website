@@ -4,8 +4,8 @@ set -euo pipefail
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 mode=${1:-all}
 case "$mode" in
-    integration|m4-integration|m5-integration|m6-integration|browser|m3-browser|m4-browser|m5-browser|m6-browser|m6-disabled-browser|m5-demo|upgrade|m5-upgrade|m6-upgrade|m7-baseline-booking|m7-m5-compat|m7-booking-browser|m7-integration|m7-browser|m7-disabled-browser|all) ;;
-    *) printf 'Usage: %s [integration|m4-integration|m5-integration|m6-integration|browser|m3-browser|m4-browser|m5-browser|m6-browser|m6-disabled-browser|m5-demo|upgrade|m5-upgrade|m6-upgrade|m7-baseline-booking|m7-m5-compat|m7-booking-browser|m7-integration|m7-browser|m7-disabled-browser|all]\n' "$0" >&2; exit 2 ;;
+    integration|m4-integration|m5-integration|m6-integration|browser|m3-browser|m4-browser|m5-browser|m6-browser|m6-disabled-browser|m5-demo|upgrade|m5-upgrade|m6-upgrade|m7-baseline-booking|m7-m5-compat|m7-booking-browser|m7-integration|m7-browser|m7-disabled-browser|m8-readiness|m8-readiness-old|m8-backup|all) ;;
+    *) printf 'Usage: %s [integration|m4-integration|m5-integration|m6-integration|browser|m3-browser|m4-browser|m5-browser|m6-browser|m6-disabled-browser|m5-demo|upgrade|m5-upgrade|m6-upgrade|m7-baseline-booking|m7-m5-compat|m7-booking-browser|m7-integration|m7-browser|m7-disabled-browser|m8-readiness|m8-readiness-old|m8-backup|all]\n' "$0" >&2; exit 2 ;;
 esac
 
 run_dir=$(mktemp -d /tmp/eventhub-m2.XXXXXX)
@@ -74,7 +74,7 @@ test_url="postgresql://eventhub_fixture@127.0.0.1:$pg_port/eventhub_test"
 umask 077
 printf 'TEST_DATABASE_URL=%s\n' "$test_url" > .env.test
 
-if [[ "$mode" = *upgrade ]]; then
+if [[ "$mode" = *upgrade || "$mode" = m8-backup ]]; then
     m6_migrations=(20261206043000_entitlement_refunds 20261206050000_capture_settlement)
     for migration in "${m6_migrations[@]}"; do
         mv "prisma/migrations/$migration" "$run_dir/$migration"
@@ -98,7 +98,7 @@ if [[ "$mode" = *upgrade ]]; then
     fi
     mv "$run_dir/$m5_migration" "prisma/migrations/$m5_migration"
     mv "$run_dir/$m5_guard" "prisma/migrations/$m5_guard"
-    if [ "$mode" = m6-upgrade ]; then
+    if [[ "$mode" = m6-upgrade || "$mode" = m8-backup ]]; then
         verify_identity
         npx --no-install prisma migrate deploy --config prisma.test.config.ts
         verify_identity
@@ -111,7 +111,7 @@ if [[ "$mode" = *upgrade ]]; then
     done
 fi
 
-if [ "$mode" = m7-m5-compat ]; then
+if [[ "$mode" = m7-m5-compat || "$mode" = m8-readiness-old ]]; then
     mv prisma/migrations/20261206043000_entitlement_refunds "$run_dir/"
     mv prisma/migrations/20261206050000_capture_settlement "$run_dir/"
 fi
@@ -125,7 +125,16 @@ if [ "$mode" = m7-m5-compat ]; then
     DATABASE_URL="$test_url" node integration/check-booking-schema.mjs --m5-schema
     exit
 fi
+if [ "$mode" = m8-readiness-old ]; then
+    mv "$run_dir/20261206043000_entitlement_refunds" "$run_dir/20261206050000_capture_settlement" prisma/migrations/
+    node integration/m8-readiness-smoke.mjs "$mode" "$api_port" "$test_url"
+    exit
+fi
 npx --no-install prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code --config prisma.test.config.ts
+if [ "$mode" = m8-readiness ]; then
+    node integration/m8-readiness-smoke.mjs "$mode" "$api_port" "$test_url"
+    exit
+fi
 if [ "$mode" = m7-baseline-booking ]; then
     DATABASE_URL="$test_url" node integration/check-booking-schema.mjs
     exit
@@ -140,9 +149,39 @@ if [ "$mode" = m5-upgrade ]; then
     psql -X -v ON_ERROR_STOP=1 -h "$run_dir/socket" -p "$pg_port" -U eventhub_fixture -d eventhub_test -f integration/assert-m5-upgrade.sql
 fi
 
-if [ "$mode" = m6-upgrade ]; then
+if [[ "$mode" = m6-upgrade || "$mode" = m8-backup ]]; then
     verify_identity
     psql -X -v ON_ERROR_STOP=1 -h "$run_dir/socket" -p "$pg_port" -U eventhub_fixture -d eventhub_test -f integration/assert-m6-upgrade.sql
+fi
+
+if [ "$mode" = m8-backup ]; then
+    verify_identity
+    connection=(-h "$run_dir/socket" -p "$pg_port" -U eventhub_fixture)
+    archive="$run_dir/synthetic-release.dump"
+    pg_dump "${connection[@]}" --format=custom --file="$archive" -d eventhub_test
+    pg_restore --list "$archive" > "$run_dir/backup-inventory.txt"
+    openssl dgst -sha256 "$archive"
+    createdb "${connection[@]}" eventhub_restore
+    restored=$(psql -XAt "${connection[@]}" -d eventhub_restore -c "SELECT current_database() || ':' || current_setting('data_directory')")
+    test "$restored" = "eventhub_restore:$run_dir/pgdata"
+    pg_restore "${connection[@]}" --single-transaction --exit-on-error --no-owner --no-privileges -d eventhub_restore "$archive"
+
+    # PostgreSQL 18 can deparse a restored array cast as casts on individual values.
+    # Normalize those two known expressions before comparing the full dumps.
+    for database in eventhub_test eventhub_restore; do
+        pg_dump "${connection[@]}" --no-owner --no-privileges -d "$database" \
+            | sed -E -e '/^\\restrict /d; /^\\unrestrict /d' -e "
+                /CONSTRAINT (refunds_effect_check|provider_event_resource_check) CHECK/ {
+                    s/\(\(ARRAY\[([^]]*)\]\)::text\[\]\)/(ARRAY[\1])/g
+                    s/\(('[A-Z_]+')::character varying\)::text/\1::text/g
+                    s/('[A-Z_]+')::character varying/\1::text/g
+                }
+            " > "$run_dir/$database.sql"
+    done
+    cmp "$run_dir/eventhub_test.sql" "$run_dir/eventhub_restore.sql"
+    psql -X -v ON_ERROR_STOP=1 "${connection[@]}" -d eventhub_restore -f integration/assert-m6-upgrade.sql
+    printf 'PASS synthetic backup and restore preserve the complete schema, rows, sequences and M6 guards\n'
+    exit
 fi
 
 if [ "$mode" = m6-integration ]; then
@@ -219,11 +258,11 @@ if [[ "$mode" = *browser || "$mode" = all || "$mode" = m5-demo ]]; then
             export JWT_ACCESS_SECRET="$(openssl rand -hex 32)" JWT_ISSUER=eventhub-m2 JWT_AUDIENCE=eventhub-m2
             export SMTP_HOST=127.0.0.1 SMTP_PORT="$smtp_port" SMTP_SECURE="$smtp_secure" NODE_EXTRA_CA_CERTS="$smtp_ca" \
                 SMTP_USER=fixture SMTP_PASS=fixture MAIL_FROM=fixture@example.invalid \
-                PASSWORD_RESET_URL="http://127.0.0.1:$browser_port/reset-password"
+                PASSWORD_RESET_URL="$frontend_origin/reset-password"
             exec node src/server.js
         ) > "$1" 2>&1 &
         api_pid=$!
-        wait_for_http "http://localhost:$api_port/api/health"
+        wait_for_http "http://localhost:$api_port/api/health/ready"
     }
 
     start_fixture_api "$run_dir/api.log"

@@ -7,6 +7,8 @@ import { createApp } from './app.js';
 import { prisma } from './prisma.js';
 
 import { loadAuthConfig } from './config/auth.js';
+import { loadRuntimeConfig } from './config/runtime.js';
+import { checkReleaseSchema } from './operations/schema-readiness.js';
 
 import { createMailer } from './services/mailer.js';
 
@@ -31,7 +33,8 @@ import { createReservationExpirationService } from './reservations/reservation-e
 import { createReservationWorker, reservationWorkerConfig } from './reservations/reservation-worker.js';
 
 
-const port = Number(process.env.PORT || 3000);
+const runtime = loadRuntimeConfig();
+const { port } = runtime;
 
 const authConfig = loadAuthConfig();
 
@@ -97,23 +100,49 @@ const ticketsService =
         prisma,
     });
 
-const sandbox = await loadPaymentSandbox(prisma);
+let release;
+let sandbox = null;
+try {
+    release = await checkReleaseSchema(prisma, runtime);
+    if (release.code === 'READY') sandbox = await loadPaymentSandbox(prisma);
+} catch {
+    release = { code: 'DATABASE_PREFLIGHT_FAILED' };
+}
+if (release.code !== 'READY') console.error(JSON.stringify({ event: 'release_preflight_blocked', ...release }));
+
 const paymentsService = createPaymentsService({ prisma, config: sandbox });
 const paymentEvents = sandbox && createPaymentEventsService({ prisma, config: sandbox });
 const paymentWorker = paymentEvents && createReservationWorker({
     sweep: paymentEvents.sweep, intervalMs: sandbox.recoveryMs, name: 'payment_recovery',
 });
 
+const checkDatabase = () => prisma.$queryRaw`SELECT 1`;
+const workerConfig = reservationWorkerConfig();
+const expiration = createReservationExpirationService({ prisma, batchSize: workerConfig.batchSize });
+const worker = createReservationWorker({ sweep: expiration.sweep, intervalMs: workerConfig.intervalMs });
+let stopping = false;
+const acceptsBusinessTraffic = () => release.code === 'READY' && !stopping;
+
 const app = createApp({
-    checkDatabase: () =>
-        prisma.$queryRaw`SELECT 1`,
+    checkDatabase,
+    readiness: {
+        acceptsBusinessTraffic,
+        async status() {
+            const connected = await checkDatabase().then(() => true, () => false);
+            const ready = acceptsBusinessTraffic() && connected;
+            return {
+                status: ready ? 'ok' : 'error', database: connected ? 'connected' : 'unavailable',
+                schema: release.code === 'READY' ? 'ready' : 'unavailable', runtime: ready ? 'ready' : 'unavailable',
+                workers: {
+                    reservation: acceptsBusinessTraffic() ? (workerConfig.enabled ? worker.status() : 'disabled') : 'blocked',
+                    paymentRecovery: acceptsBusinessTraffic() ? (paymentWorker?.status() ?? 'disabled') : 'blocked',
+                },
+            };
+        },
+    },
 
-    frontendUrl:
-        process.env.FRONTEND_URL ||
-        'http://localhost:5173',
-
-    isProduction:
-        process.env.NODE_ENV === 'production',
+    frontendUrl: runtime.frontendUrl,
+    isProduction: runtime.production,
 
     authService,
     authConfig,
@@ -131,28 +160,17 @@ const app = createApp({
     notificationsService: createNotificationsService(prisma),
 });
 
-const workerConfig = reservationWorkerConfig();
-const expiration = createReservationExpirationService({ prisma, batchSize: workerConfig.batchSize });
-const worker = createReservationWorker({ sweep: expiration.sweep, intervalMs: workerConfig.intervalMs });
-let stopping = false;
-
-const server = app.listen(port, 'localhost', async error => {
+const server = app.listen(port, 'localhost', error => {
     if (error) {
-        console.error('Failed to start EventHub API:', error);
+        console.error('Failed to start EventHub API');
         process.exit(1);
     }
 
-    try {
-        await prisma.$queryRaw`SELECT 1`;
-        if (stopping) return;
+    if (acceptsBusinessTraffic()) {
         if (workerConfig.enabled) worker.start();
         paymentWorker?.start();
-        console.log(`EventHub API: http://localhost:${port}`);
-    } catch {
-        console.error('EventHub database readiness check failed');
-        process.exitCode = 1;
-        await shutdown();
     }
+    console.log(`EventHub API: http://localhost:${port}`);
 });
 
 async function shutdown() {
