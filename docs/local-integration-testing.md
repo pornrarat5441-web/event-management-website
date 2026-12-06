@@ -40,6 +40,8 @@ VITE_API_URL=http://127.0.0.1:3000 npm --prefix frontend run build -- --mode aud
 
 Chrome suite ครอบ desktop และ mobile viewport 390px ใน scope ที่ระบุใน progress report. การเชื่อมไฟล์ env ของ Neon, delivery อีเมล, trusted payment, E2E ทุก browser และ integration หลัง deploy เป็นงานตรวจแยกตาม milestone.
 
+`all` และ `browser` แยก Chrome M2 เป็น 13 กลุ่ม public/role และ 1 กลุ่ม session. กลุ่ม session เปิด API fixture process กับ Chrome profile ใหม่บน PostgreSQL ชั่วคราวเดิม. Proxy ของ browser ใช้ loopback IP เดียว จึงแยกช่วงรันเพื่อรักษา API rate limit จริงและ assertions ของ M2 ทั้งหมด. กลุ่ม payment/finance และ M7 Chrome ใช้โหมดแยกตามด้านล่าง.
+
 ## ชุด Organizer และ Vendor ของ M3
 
 ```bash
@@ -107,3 +109,16 @@ bash backend/integration/run-local-m2.sh m6-upgrade
 ```
 
 ใช้ DB loopback disposable และ fixture ที่สร้างใหม่เท่านั้น. โหมด populated M5 upgrade เก็บ migration M6 ไว้ใน scratch copy ระหว่างลงหก migrations เดิม ตรวจ guard เดิม แล้วเติม synthetic M5 capture, refund และ legacy payout ก่อนลง M6. ทดสอบทั้ง private browser journey และ persisted financial state. การตรวจ pg ใช้ independent PostgreSQL connections กับ `pg_stat_activity` สำหรับจุดที่ต้องพิสูจน์ lock wait. [Back-office runbook](backoffice-financial-runbook.md)
+
+## M7 isolated checks
+
+```bash
+bash backend/integration/run-local-m2.sh m7-baseline-booking
+bash backend/integration/run-local-m2.sh m7-m5-compat
+bash backend/integration/run-local-m2.sh m7-booking-browser
+NODE_OPTIONS=--trace-deprecation bash backend/integration/run-local-m2.sh m7-integration
+bash backend/integration/run-local-m2.sh m7-browser
+bash backend/integration/run-local-m2.sh m7-disabled-browser
+```
+
+Booking compatibility modes archive accepted M6 backend source into the disposable copy. The intentional six-migration mode preserves the M6-generated Prisma Client and verifies the relevant mismatch. M7 browser uses a temporary trusted certificate for a loopback TLS SMTP sink. The sink accepts test domains only, stores the message privately in the scratch run and clears the captured message/key during shutdown. The scanner test draws the actual rendered admission QR into a synthetic canvas stream and uses the local decoder. Physical camera and deployment verification remain in M8. Prisma schema and historical migrations are preserved.

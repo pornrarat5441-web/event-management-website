@@ -425,3 +425,104 @@ M6 started at the accepted M5 checkpoint `f23d8acc79331f2ae85d53741e379ed11683d2
 Six new mounted method/path entries bring the count to 60 including GET /. Read and write scopes use the existing auth middleware. Router additions are approve/reject, Organizer payments/refunds/payouts lists and payout detail. Organizer financial APIs redact payer-only QR. Back-office CLI is the only new cancellation/ticket-refund/payout execution entry point outside the trusted webhook/recovery lane. Frontend React routes remain 40; payout detail is a reloadable query on the existing payouts route. Prisma has 39 models and eight migrations.
 
 [Checkpoint and actual test results](agent-progress.md#m6--approval-refund--payout) · [Migration, lock graph and handoff](financial-settlement-architecture.md)
+
+## M7 — Final feature inventory
+
+M7 started at accepted M6 documentation `1e3668f` and implementation `7f76f03`. The ten remote heads matched the existing refs in the preflight read. See [actual commands and checkpoints](agent-progress.md#m7--check-in--supporting-features) and [operational evidence](booking-incident-ops-ticket-booking-001.md).
+
+| Decision | Classification in isolated scope | Contract and implementation |
+| --- | --- | --- |
+| S01 Admission window | Complete and verified | `admission-eligibility.js` distinguishes Visitor QR display and exact PUBLISHED/ONGOING door time. PostgreSQL lock-wait tests move the clock beyond the exclusive cutoff. |
+| S02 Atomic check-in | Complete and verified | `check-ins.service.js` and Organizer router enforce owner/event/QR and current entitlement. Stable check-in time and refund/cancellation interactions exercised against actual PostgreSQL. |
+| S03 Scanner | Complete and verified on isolated Chrome | `CheckInPanel.jsx` uses native detection or bundled lazy jsQR, explicit controls and manual fallback. The real local decoder received synthetic camera media. Deployed physical-camera coverage is RB10. |
+| S04 Attendees | Complete and verified | `attendees.service.js` and `AttendeeList.jsx` provide scoped search, filters, counts, stable pages and minimal data. Unverified paid entitlement cannot inflate valid admission counts. |
+| S05 Notifications | Complete and verified | `notifications.routes.js`, `notifications.service.js`, reservation transitions, existing M6 producers, `NotificationsProvider.jsx` and `NotificationCenter.jsx`. Owner scope, account-wide unread count, deduplication, first read and transaction rollback verified. |
+| S06 Analytics | Complete and verified | `organizer-analytics.service.js` reuses M4 inventory and M6 settlement with daily Bangkok buckets. Existing Organizer analytics workspace and dashboard links consume real reads and preserve failure/empty states. |
+| S07 Supporting features | Complete and verified in approved routes | Real Floor Plan and fallback, Guest Contact mailto, filters, navigation, history and canonical pagination. Legacy mock prototypes are outside the mounted React routes. |
+| S08 Password recovery | Complete and verified on isolated TLS/Chrome | Existing recovery APIs return 200. The two new frontend routes clear the fragment and hold the token in memory. Reset revokes sessions and requires fresh login. External deliverability and deployed cookies remain RB12. |
+
+Mounted inventory is 66 explicit method/path entries including `GET /`. M7 adds the six entries below and reuses both password endpoints. React defines 42 paths. The 40 paths inventoried in the M6 baseline are retained, and the only additions are `/forgot-password` and `/reset-password`. `backend/src/app.js` and its mounted routers define the API inventory, and `frontend/index.js` contains the complete React paths. The Prisma inventory remains 39 models and eight unchanged migrations. [API Contract](api-contract.md)
+
+| New method/path | Scope |
+| --- | --- |
+| GET `/api/ticket-orders/recovery` | ACTIVE Visitor, owned original key and current history |
+| POST `/api/organizer/events/:eventId/check-ins` | ACTIVE Organizer, exact owned Event and admission QR |
+| GET `/api/organizer/events/:eventId/attendees` | ACTIVE Organizer, minimal owned event roster |
+| GET `/api/organizer/events/:eventId/analytics` | ACTIVE Organizer, owned event inventory, attendance and verified finances |
+| GET `/api/me/notifications` | All ACTIVE roles, own list and account unread count |
+| PATCH `/api/me/notifications/:notificationId` | All ACTIVE roles, own first-read timestamp |
+
+### R01–R24 at the M7 boundary
+
+| Requirement | Classification and verified scope |
+| --- | --- |
+| R01 Public discovery | Complete and verified in isolated PostgreSQL and M2 Chrome. |
+| R02 Registration and OTP | Complete and verified in Auth backend integration and existing registration UI scope. External OTP and resend delivery remain RB12. |
+| R03 Authentication and reset | Complete and verified in auth/M2 and isolated TLS M7 Chrome. Deployed session/cookie checks remain RB08/RB12. |
+| R04 Favorites | Complete and verified for approved roles in M2 API and Chrome. |
+| R05 Profile | Complete and verified for own profile in M2 and M3. |
+| R06 Ticket types | Complete and verified for public sales reads in M2 and M7. |
+| R07 Orders and recovery | Complete and verified in M2–M7 isolated runs. The original owner incident remains RB02 and target recovery remains RB03. |
+| R08 Tickets and privacy | Complete and verified in isolated M2/M6/M7 including authorized QR and denied admission. |
+| R09 Vendor discovery and eligibility | Complete and verified in M3/M4 across private eligibility and public visibility. |
+| R10 Vendor profile, categories and products | Complete and verified in M3 with owner scope and actual writes. |
+| R11 Booths, applications and history | Complete and verified in M3–M6 including exact hold and release. |
+| R12 Organizer owned workspace | Complete and verified in M3–M7 with ownership and role guards. |
+| R13 Provisioning and publication | Complete and verified for back-office provisioning and approved publication. Organizer Event/Inventory CRUD stays out of scope. |
+| R14 Application review | Complete and verified in M6 regression, including captured payment, owner, rejection reason and exact booth. |
+| R15 Payments | Complete and verified for isolated trusted Sandbox, disabled configuration and existing fail-closed restrictions. Hosted demo requires RB07. |
+| R16 Reservation and payment expiry | Complete and verified in isolated M4–M6 and notice wiring in M7. Review Branch worker remains RB06. |
+| R17 Refunds | Complete and verified for approved isolated trusted refunds, including M7 admission interaction. |
+| R18 Settlement and payouts | Complete and verified for isolated capture accounting, payout and adjustments. |
+| R19 QR check-in and attendees | Complete and verified in real PostgreSQL and Chrome with simulated media. Actual deployed camera remains RB10. |
+| R20 Notifications | Complete and verified in M7 for ACTIVE roles and audited producers. |
+| R21 Analytics and history | Complete and verified for actual owned data and private Visitor/Vendor histories. |
+| R22 Shared UX and role guards | Complete and verified in applicable Chrome and fixture scope. Browser/platform and full accessibility coverage remain RB13. |
+| R23 Contract, idempotency and persistence | Complete and verified in applicable unit/HTTP, isolated PG and browser runs. |
+| R24 Deployment and demonstration | Partially implemented. Local fixtures and handoff verified. RB01–RB14 remain release-blocking pending actual target verification and separate approval. |
+
+### Original and supplemental test mapping
+
+| Original test IDs | M7 and retained verification |
+| --- | --- |
+| T05–T09 | M7-PASSWORD-RECOVERY, M7-RESET-TOKEN-PRIVACY. Auth integration, fresh login, invalid/used/expired reset, original session revocation and Chrome multi-tab regression. |
+| T10–T13 | M7-ACCOUNT-ISOLATION, M7-CANCEL-RACE. Wrong role, inactive account, owner/Event isolation, invalid credential, private responses and public cancellation regression. |
+| T18–T25 | M7-BOOKING-INCIDENT, M7-BOOKING-RECOVERY, M7-LOST-RESPONSE, M7-IDEMPOTENCY. Authoritative recovery with no duplicate Order, Ticket, attempt or new deadline. |
+| T32–T45 | M7-WORKER-REGRESSION, M7-REFUND-RACE, M7-FINANCIAL-AGGREGATES. M4–M6 concurrency, HMAC, expiry, cancellation, payout, immutable capture accounting and adjustment evidence. |
+| T46–T47 | M7-ADMISSION-WINDOW, M7-CHECK-IN, M7-DOUBLE-SCAN, M7-QR-PRIVACY, M7-CAMERA, M7-MANUAL-ENTRY, M7-ATTENDEES. Lock waits, persisted usage, local decoding, failure/duplicate paths and minimal roster. |
+| T48 | M7-NOTIFICATION-LIST, M7-NOTIFICATION-READ, M7-NOTIFICATION-DEDUPE. All role scopes, rollback, durable notices and first-read persistence. |
+| T49 | M7-ANALYTICS, M7-MOCK-CLEANUP. Exact real aggregate definitions and Thai role UI on owned data. |
+| T50–T53 | Final isolated regression and Chrome journeys. Actual deployed and owner-manual acceptance remains RB09. |
+| T54–T55 | M7-ENVIRONMENT, M7-MIGRATION-COMPATIBILITY, M7-UPGRADE. Fresh/populated isolated database and zero drift. Actual deployment remains RB01/RB04/RB08. |
+| T56 | M7-ACCESSIBILITY, M7-DRIVER. Isolated Chrome mobile/keyboard and dependency and adapter evidence. Release-wide checks stay RB13. |
+
+### Full M7 route inventory
+
+Express method/path entries were enumerated from the mounted app stack with service doubles. A path below is relative to its mount prefix.
+
+| Mount prefix | Methods and paths |
+| --- | --- |
+| App root | `GET /`, `GET /api/health`, `GET /api/health/db`, `GET /api/vendor-categories`, `GET /api/event-categories`, `POST /api/payments/webhook` |
+| `/api` | `GET /vendors/:vendorProfileId`, `GET /vendors/:vendorProfileId/products`, `GET /me/vendor-profile`, `PATCH /me/vendor-profile`, `GET /me/tickets`, `GET /tickets/:ticketId` |
+| `/api/me/vendor-products` | `GET /`, `POST /`, `GET /:productId`, `PATCH /:productId`, `DELETE /:productId` |
+| `/api/vendor/applications` | `GET /` |
+| `/api/vendor-applications` | `POST /`, `GET /:applicationId`, `POST /:applicationId/approve`, `POST /:applicationId/reject`, `POST /:applicationId/cancel` |
+| `/api/me/vendor-applications` | `GET /` |
+| `/api/payments` | `POST /`, `GET /:paymentId` |
+| `/api/refunds` | `GET /:refundId` |
+| `/api/events` | `GET /`, `GET /:eventId/ticket-types`, `GET /:eventId/booths`, `GET /by-slug/:slug`, `GET /:eventId` |
+| `/api/me/favorites` | `GET /`, `PUT /:eventId`, `DELETE /:eventId` |
+| `/api/ticket-orders` | `POST /`, `GET /recovery`, `GET /:orderId`, `POST /:orderId/cancel` |
+| `/api/me/ticket-orders` | `GET /` |
+| `/api/me/notifications` | `GET /`, `PATCH /:notificationId` |
+| `/api/auth` | `POST /register/visitor`, `POST /register/vendor`, `POST /verify-email`, `POST /login`, `GET /me`, `POST /refresh`, `POST /logout`, `POST /resend-verification-otp`, `POST /forgot-password`, `POST /reset-password` |
+| `/api/organizer` | `GET /events`, `GET /events/:eventId`, `GET /events/:eventId/booths`, `GET /events/:eventId/ticket-types`, `GET /events/:eventId/vendor-applications`, `GET /events/:eventId/payments`, `GET /events/:eventId/refunds`, `GET /events/:eventId/payouts`, `GET /events/:eventId/payouts/:payoutId`, `GET /events/:eventId/attendees`, `POST /events/:eventId/check-ins`, `GET /events/:eventId/analytics`, `POST /events/:eventId/publish` |
+| `/api/me/organizer-profile` | `GET /` |
+
+| React area | Paths |
+| --- | --- |
+| Public/auth/fallback | `/`, `/home`, `/about`, `/events`, `/events/:slug`, `/register`, `/register/vendor`, `/login`, `/forgot-password`, `/reset-password`, `/verify-email`, `/403`, `*` |
+| Visitor/shared | `/profile`, `/events/:slug/tickets`, `/favorites`, `/orders`, `/orders/:orderId`, `/my-tickets`, `/my-tickets/:ticketId` |
+| Vendor | `/vendor-event` redirect, `/vendor-search-event`, `/vendor/events/:slug`, `/vendors/:id`, `/vendors/:id/edit`, `/vendors/:id/reservation`, `/vendors/:id/history`, `/vendors/:id/payment` |
+| Organizer | `/organizer/dashboard/:id`, `/organizer/events/:id`, `/organizer/history/:id`, `/organizer/profile/:id` |
+| Organizer event workspace | `/organizer/event/details/:id`, `/organizer/event/details/booths/:id`, `/organizer/event/details/vendors/:id`, `/organizer/event/details/tickets/:id`, `/organizer/event/details/payments/:id`, `/organizer/event/details/payments/payments/:id`, `/organizer/event/details/payments/payouts/:id`, `/organizer/event/details/payments/refunds/:id`, `/organizer/event/details/map/:id`, `/organizer/event/details/analytics/:id` |

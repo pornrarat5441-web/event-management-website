@@ -413,3 +413,46 @@ The backend checkpoint `fb3c0db` adds Event → Order → Payments → Ticket ad
 ### M7.3–M7.9 frontend integration checkpoint
 
 The Organizer ticket workspace now has camera/manual check-in and the live attendee roster. Organizer analytics and dashboard links use authorized event data. The shared role navbars show the Notification Center. Login links to the forgot/reset flows. The final M7 Chrome run passed 11 groups with Sandbox enabled and the separate disabled run passed one group. A delayed notification PATCH while changing the filter now refreshes the currently selected list. The Chrome test verifies the persisted read and the visible list. Physical camera, target browsers and external SMTP remain release gates.
+
+### M7 final checkpoint — 6 December 2026, Asia/Bangkok
+
+M7 is Complete and verified within the approved isolated implementation scope. The deployed demonstration and final release await the mandatory M8 gates. The implementation checkpoint is `3170223ae2d53a585aa79ed0e90b2966b5dfce1d` on `feat/agent-final-integration`. Use `git log -1 -- docs/agent-progress.md` for this documentation checkpoint. Intermediate commits are `e673ca1` for the incident and recovery correction, `fb3c0db` for the backend, `5336dcd` for admission evidence and lock tests, `5cfdd54` for frontend and browser integration, and `3170223` for recovery across a delayed request and account switch. `git diff --name-status 1e3668f..HEAD` lists every changed file. [Full routes, decisions and R01–R24](agent-audit.md#m7--final-feature-inventory)
+
+| Command | Exit and actual result |
+| --- | --- |
+| `bash backend/integration/run-local-m2.sh m7-baseline-booking` and `m7-m5-compat` | Both 0. Eight-migration free and 250 THB happy paths and six-migration incompatible path recorded separately. |
+| `bash backend/integration/run-local-m2.sh m7-booking-browser` | 0. One group covering uncertain 500, request in progress, reload, pinned Order and original deadline across lost detail and an account change while a read was outstanding. |
+| `NODE_OPTIONS=--trace-deprecation bash backend/integration/run-local-m2.sh all` | 0. 305/305 ordinary tests in 27 files, 122/122 actual PostgreSQL tests in seven files, 14 M2 Chrome groups, backend lint, schema validate/generate, eight migrations applied, migration status current, no Prisma drift. |
+| `NODE_OPTIONS=--trace-deprecation bash backend/integration/run-local-m2.sh m7-integration` | 0. 11 M7 supporting cases included in the full PostgreSQL total. |
+| `bash backend/integration/run-local-m2.sh m3-browser`, `m4-browser`, `m5-browser` | Each 0, respectively nine, eight and eight Chrome groups. |
+| `bash backend/integration/run-local-m2.sh m6-browser`, `m6-disabled-browser` | Both 0. 13 enabled groups and one disabled group. |
+| `bash backend/integration/run-local-m2.sh m7-browser`, `m7-disabled-browser` | Both 0. 11 enabled groups and one disabled group. Enabled uses actual jsQR on simulated camera frames and actual reset-link generation through loopback TLS. |
+| `bash backend/integration/run-local-m2.sh m6-upgrade` | 0. Populated 3→4→6→8-migration upgrade, old IDs and payout/capture/refund integrity assertions, guarded writes and zero drift. M7 adds no schema changes. |
+| `npm --prefix frontend ci --prefer-offline --ignore-scripts --no-audit --no-fund --fetch-retries=0` | 0. Installed 121 packages from the lockfile. |
+| `npm --prefix frontend run lint` | 0. |
+| `VITE_API_URL=http://127.0.0.1:3000 VITE_ORGANIZER_CONTACT_EMAIL=contact@example.invalid npm --prefix frontend run build -- --mode audit` | 0. 110 modules, main JS 537.38 kB/146.55 kB gzip, lazy jsQR 129.97 kB/47.49 kB gzip. Vite retained its 500 kB warning. |
+| `npm audit --omit=dev --ignore-scripts --json --fetch-retries=0 --registry=https://registry.npmjs.org` | 0 for each lockfile copy after approved registry access. Zero reported production advisories for backend and frontend at the time of this check. |
+| `git -c core.whitespace=cr-at-eol diff --check`, and staged equivalent | 0. Existing API Contract line endings retained. |
+
+Final executed automated suites reported zero failed and zero skipped. Intermediate SMTP extraction was corrected to decode actual MIME, and browser setup waits for the page before using its form. The M2 proxy puts all requests under one loopback IP. A separate API process and Chrome profile for the original session case preserved all assertions and the app's rate limit. A parallel retest hit an M6 fixture/UI timeout and one M4 shell read collided with edits to the runner. Both reruns completed. The expanded booking browser fixture initially used the wrong synthetic account key and passed after correction. The notification filter race was corrected and reproduced with a delayed PATCH experiment before final acceptance.
+
+### Persisted and browser evidence
+
+| Workflow | Verified evidence |
+| --- | --- |
+| Booking recovery | Exact retained receipts for PENDING_PAYMENT, EXPIRED, CANCELLED, CONFIRMED and REFUNDED. History fallback with missing receipt. One Order and original amount/deadline across repeated recovery. No second Ticket or payment attempt. Separate real rollback and original free lost-response coverage retained. The 250.00 THB disabled checkout shows unavailable only at payment. |
+| Admission | Two simultaneous scans returned one 200 and one 409 with a single persisted first check-in time. Real PostgreSQL connections observed the Event lock. The exact end cutoff rejected a queued scan after acquisition. Injected write failure rolled back the check-in. Refund suspension and cancellation won in controlled lock-wait cases, while earlier check-ins preserved USED history. |
+| Attendees | Free USED, paid untouched, suspended/refunded/invalidated and unauthorized cases. Server counts and stable paging used the entire owned Event. Pending unpaid Orders did not create roster entries. Response and UI excluded QR and private contact fields. |
+| Notifications | First-read timestamp was equal across concurrent PATCHes. Another account got NOTIFICATION_NOT_FOUND. Unread count stayed account-wide through filters. Real expiry produced one notification, with rollback/dedup exercised. Existing trusted finance and review producers ran through the full regression. |
+| Analytics and finance | Synthetic capture totals 45.79 THB receipts, 33.45 THB completed refunds and 12.34 THB net after excess capture compensation and a legitimate refund. One paid 12.34 THB payout and a later 12.34 THB refund obligation blocked settlement without restating paid history. A separate zero-net batch reported NO_TRANSFER and zero paid payouts. Booth effective-expiry, matching confirmed occupancy and zero denominators verified. |
+| Recovery mail and Camera | Chrome opened an actual captured reset link, removed the fragment, rejected weak, used and expired inputs, rejected old credentials, accepted new credentials and required the old session to sign in again. Token hash/single use and unchanged ACTIVE status were checked. Chrome decoded a real EventHub ticket QR from synthetic canvas media, checked in once, stopped tracks on explicit stop and navigation, and used manual fallback on denial and missing camera. |
+
+Tools used Node 26.9.0, npm 11.19.1, Chrome 158.0.8127.108, PostgreSQL 18.6, Prisma and adapter-pg 7.10.1, and pg 8.23.1. The pg deprecation remains reproducible at `pg/lib/client.js:780:7 → PgTransaction.performIO → PgTransaction.queryRaw → Prisma generated runtime`. Compatibility with the next driver major release remains unverified. The M6 main bundle baseline was 504.82 kB/138.57 kB gzip.
+
+### Manual status, environment and M8 resume
+
+Owner-reported Post-M5 checks include applied temporary Review Branch migrations, Prisma validation/generation and Events HTTP 200 with 12 results after the earlier error. The 16:44 paid booking failure is an owner observation. The Review Branch worker, free and paid Visitor booking, recovery, Vendor booth booking, manual Visitor/Vendor Sandbox and full M6 lifecycle on the final target remain owner acceptance backlog. The historical source, API exception and persisted Order remain unknown. Chrome runs were agent-performed automated isolated checks. Physical camera, deployed HTTPS/cookies, Safari, Firefox, real-device access and external OTP/SMTP remain target checks.
+
+All financial and database tests used disposable loopback PostgreSQL with identity and data-directory guards. Both Neon databases, the owner’s environment and configuration backup remained untouched. There was no real SMTP delivery or provider contact, and GitHub use was read-only. The HMAC path and Sandbox fail-closed boundaries were retained.
+
+After separate owner authorization, M8 resumes from this checkpoint with feature freeze. Use the booking recovery service and idempotency implementation, `backend/src/tickets/check-ins.service.js`, `attendees.service.js`, `backend/src/events/organizer-analytics.service.js`, `backend/src/notifications/`, the existing auth/reset routes and the M4–M6 reservation and finance services. Resolve source/database preflight, the booking incident and recovery, permanent database/Review Branch, the secure hosted Sandbox architecture, deployed user/operator journeys and explicit owner release approval. [Mandatory RB01–RB14 register](release-readiness.md)

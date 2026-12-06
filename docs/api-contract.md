@@ -342,9 +342,9 @@ Authentication: Not required
 - ส่งลิงก์ตั้งรหัสผ่านใหม่ทางอีเมล token เป็นค่าสุ่ม อายุ 15 นาที ใช้ได้ครั้งเดียว เก็บ hash ใน password_reset_tokens
 - ลิงก์หน้า frontend ใส่ token ใน URL fragment แล้ว frontend อ่านส่งผ่าน body ของ reset-password; ไม่ log token และล้างจาก address bar หลังอ่าน
 - ออก token ใหม่ให้ยกเลิก token เก่าของบัญชีนั้น
-- Success 202: data: { message: "If the account is eligible, a reset link will be sent." }
+- Success 200: { "data": { "message": "If the account is eligible, a password reset email will be sent." } }
 - ไม่พบ email/บัญชีใช้ไม่ได้ก็ตอบข้อความเดียวกัน; ไม่เปิดใช้งานบัญชีที่ถูกระงับ
-- จำกัด 3 ครั้ง/ชั่วโมง/email และ 20 ครั้ง/ชั่วโมง/IP; errors 422 VALIDATION_ERROR, 429 RATE_LIMITED
+- จำกัดการออกลิงก์ต่อบัญชีที่ 1 ชุดต่อนาทีและ 5 ชุดต่อชั่วโมง โดยตอบข้อความเดิมเมื่อถึงเพดาน. Route จำกัด 30 คำขอต่อชั่วโมงต่อ IP. ข้อผิดพลาด 403 INVALID_ORIGIN, 422 VALIDATION_ERROR, 429 RATE_LIMITED.
 
 # Reset password
 POST /api/auth/reset-password
@@ -353,21 +353,21 @@ Authentication: ใช้ reset token ใน body
 - password ใช้กติกาเดียวกับ Register
 - สำเร็จแล้วทำ token เป็น used และยกเลิก session ทั้งหมดของบัญชี ต้อง Login ใหม่
 - ไม่เปลี่ยน accountStatus และไม่ถือว่าได้ยืนยัน OTP สมัคร
-- Success 204
-- Errors: 422 RESET_TOKEN_INVALID สำหรับ token ไม่มี/หมดอายุ/ใช้แล้ว, 422 VALIDATION_ERROR
+- Success 200: { "data": { "message": "Password has been reset. Please log in again." } }
+- Errors: 400 RESET_TOKEN_INVALID สำหรับ token ที่มีรูปแบบถูกต้องแต่ไม่พบ หมดอายุ ใช้แล้ว หรือถูกยกเลิก. 403 INVALID_ORIGIN, 422 VALIDATION_ERROR สำหรับ body ผิดรูปแบบ, 429 RATE_LIMITED (30 ครั้งต่อ 15 นาทีต่อ IP).
 
 ## Notifications
 ใช้กับทุก role ที่ ACTIVE; Backend สร้างแจ้งเตือนจากเหตุการณ์ของระบบ ไม่มี POST /notifications ให้หน้าเว็บสร้างเอง
 GET /api/me/notifications
 - Query เพิ่ม: isRead=true|false optional
-- Success 200: data: Notification[] พร้อม meta
+- Success 200: data: Notification[] พร้อม meta.page, pageSize, totalItems, totalPages และ unreadCount จากบัญชีทั้งหมด. private no-store.
 - Notification มี id, type, title, message, relatedEventId, relatedVendorApplicationId, relatedTicketOrderId, relatedPaymentId, relatedRefundId, relatedPayoutId, isRead, readAt, createdAt
 - related IDs และ readAt nullable; type ใช้ SYSTEM, ACCOUNT, EVENT, VENDOR_APPLICATION, PAYMENT, REFUND, TICKET, PAYOUT
 PATCH /api/me/notifications/{notificationId}
 { "isRead": true }
 - รองรับเฉพาะ true เพื่อทำเครื่องหมายอ่าน; readAt ใช้เวลา server ครั้งแรก
 - Success 200: data: Notification; เรียกซ้ำไม่สร้างเวลาอ่านใหม่
-- Errors: 404 NOTIFICATION_NOT_FOUND
+- Errors: 404 NOTIFICATION_NOT_FOUND สำหรับ ID ที่ไม่อยู่ในบัญชีนี้ และ 422 VALIDATION_ERROR สำหรับ ID/body ผิดรูปแบบ. private no-store.
 
 ## Events
 # Get events
@@ -971,8 +971,8 @@ POST /api/organizer/events/{eventId}/check-ins
 Authentication: ORGANIZER เจ้าของงาน
 { "qrToken": "RANDOM_UNGUESSABLE_QR_TOKEN" }
 - Backend ตรวจ qrToken, eventId ของตั๋ว และสิทธิ์ Organizer
-- Event ต้องเป็น PUBLISHED หรือ ONGOING และเวลาอยู่ระหว่าง startAt ถึงก่อน endAt; งาน CANCELLED ห้ามเข้างาน
-- ตั๋วต้อง ACTIVE, order CONFIRMED และไม่มี refund ที่กำลังดำเนินการหรือเสร็จแล้ว
+- Event ต้องเป็น PUBLISHED หรือ ONGOING และใช้เวลา server หลัง locks โดย startAt รวมขอบเขต และ endAt ไม่รวม. ตั๋วที่มีสิทธิ์แสดง QR ได้ก่อนเริ่มงาน.
+- ตั๋ว ACTIVE, Order CONFIRMED, exact Event/Type/Owner, ไม่มี checked-in timestamp, admission suspension หรือ refund ของ capture ที่ให้สิทธิ์. Refund ของยอดชำระส่วนเกินแยกจากสิทธิ์ตั๋ว.
 - เปลี่ยน ACTIVE → USED และบันทึก checkedInAt ด้วยเวลา server ใน transaction เดียวกัน
 - ถ้าสแกนพร้อมกันหรือสแกนซ้ำ สำเร็จได้ครั้งเดียว อีกคำขอตอบ 409 TICKET_ALREADY_USED
 - Success 200:
@@ -987,7 +987,17 @@ Authentication: ORGANIZER เจ้าของงาน
   }
 }
 - Errors: 404 EVENT_NOT_FOUND, 404 TICKET_NOT_FOUND สำหรับ QR ไม่พบ/ไม่ใช่ของงานนี้, 409 TICKET_ALREADY_USED, 409 TICKET_NOT_ACTIVE, 409 CHECK_IN_NOT_OPEN
-- Organizer ไม่ใช้ GET tickets ของผู้ใช้เพื่อดึง QR; ใช้ผลตรวจจาก endpoint นี้
+- Private no-store response. TICKET_ALREADY_USED ระบุ ticketId, ticketCode และ checkedInAt สำหรับตั๋วของงานนี้ใน details เพื่อยืนยันผลครั้งเดิม. Response ไม่มี QR.
+- Organizer ใช้ scanner ในเครื่องหรือกรอกรหัส QR. QR ของงานอื่นตอบ 404 ก่อนเผยข้อมูลตั๋ว.
+
+## Attendees and Organizer analytics (M7)
+GET /api/organizer/events/{eventId}/attendees
+- ACTIVE ORGANIZER ที่เป็นเจ้าของอีเวนต์. Query optional q (ชื่อ/เลขตั๋ว), status, admissionStatus, page, pageSize.
+- data fields: ticketId, ticketCode, attendeeName, ticketTypeName, status, admissionStatus, issuedAt, checkedInAt. meta มี page, pageSize, totalItems, totalPages. admissionStatus ได้แก่ VALID, USED, SUSPENDED, REFUNDED, INVALIDATED. ไม่มี QR หรืออีเมล.
+
+GET /api/organizer/events/{eventId}/analytics
+- ACTIVE ORGANIZER เจ้าของงาน. data มี booths (inventory, states, confirmed, pendingReview, available, occupancyRate), attendance (issued, validUnused, checkedIn, valid, states, checkInRate), financial (M6 verified THB summary, paidPayouts และ blockers), timezone, bucket, timeseries.
+- รายวัน Asia/Bangkok. Amounts มาจาก verified captures/refunds. Payout ที่ PAID แยกจาก allocation และ NO_TRANSFER. อัตราเป็น 0 ถ้าไม่มีตัวหาร. Both endpoints are private no-store.
 
 ## Payments
 M5 owner amendment (6 December 2026). P01–P08 authorize only the internal, isolated, non-bank-payable sandbox. Both capture and confirmation under reservation locks must precede the deadline. Keep each verified capture, deduplicate events independently, and compensate each eligible late or excess capture through trusted refund confirmation. C13 general refund and settlement decisions remain M6.
