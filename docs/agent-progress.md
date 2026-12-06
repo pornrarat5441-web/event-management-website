@@ -1,5 +1,11 @@
 # EventHub Agent Progress
 
+## M5 — Shared Payment Sandbox
+
+เริ่มบน `feat/agent-final-integration` ที่ M4 checkpoint `bbf822674397c0052bfd102a7aae42ee22843674` โดย working tree และ index สะอาด. `git ls-remote --heads origin` ใน sandbox ออก 128 เพราะ DNS, รอบ read-only ที่อนุญาตออก 0 และทั้ง 10 refs ตรงกับฐาน M4. `main` ยังเป็น `8835884a5fbd0f9f8f0be8e21f0135825c4faab6`. ไม่มี Developer B/Gemini ref ใหม่ให้รวม. [มติ P01–P08](agent-decisions.md#มติที่เจ้าของอนุมัติสำหรับ-m5)
+
+M5.0 ตรวจ bare routes, legacy reads, M4 locks/expiry, issuer และ idempotency. M5.1 กำหนด durable provider state, trusted event inbox, capture และ compensation. HTTP สอง write paths ยังคืน 503 ระหว่างสร้างและยืนยัน pipeline. ผล M4 เป็น historical baseline สำหรับรัน regression ใหม่. [Payment architecture](payment-architecture.md)
+
 ## M4 — Reservation & Expiration
 
 เริ่มต่อบน `feat/agent-final-integration` ที่ M3 checkpoint `542f80e9015d877cd03f9865a67b0de3bfddcd5d`. ตอนกู้สถานะมี 9 tracked changes, 7 untracked files และ index ว่าง. GitHub heads ทั้ง 10 ตรงกับ cached refs, `main` อยู่ที่ `8835884`. เก็บ partial changes ทั้งหมดไว้และตรวจ call sites ของ cancellation/expiry ก่อนแก้.

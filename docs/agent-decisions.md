@@ -48,10 +48,25 @@
 | C19 | ย้าย Vendor runtime consumers ไปยัง canonical owner-scoped list/detail/cancel, ใช้ server pagination/filters และคง compatibility route พร้อมแจ้ง deprecation. การถอด route ต้องได้รับอนุมัติแยก |
 | D06 | ใช้ canonical lock order และ shared idempotency พร้อม recheck หลังล็อก. การเริ่มและยืนยันการชำระยัง 503 และ payment read คืน `qrPayload: null`. C09/C13 และการใช้ trusted provider เป็น scope ของ M5/M6 |
 
+## มติที่เจ้าของอนุมัติสำหรับ M5
+
+อนุมัติ 6 ธันวาคม 2026 จาก M4 checkpoint `bbf822674397c0052bfd102a7aae42ee22843674`. C09 อนุมัติภายใน internal sandbox ส่วน C13 อนุมัติเฉพาะ P08.
+
+| ID | กฎที่อนุมัติ |
+| --- | --- |
+| P01 | Internal provider ใช้ข้อมูล intent, capture และ refund แบบถาวร แสดง Test QR ที่โอนเงินจริงไม่ได้และใช้ร่วมกันทั้ง Visitor/Vendor |
+| P02 | เปิดเฉพาะ non-production ที่กำหนดชัดเจน. Webhook ตรวจ HMAC-SHA256 บน raw body และ freshness ของ transport. Simulator แยกจาก UI ลูกค้า |
+| P03 | ใช้ THB และ exact Decimal/satang. ค่าตั๋วมาจาก order และ item snapshots, ค่าบูธมาจาก `amount_snapshot`. เก็บหลักฐาน mismatch โดยไม่ fulfill หรือคืนเงินโดยอัตโนมัติ |
+| P04 | มี active หรือ unresolved attempt ได้หนึ่งรายการต่อ parent. Reuse ด้วย key เดิมหรือ key ใหม่เมื่อยังใช้ได้. สร้างใหม่เมื่อ attempt เดิมหมดอายุ/ล้มเหลวอย่างแน่นอนและ parent ยัง live. QR ไม่ยืด deadline |
+| P05 | Trusted capture → Payment PAID พร้อม Order CONFIRMED/issue ticket หนึ่งใบ หรือ Application PAID_PENDING_REVIEW และ matching Booth RESERVED_PENDING_REVIEW ในธุรกรรมเดียว |
+| P06 | ทั้งเวลา capture และเวลาตัดสินใจหลังได้ locks ต้องอยู่ก่อน deadline และ parent ยังถือสิทธิ์. Late capture เก็บหลักฐานและเข้า compensation ตาม P08 |
+| P07 | Deduplicate provider event และ capture แยกกัน. คงหลักฐานของ actual captures ที่ต่างกัน ให้ entitlement ครั้งเดียวและชดเชยเฉพาะยอดเกิน |
+| P08 | Full sandbox compensation ต่อ capture สำหรับ late/cancelled/expired/duplicate ตามกฎ. หนึ่ง refund ต่อ capture ใช้ operation key เดิม และ COMPLETED เมื่อได้รับ trusted confirmation. General refund/settlement/payout รอ M6 |
+
 ## กติกาธุรกิจที่รอยืนยัน
 
 | ID | นโยบายที่รอเจ้าของ | ช่วงที่ต้องตัดสิน |
 | --- | --- | --- |
-| C09 / C13 | Trusted sandbox model, currency/exact amount, late captures, refund/release/payout/cancellation/fees | M5–M6 (T36–45). M4 ปิด prerequisite เรื่อง lock order, snapshot, expiry และ containment แล้ว |
+| C13 ที่เหลือ | Organizer rejection, general refunds, event cancellation, release after refund, platform fees, settlement และ payouts | M6 (T41–45). P08 ครอบคลุม full compensation ต่อ eligible sandbox capture เท่านั้น |
 | C12 | QR validity window, check-in states, scan method/attendee fields | M7 (T46–47) |
 | C07 / C14 / C16 | Endpoint-specific pagination, analytics/contact scope และ deployment/SMTP | ดูข้อเสนอและ affected test IDs ใน M0 audit |

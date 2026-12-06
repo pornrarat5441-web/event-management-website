@@ -985,6 +985,8 @@ Authentication: ORGANIZER เจ้าของงาน
 - Organizer ไม่ใช้ GET tickets ของผู้ใช้เพื่อดึง QR; ใช้ผลตรวจจาก endpoint นี้
 
 ## Payments
+M5 owner amendment (6 December 2026). P01–P08 authorize only the internal, isolated, non-bank-payable sandbox. Both capture and confirmation under reservation locks must precede the deadline. Keep each verified capture, deduplicate events independently, and compensate each eligible late or excess capture through trusted refund confirmation. C13 general refund and settlement decisions remain M6.
+
 # Create payment
 POST /api/payments
 Authentication: VENDOR เจ้าของ application หรือ VISITOR เจ้าของ order; ส่ง Idempotency-Key
