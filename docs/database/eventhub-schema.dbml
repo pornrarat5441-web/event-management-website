@@ -10,7 +10,7 @@
 // - Organizer reviews vendor after payment
 // - Reject => Refund
 // - Approved => Confirmed booth
-// - EventHub collects payment through Payment Gateway
+// - M5 uses an isolated internal sandbox for simulated captures and compensation
 // - EventHub later settles / pays out revenue to Organizer
 // ============================================================
 
@@ -813,6 +813,7 @@ Table payments {
 
   // ID จาก Payment Gateway
   provider_reference varchar(255)
+  sandbox boolean [not null, default: false, note: 'M5 provenance. PostgreSQL partial unique indexes protect the sandbox reference and pending attempt per parent.']
 
   qr_payload text
   qr_expires_at timestamp
@@ -863,6 +864,7 @@ Table refunds {
   refund_no varchar(60) [not null, unique]
 
   payment_id bigint [not null]
+  capture_id bigint [unique, note: 'Required for sandbox compensation. Historical refunds can keep null.']
 
   amount decimal(12,2) [not null]
 
@@ -1225,3 +1227,73 @@ Table reservation_exceptions {
     (resource_type, resource_id, reason) [pk]
   }
 }
+
+Enum sandbox_intent_status {
+  PENDING
+  CAPTURED
+  FAILED
+  EXPIRED
+}
+
+Enum payment_capture_outcome {
+  PENDING
+  FULFILLED
+  COMPENSATE
+  REVIEW
+}
+
+Table sandbox_payment_intents {
+  payment_id bigint [pk, ref: > payments.id]
+  reference varchar(80) [not null, unique]
+  amount_satang bigint [not null]
+  expires_at timestamp [not null]
+  status sandbox_intent_status [not null, default: 'PENDING']
+  created_at timestamp [not null, default: `now()`]
+}
+
+Table sandbox_payment_events {
+  id bigint [pk, increment]
+  event_key varchar(80) [not null, unique]
+  payment_id bigint [not null, ref: > payments.id]
+  kind varchar(24) [not null]
+  facts jsonb [not null]
+  recorded_at timestamp [not null, default: `now()`]
+  deliver_at timestamp
+  accepted_at timestamp
+  processed_at timestamp
+  retry_at timestamp
+  attempts int [not null, default: 0]
+
+  Indexes {
+    (processed_at, accepted_at, deliver_at, id)
+    (payment_id, kind, processed_at)
+  }
+}
+
+Table payment_captures {
+  id bigint [pk, increment]
+  reference varchar(80) [not null, unique]
+  payment_id bigint [not null, ref: > payments.id]
+  amount_satang bigint [not null]
+  currency char(3) [not null]
+  occurred_at timestamp [not null]
+  outcome payment_capture_outcome [not null, default: 'PENDING']
+  reason varchar(48)
+  fulfilled_order_id bigint [unique, ref: > ticket_orders.id]
+  fulfilled_vendor_id bigint [unique, ref: > vendor_applications.id]
+  recorded_at timestamp [not null, default: `now()`]
+
+  Indexes {
+    (payment_id, outcome)
+  }
+}
+
+Table sandbox_refund_intents {
+  refund_id bigint [pk, ref: > refunds.id]
+  reference varchar(80) [not null, unique]
+  amount_satang bigint [not null]
+  status refund_status [not null, default: 'PROCESSING']
+  created_at timestamp [not null, default: `now()`]
+}
+
+Ref: refunds.capture_id > payment_captures.id

@@ -989,103 +989,37 @@ M5 owner amendment (6 December 2026). P01–P08 authorize only the internal, iso
 
 # Create payment
 POST /api/payments
-Authentication: VENDOR เจ้าของ application หรือ VISITOR เจ้าของ order; ส่ง Idempotency-Key
-- ข้อจำกัด M4: การเริ่มชำระทั้งค่าตั๋วและบูธตอบ 503 PAYMENT_PROVIDER_UNAVAILABLE หลังผ่าน role, key และ body validation. ตัวอย่าง lifecycle ด้านล่างมีผลเมื่อ sandbox M5 ผ่าน
-Request ของบูธ:
-{ "vendorApplicationId": "301" }
-Request ของตั๋ว:
-{ "ticketOrderId": "501" }
-- ต้องส่งอย่างใดอย่างหนึ่งเท่านั้น ห้ามส่งทั้งสองหรือไม่ส่งทั้งคู่
-- ไม่รับ amount, payerUserId, method, status หรือ paidAt จาก browser; method ของ v1.0 คือ PROMPTPAY_QR
-- รายการต้อง PENDING_PAYMENT ยังไม่หมดเวลา และยอด >0
-- Backend คิดยอดแล้วสร้าง payment ของรายการนั้น และขอ QR จาก gateway
-- มี payment PENDING ที่ QR ยังใช้ได้อยู่แล้ว ให้คืนรายการเดิม 200 แม้ใช้ key ใหม่ ไม่สร้าง QR ซ้อน
-- ถ้าไม่มีรายการใช้ได้ สร้างใหม่ 201; Location /api/payments/{paymentId}
-- ถ้ากำลังขอ QR หรือไม่รู้ผลการขอจาก gateway เพราะ timeout ให้คืน 202 พร้อม payment PENDING ที่ qrPayload=null แล้วทำต่อ/ตรวจสอบด้วย reference เดิม ไม่สร้างการเรียกเก็บใหม่โดยเดา
-- qrExpiresAt ต้องไม่เกิน deadline ของการจอง; QR หมดอายุก่อน deadline ไม่ต่อ deadline การจอง ขอ payment ใหม่ได้เฉพาะเมื่อรายการเดิมหมดอายุแน่นอนและยังเหลือเวลาจอง
-- ถ้า gateway ใช้ไม่ได้ก่อนรับรายการเลย → 503 PAYMENT_PROVIDER_UNAVAILABLE; ถ้ารับรายการแล้ว frontend ต้องติดตาม payment เดิม
-- Success 200/201/202: data: Payment
-- Errors: 404 APPLICATION_NOT_FOUND, 404 ORDER_NOT_FOUND, 409 INVALID_STATE, 409 RESERVATION_EXPIRED, 409 PAYMENT_ALREADY_PAID, 409 PAYMENT_NOT_REQUIRED สำหรับตั๋วฟรี
-Payment:
-{
-  "id": "801",
-  "paymentNo": "PAY-20270301-0001",
-  "vendorApplicationId": null,
-  "ticketOrderId": "501",
-  "amount": 100,
-  "currency": "THB",
-  "method": "PROMPTPAY_QR",
-  "status": "PENDING",
-  "qrPayload": "PAYMENT_QR_PAYLOAD",
-  "qrExpiresAt": "2027-03-01T03:15:00Z",
-  "paidAt": null,
-  "failedAt": null,
-  "createdAt": "2027-03-01T03:01:00Z",
-  "updatedAt": "2027-03-01T03:01:00Z",
-  "refunds": []
-}
-- vendorApplicationId/ticketOrderId มีค่าได้เพียงตัวเดียว อีกตัว null
-- currency เป็นค่าคงที่ THB ไม่บังคับเพิ่ม column
-- qrPayload, qrExpiresAt, paidAt, failedAt nullable; เมื่อจ่ายแล้ว/ใช้ QR ไม่ได้ให้ qrPayload=null
-- refunds เป็น Refund[] ของ payment นี้; ไม่คืน provider secret หรือ bank account เต็ม
-- สถานะ: PENDING, PAID, FAILED, EXPIRED, CANCELLED
-- PAID หมายถึงเคยรับเงินสำเร็จ เมื่อคืนเงินแล้ว payment ยัง PAID และดูสถานะคืนเงินจาก refunds แยกกัน
+- Authentication: ACTIVE VISITOR เจ้าของ ticketOrderId หรือ ACTIVE VENDOR เจ้าของ vendorApplicationId. ส่ง UUID Idempotency-Key และ JSON ที่มี parent ID เพียงค่าเดียว
+- Backend ใช้ Ticket Order และ item snapshots หรือ Vendor amount_snapshot. จำนวนเงินในระบบเป็น exact THB และ JSON อ่าน amount เป็น number. PROMPTPAY_QR คงไว้เป็น method เดิมสำหรับ compatibility
+- Success 201 สร้าง Payment พร้อม durable intent และ Location. 200 ใช้ attempt ที่ยังมีผล. 202 ใช้ attempt เดิมระหว่างรอยืนยัน provider และ qrPayload เป็น null. Key เดิมคืน attempt ID เดิมโดยอ่านผลล่าสุด
+- 404 ORDER_NOT_FOUND / APPLICATION_NOT_FOUND, 409 RESERVATION_EXPIRED / INVALID_STATE / PAYMENT_NOT_REQUIRED / PAYMENT_REVIEW_REQUIRED, 422 validation, 503 PAYMENT_PROVIDER_UNAVAILABLE เมื่อปิด sandbox
+- QR หมดอายุได้ก่อน parent deadline. การ retry/replacement คง deadline เดิม. เลือก attempt ใหม่ได้หลังผลเดิมแน่นอนและ reservation ยังมีสิทธิ์
 
 # Payment status
-1. สร้าง payment พร้อม QR ให้สแกนจ่าย โดยเริ่มเป็น PENDING
-2. เงินเข้าแพลตฟอร์มผ่าน gateway ไม่ใช่เข้า Organizer โดยตรง
-3. Backend ตรวจผล gateway สำเร็จแล้วจึงบันทึก PAID และเปลี่ยน application/order ตาม flow
-4. หน้าเว็บอ่านผลด้วย API นี้ ไม่ใช้ PATCH payments เพื่อบอกว่าจ่ายแล้ว
 GET /api/payments/{paymentId}
-- Authentication: ผู้จ่ายเจ้าของ payment หรือ ORGANIZER เจ้าของอีเวนต์ที่เกี่ยวข้อง
-- Success 200: data: Payment; M4 ให้ qrPayload=null สำหรับทุก role และอนุญาตให้อ่านเฉพาะสถานะที่มีสิทธิ์
-- ระหว่าง M4 หน้า Vendor อ่านเฉพาะข้อมูลที่มีสิทธิ์และแสดงว่าการชำระเงินปิดอยู่. การ poll ทุก 3–5 วินาทีเป็นแนวทางเมื่อเปิด trusted sandbox ใน M5
-- Errors: 404 PAYMENT_NOT_FOUND
+- Authentication: ผู้จ่ายที่เป็นเจ้าของ parent หรือ ORGANIZER เจ้าของอีเวนต์. Success 200 data: Payment. 404 PAYMENT_NOT_FOUND. Cache-Control: no-store
+- Fields: id, paymentNo, vendorApplicationId, ticketOrderId, amount, currency, method, status, qrPayload, qrExpiresAt, paidAt, failedAt, createdAt, updatedAt, refunds
+- provider=internal_sandbox และ mode=sandbox สำหรับ sandbox. ข้อมูลเก่า provider=null และ mode=historical
+- fulfillment แสดง FULFILLED, PROCESSING, REVIEW, COMPENSATION หรือ null. PAID สื่อว่ามี verified receipt. Client อ่าน Order/Application ซ้ำก่อนแสดงว่าได้รับสิทธิ์
+- canRetry มาจากผลของ attempt และ parent. QR คืนให้ payer ที่ยังมีสิทธิ์เท่านั้น; หลังปิด sandbox, หมดเวลา, มี capture ที่รอประมวลผล หรือ Organizer อ่านจะได้ null
+- Order/Application reads คง paymentId/paymentStatus. ใช้ attempt ที่ให้สิทธิ์จริงก่อน และคืน compensationPaymentIds สำหรับ late หรือ excess captures ของ attempt อื่น
+- Authenticated UI poll ประมาณ 3–5 วินาทีตามสถานะและหยุดเมื่อออกจากหน้าหรือแท็บซ่อน
 
-# Gateway confirmation — Backend เท่านั้น
+# Trusted Sandbox webhook
 POST /api/payments/webhook
-- ข้อจำกัด M1: endpoint ตอบ 503 PAYMENT_PROVIDER_UNAVAILABLE ในทุก environment สำหรับ request ที่ผ่านตัวตรวจ HTTP/JSON ทั่วไป การตั้ง webhook secret ไม่เปิดการยืนยัน ข้อกำหนดด้านล่างใช้สำหรับเปิด sandbox เมื่อ M5 ได้รับอนุมัติ
-- ไม่ใช้ access token ของผู้ใช้ ต้องตรวจ signature/หลักฐานของ gateway จาก raw request body และ headers ตามผู้ให้บริการ
-- รูปแบบ Request และ acknowledgement ภายนอกขึ้นอยู่กับ gateway ที่เลือก ไม่ใช้ JSON ตัวอย่างของเราแทนเอกสาร gateway
-- Adapter ต้องแปลงข้อมูลที่ตรวจแล้วให้มี event/reference ที่ระบุซ้ำได้, payment reference, สถานะ, amount, currency, เวลาจ่าย; Refund event ต้องมี refund reference และสถานะคืนเงินด้วย
-- ตรวจว่า reference เป็นของ payment/refund ในระบบจริง ยอดตรง และ currency=THB
-- ห้ามเชื่อ redirect URL, browser callback, ภาพสลิป หรือข้อความว่าจ่ายแล้วจาก frontend
-- signature ไม่ถูกต้องตอบ 401; payload อ่านไม่ได้ตอบ 400; บันทึกเพื่อทำต่อไม่ได้ตอบ 5xx ให้ gateway retry ตามกติกาของผู้ให้บริการ
-- HTTP acknowledgement เมื่อรับและบันทึก event ทนทานแล้วใช้ 200/204 ตาม gateway; event ซ้ำที่เคยรับแล้วก็ตอบ success โดยไม่ทำผลซ้ำ
-- Event ถูกต้องแต่ reference/ยอดไม่ตรงให้บันทึกตรวจสอบ ไม่ยืนยันการจอง และไม่เปิดเผยข้อมูลส่วนตัวใน response
-- Webhook ซ้ำ/มาช้า/สลับลำดับต้องไม่ออกตั๋วซ้ำ ไม่ approve ซ้ำ ไม่คืนเงินซ้ำ และไม่เปลี่ยน PAID ย้อนกลับเป็น PENDING/FAILED
-- Backend ต้องมีงานตรวจ payment ที่ค้างกับ gateway อีกทาง เผื่อ webhook ไม่มาหรือส่งไม่สำเร็จ
-กรณีเงินเข้าหลังรายการหมดอายุหรือยกเลิก:
-- บันทึกว่า payment รับเงินจริงตามหลักฐานก่อน ไม่ทิ้งข้อมูลเงินเข้า
-- ถ้ารายการยัง PENDING_PAYMENT และตรวจเวลาจ่ายว่าอยู่ในกำหนด รวมถึงยังถือบูธ/จำนวนตั๋วนั้นได้อย่างถูกต้อง จึงยืนยันได้
-- ถ้ารายการถูกปิด/ปล่อยสิทธิ์ไปแล้ว หรือจ่ายเลย deadline ห้ามแย่งบูธ/ตั๋วคืนจากคนใหม่ ให้เริ่มคืนเงินเต็มจำนวนและแจ้งผู้จ่าย
-- การรับเงินซ้ำอีก payment ของ order/application ที่ยืนยันไปแล้ว ต้องคืนเฉพาะยอดรับซ้ำ ไม่ออกสิทธิ์เพิ่ม
-- ใบสมัคร/Order ที่ไม่ได้ยืนยันเพราะจ่ายช้าให้คง PAYMENT_EXPIRED/EXPIRED หรือ CANCELLED เดิม ส่วนผลเงินดูจาก payment/refund
+- เปิดด้วย configuration ที่ตรวจสอบ PostgreSQL loopback และ cluster identity แล้ว. ปิดโดยปริยายรวมทั้ง production และคืน 503 PAYMENT_PROVIDER_UNAVAILABLE
+- Content-Type application/json และ raw bytes สูงสุด 8192. ส่ง X-EventHub-Timestamp เป็น Unix seconds และ X-EventHub-Signature เป็น lowercase HMAC-SHA256 hex ของ timestamp + "." + raw bytes. Clock skew สูงสุด 300 วินาที
+- Envelope มี provider, eventId, type, paymentReference และ occurredAt. CAPTURED เพิ่ม captureReference, amountSatang แบบ digit string และ currency. ผลคืนเงินเพิ่ม refundReference. รับเฉพาะข้อเท็จจริงที่ตรงกับ provider record ภายใน
+- 202 หลังบันทึกว่า accepted รวมการส่ง event เดิมซ้ำ. 400 JSON เสีย, 401 signature/transport ไม่ถูกต้อง, 409 event contents ขัดกับหลักฐาน, 413 ขนาดเกิน, 415 content type/encoding, 422 envelope หรือ provider event ไม่รู้จัก
+- P06 กำหนดให้ทั้ง capture และ locked confirmation มาก่อน deadline. รักษาหลักฐานแต่ละ capture โดยไม่ออกสิทธิ์ซ้ำ. P08 ชดเชยเฉพาะ capture ล่าช้า/terminal/ซ้ำที่เข้าเกณฑ์ และคงสิทธิ์เดิมของรายการที่สำเร็จ
+- เวลาของ capture คงเดิมเมื่อ re-sign สำหรับ late delivery. Payment recovery ประมวลผล event เดิมได้หลังรีสตาร์ต
 
 # Refund status
 GET /api/refunds/{refundId}
-- Authentication: เจ้าของ payment หรือ ORGANIZER เจ้าของงาน
-- Success 200: data: Refund
-- Errors: 404 REFUND_NOT_FOUND
-Refund:
-{
-  "id": "901",
-  "paymentId": "801",
-  "refundNo": "RF-20270301-0001",
-  "amount": 100,
-  "reason": "รายการจองหมดอายุก่อนยืนยันการจ่าย",
-  "status": "PENDING",
-  "requestedAt": "2027-03-01T03:20:00Z",
-  "processingAt": null,
-  "completedAt": null,
-  "failedAt": null
-}
-- processingAt/completedAt/failedAt nullable; สถานะ PENDING, PROCESSING, COMPLETED, FAILED, CANCELLED
-- คืนเงินเต็มจำนวนเพียงครั้งเดียวต่อ payment; retry ใช้ refund เดิมและ reference เดิม ไม่สร้างการคืนซ้ำ
-- ไม่มี API ให้หน้าเว็บ POST refunds เอง การ reject เริ่ม refund ให้อยู่แล้ว
-- Backend เปลี่ยนเป็น COMPLETED หลังตรวจผล gateway เท่านั้น ไม่ใช่หลังส่งคำขอออกไป
-- ถ้าต้องคืนเงินของตั๋วที่ยืนยันแล้วผ่านทีมหลังบ้าน ให้บล็อกการ check-in ตั้งแต่เริ่ม refund; เมื่อสำเร็จ order/ticket เป็น REFUNDED
-- ถ้างานถูกยกเลิก ทีมหลังบ้านต้องปิดรับจองและ check-in พร้อมดำเนินการคืนเงินที่เข้าเงื่อนไข ไม่มี endpoint ให้ Organizer ยกเลิกงานในเว็บหลัก
+- Authentication: เจ้าของ Payment/parent หรือ ORGANIZER เจ้าของอีเวนต์. Success 200 data: Refund. 404 REFUND_NOT_FOUND. Cache-Control: no-store
+- Fields: id, paymentId, captureId (nullable), refundNo, mode, amount, currency, reason, status, requestedAt, processingAt, completedAt, failedAt
+- สถานะ PENDING, PROCESSING, COMPLETED, FAILED, CANCELLED. Sandbox refund ผูก capture ที่เข้าเกณฑ์อย่างมาก 1 รายการและคืนเท่ากับยอด capture. COMPLETED ต้องมี accepted provider evidence
+- General refund, review, release after rejection, event cancellation และ payouts อยู่ใน M6
 
 # Organizer view payments / refunds / payouts
 Authentication ทุก endpoint ด้านล่าง: ORGANIZER เจ้าของอีเวนต์

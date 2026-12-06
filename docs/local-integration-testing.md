@@ -84,3 +84,14 @@ bash backend/integration/run-local-m2.sh upgrade
 Runner ยืนยัน data directory, DB name และ loopback ของคลัสเตอร์ใหม่ก่อนทุก migration/fixture step. โหมด upgrade ย้าย migration M4 เฉพาะใน scratch copy เพื่อใช้ Prisma deploy ลงสาม migrations เดิม จากนั้นรัน synthetic SQL, นำ migration กลับมา deploy และตรวจ PostgreSQL catalog, immutability และ legacy state. โหมดนี้ไม่แตะ migration files ของ repository.
 
 Chrome M4 เปิด lifecycle worker จริงที่ interval 300 ms สำหรับ fixture. Chrome M2/M3 ใช้ effective-state regression โดยปิด worker ใน process ทดสอบ เพื่อคงหลักฐานว่า GET ไม่ persist expiry. Integration tests รัน worker สอง instance, หยุด/เริ่มใหม่จาก persisted deadlines, ตรวจ real lock waits, inject write failure แล้วตรวจ exact row state หลัง rollback. Browser แยก role ด้วย browser contexts และตรวจ canonical network reads. [Worker configuration, anomaly inspection และ M5 resume](reservation-architecture.md)
+
+## M5 payment sandbox
+
+```bash
+NODE_OPTIONS=--trace-deprecation bash backend/integration/run-local-m2.sh all
+bash backend/integration/run-local-m2.sh m5-integration
+bash backend/integration/run-local-m2.sh m5-browser
+bash backend/integration/run-local-m2.sh m5-upgrade
+```
+
+`all` รัน ordinary HTTP/service tests, PostgreSQL และ Chrome M2. โหมด browser M2–M4 ใช้ disabled payment config. `m5-browser` เปิด internal sandbox และสอง workers บน loopback พร้อม QR ที่มีอายุสั้นสำหรับทดสอบ replacement. Browser ใช้ Visitor/Vendor/Organizer จริง และ operator tool ส่ง signed event ไปยัง API เดียวกับที่ใช้ใน demo. `m5-upgrade` ลง migrations ถึง M4, เติมข้อมูลจำลอง, ลง M5 แล้วตรวจ legacy provenance, Refund และข้อบังคับใหม่. [วิธีสาธิต Sandbox](payment-sandbox-runbook.md)

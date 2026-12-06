@@ -63,6 +63,8 @@
 | P07 | Deduplicate provider event และ capture แยกกัน. คงหลักฐานของ actual captures ที่ต่างกัน ให้ entitlement ครั้งเดียวและชดเชยเฉพาะยอดเกิน |
 | P08 | Full sandbox compensation ต่อ capture สำหรับ late/cancelled/expired/duplicate ตามกฎ. หนึ่ง refund ต่อ capture ใช้ operation key เดิม และ COMPLETED เมื่อได้รับ trusted confirmation. General refund/settlement/payout รอ M6 |
 
+[Source, endpoint, database invariants และ runtime behavior](payment-architecture.md) · [Test IDs และหลักฐาน execution](agent-audit.md#m5--shared-payment-sandbox)
+
 ## กติกาธุรกิจที่รอยืนยัน
 
 | ID | นโยบายที่รอเจ้าของ | ช่วงที่ต้องตัดสิน |

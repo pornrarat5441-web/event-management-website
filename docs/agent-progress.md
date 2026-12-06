@@ -12,6 +12,45 @@ M5.3–M5.9 Backend ผ่าน `NODE_OPTIONS=--trace-deprecation npm_config_ca
 
 M5.10–M5.12 Chrome M5 รอบถัดไปผ่าน 8 กลุ่ม รวม late Vendor หลัง reassign, account switching และ mobile focus. Chrome M3 9 และ M4 8 กลุ่มผ่านด้วย. `m5-upgrade` ตรวจฐาน M4 ที่มี Application/Payment/Refund เก่าก่อนลง M5 และ Prisma diff ว่าง. Demo smoke เช็กหน้า 200, webhook ที่ไม่มี signature 401 และไฟล์ credential mode 0600 จากนั้น Ctrl+C หยุดคลัสเตอร์และล้างเนื้อหาไฟล์ทดสอบ. เพิ่ม regression สำหรับ rollback หลังสร้าง intent, notification และ refund submission ก่อน checkpoint สุดท้าย.
 
+### M5 checkpoint วันที่ 6 ธันวาคม 2026 (Asia/Bangkok)
+
+M5 ผ่าน exit gate ของ Shared Payment Sandbox. Working tree บน `feat/agent-final-integration` สะอาด. GitHub heads ทั้ง 10 ตรงกับ cached refs หลังจบ. Commits จาก M4 คือมติ/architecture `a26a9d9943cd605cc6a77a3bef569a6f8e6bbf35`, schema `8f8b6043e56f9667c380e51bd0a4488756490781`, backend `89faf8ac91e167da20364343ce097f6856cdc515` และ checkout/CLI/verification `16b5cec1e7a0668f1e3a7ab2e933f84a95a0da58`. ใช้ `git log -1 -- docs/agent-progress.md` ดู documentation checkpoint SHA. ใช้ `git diff --name-status bbf822674397c0052bfd102a7aae42ee22843674..HEAD` ดูรายการไฟล์ทั้งหมด.
+
+| Slice | Status | หลักฐาน |
+| --- | --- | --- |
+| M5.0–M5.3 | Complete and verified | P01–P08, financial lock graph, schema/trigger, persistent provider state, safe activation และ CLI |
+| M5.4–M5.5 | Complete and verified | Initiation reuse, exact amount, owner/role, raw signed webhook, event/capture identity, lost-response และ early rollback |
+| M5.6–M5.7 | Complete and verified | One ticket และ matching Vendor booth, issuance/notification rollback และ retry |
+| M5.8–M5.9 | Complete and verified สำหรับ P08 | Durable full refund ต่อ eligible capture, no over-refund, failed refund retry ด้วย operation เดิม, accepted event recovery, real lock waits และ multiple workers |
+| M5.10–M5.12 | Complete and verified | Visitor/Vendor checkout ผ่าน canonical APIs, QR privacy, polling, late compensation, Chrome network และ regression |
+| M5.13 | Complete and verified | Ordinary tests, PostgreSQL, browser, lint/build, migrations และเอกสาร runbook/checkpoint |
+
+`backend/src/payments/` ใช้ shared initiation, sandbox provider, trusted protocol, event worker และ Refund read. `backend/src/reservations/` ประสาน pending capture กับ expiration. `backend/src/app.js` เมานต์ raw webhook ก่อน JSON parser และเพิ่ม `GET /api/refunds/:refundId` สำหรับการอ่านตามสิทธิ์. Checkout ทั้งสองใช้ `SandboxPayment.jsx` บน routes เดิม. `backend/scripts/payment-sandbox.js` เป็น CLI สำหรับ isolated operator. [Test IDs และ API inventory](agent-audit.md#m5--shared-payment-sandbox) · [Architecture/M6 boundary](payment-architecture.md)
+
+### คำสั่งและผล M5
+
+Node 26.9.0, npm 11.19.1, PostgreSQL 18.6, Prisma/adapter 7.10.1, pg 8.23.1 และ Chrome 158.0.8127.108 บน macOS. ผล regression สุดท้าย 0 failed / 0 skipped.
+
+| Exact command | Exit / ผล |
+| --- | --- |
+| `NODE_OPTIONS=--trace-deprecation npm_config_cache=/private/tmp/eventhub-m0.5bmL8y/npm-cache bash backend/integration/run-local-m2.sh all` | 0. Ordinary backend **302 ใน 26 files**, real PG **87 ใน 5 files** (69 baseline + 18 M5), backend lint, Chrome M2 **14 groups**, 6 migrations และ no drift |
+| `EVENTHUB_M2_PG_PORT=55967 npm_config_cache=/private/tmp/eventhub-m0.5bmL8y/npm-cache bash backend/integration/run-local-m2.sh m5-integration` | 0. M5 **18 real PG tests** ใน 1 file |
+| `EVENTHUB_M2_PG_PORT=55567 EVENTHUB_M2_API_PORT=55568 EVENTHUB_M2_VITE_PORT=55569 EVENTHUB_M2_BROWSER_PORT=55570 npm_config_cache=/private/tmp/eventhub-m0.5bmL8y/npm-cache bash backend/integration/run-local-m2.sh m3-browser` | 0. Chrome M3 **9 groups** |
+| `EVENTHUB_M2_PG_PORT=55767 EVENTHUB_M2_API_PORT=55768 EVENTHUB_M2_VITE_PORT=55769 EVENTHUB_M2_BROWSER_PORT=55770 npm_config_cache=/private/tmp/eventhub-m0.5bmL8y/npm-cache bash backend/integration/run-local-m2.sh m4-browser` | 0. Chrome M4 **8 groups** |
+| `EVENTHUB_M2_PG_PORT=55667 EVENTHUB_M2_API_PORT=55668 EVENTHUB_M2_VITE_PORT=55669 EVENTHUB_M2_BROWSER_PORT=55670 npm_config_cache=/private/tmp/eventhub-m0.5bmL8y/npm-cache bash backend/integration/run-local-m2.sh m5-browser` | 0. Chrome M5 **8 groups** |
+| `EVENTHUB_M2_PG_PORT=55867 npm_config_cache=/private/tmp/eventhub-m0.5bmL8y/npm-cache bash backend/integration/run-local-m2.sh m5-upgrade` | 0. M4 populated upgrade รักษา legacy IDs/FKs, amount และ null provenance. ตรวจ trigger/partial indexes, reject wrong payer/amount และ reject orphan intent. Prisma no drift |
+| `EVENTHUB_M2_PG_PORT=56067 EVENTHUB_M2_API_PORT=56068 EVENTHUB_M2_VITE_PORT=56069 EVENTHUB_M2_BROWSER_PORT=56070 npm_config_cache=/private/tmp/eventhub-m0.5bmL8y/npm-cache bash backend/integration/run-local-m2.sh m5-demo` | Frontend smoke 200, unsigned webhook 401, credential files 0600. หยุดด้วย Ctrl+C ออก 130 และปิดไฟล์ credential |
+| `npm --prefix frontend run lint` และ `VITE_API_URL=http://127.0.0.1:3000 npm --prefix frontend run build -- --mode audit` | 0. 101 modules, JS 490.28 kB / gzip 135.34 kB |
+| `bash -n backend/integration/run-local-m2.sh` และ `git -c core.whitespace=cr-at-eol diff --check bbf8226..HEAD` | 0. คง CRLF เดิมของ API contract |
+
+Runner ใช้ `env NODE_ENV=test PAYMENT_WEBHOOK_SECRET= npm test`, `npm run lint`, `npx --no-install vitest run --config vitest.integration.config.js`, Prisma `validate`, `generate`, `migrate deploy`, `migrate status`, `migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code` กับ `--config prisma.test.config.ts`. ตรวจ `$queryRaw` ผ่าน `pg_stat_activity` ใน lock-wait fixture. การลง migration และ browser/operator tests ใช้ loopback cluster ที่ตรวจ database, host และ data directory แล้วเท่านั้น.
+
+**ตัวอย่างหลักฐานใน DB ทดสอบ** capture 12.34 THB สองครั้งที่ reference ต่างกันได้ยอดรับจำลอง 24.68 THB และ Ticket หนึ่งใบ. Refund ที่สำเร็จเป็น 12.34 THB ผูก capture ส่วนเกิน. Capture แบบ event replay มี receipt เดียว. กรณี Vendor เก็บ snapshot 100.00 THB แม้ booth type ขึ้นเป็น 129.90 THB แล้วได้ `PAID_PENDING_REVIEW` และ booth `RESERVED_PENDING_REVIEW` ของใบสมัครเดิม. Late Vendor หลัง reassignment ได้ Refund ของ Payment เดิมและผู้ถือบูธใหม่คง ID/deadline. Injected failures หลัง provider intent, ticket, Vendor notification และ refund submit ตรวจ rollback และ retry ที่รักษา identity เดิม.
+
+**ผลระหว่างทำงาน** ชุด ordinary เคย fail 2 จาก mock Payment ที่ขาด payer/parent projection และ PG fail 1 เพราะใช้บัญชีเดียวจอง paid หลังออกตั๋วฟรีในงานเดิม. แก้ test fixtures ให้ตรง contract. Chrome รอบแรกพบ worker ลง reconciliation ถาวรระหว่างมี trusted capture รอ delivery. ปรับให้ defer ชั่วคราวแล้วตรวจซ้ำหลัง disposition. Chrome กรณี late Vendor เช็ก persisted refund และกดอ่านสถานะใหม่หลังเข้า terminal state. ทุกชุดสุดท้ายผ่าน. `pg` ยังเตือนซ้อน query ผ่าน `PgTransaction.performIO/queryRaw` และ generated Prisma interpreter ตาม trace. ไม่มีการ upgrade driver. Compatibility กับ pg 9 ยังไม่ได้ยืนยัน.
+
+**ขอบเขตหลัง checkpoint** Payment Sandbox ปิดโดยปริยายและใน production. ไม่มีการ deploy, push, merge เข้า main, migrate shared Neon หรือโอนเงินจริง. M6 รออนุมัติสำหรับ Organizer review/rejection, general refunds, booth release หลัง reject, event cancellation, fees, payout และ settlement ตาม C13 ที่เหลือ. [Sandbox demo และ operator commands](payment-sandbox-runbook.md) · [M6 resume boundary](payment-architecture.md#m6-resume-boundary)
+
 ## M4 — Reservation & Expiration
 
 เริ่มต่อบน `feat/agent-final-integration` ที่ M3 checkpoint `542f80e9015d877cd03f9865a67b0de3bfddcd5d`. ตอนกู้สถานะมี 9 tracked changes, 7 untracked files และ index ว่าง. GitHub heads ทั้ง 10 ตรงกับ cached refs, `main` อยู่ที่ `8835884`. เก็บ partial changes ทั้งหมดไว้และตรวจ call sites ของ cancellation/expiry ก่อนแก้.

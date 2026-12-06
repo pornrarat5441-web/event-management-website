@@ -369,3 +369,40 @@ Checkpoint เริ่ม `f5f8807` หลัง M1. หลักฐานใ�
 | M4-MULTIWORKER | สอง worker พร้อมกัน, no overlap ใน instance, bounded batch, failure deferral และ retry ทั้ง transaction | Complete and verified |
 | M4-DRIVER | เก็บ stack ของคำเตือน `pg` และตรวจ integrity ด้วย real PostgreSQL | Complete and verified สำหรับการสืบสาเหตุและ regression. Compatibility กับ pg 9 ยังไม่ได้ทดสอบ |
 | M4-UPGRADE | Fresh install และอัปเกรด M3 ที่ใส่ legacy data, ตรวจ indexes/trigger/FKs และ Prisma diff | Complete and verified บน loopback PostgreSQL |
+
+## M5 — Shared Payment Sandbox
+
+ฐานตรวจคือ M4 `bbf822674397c0052bfd102a7aae42ee22843674` บน `feat/agent-final-integration`. อ่าน GitHub refs ทั้ง 10 แล้วตรงกับ cached refs. [มติ P01–P08](agent-decisions.md#มติที่เจ้าของอนุมัติสำหรับ-m5) และ [รายละเอียดผลทดสอบ](agent-progress.md#m5--shared-payment-sandbox)
+
+| Requirement / Test IDs | จาก M4 ถึง M5 | หลักฐานและขอบเขต |
+| --- | --- | --- |
+| R15 / T36 Shared initiation และ reads | Partially implemented → Complete and verified ใน sandbox scope | Exact Decimal/satang, parent locks, single active attempt, shared replay และ QR privacy ผ่าน real PG/Chrome. Default, malformed setting, production และ wrong-cluster guards ผ่าน HTTP/config tests |
+| R15 / T37–T40 Trusted capture และ fulfillment | Partially implemented → Complete and verified ใน sandbox scope | T37/T39 ตรวจ signed raw HTTP และ event/capture dedupe; T38 ตรวจ Visitor ticket; T40 ตรวจ lock wait ถึง deadline, cancellation, multiple captures, สอง worker และ rollback. Chrome ตรวจ Visitor/Organizer/Vendor outcomes และ operator CLI |
+| R16 / T24–T25, T35 Expiry compatibility | Complete and verified ใน M4 → Complete and verified ใน M5 scope | Worker M4 defer ระหว่าง durable capture รอ processing และกลับมา expire หลัง compensation. เก็บ terminal state และ newer booth assignment. M2/M4 regressions และ M5 late Visitor/Vendor |
+| R17 / T43–T44 Limited compensation | Partially implemented → Partially implemented | P08 ผ่านสำหรับ late, cancelled, expired และ excess captures. Worker ส่ง Refund identity เดิม, รับ trusted completion และคงสิทธิ์ของ capture แรก. General refund และ release after review ยัง M6 |
+| R14 / T41–T42 Organizer review | Out of scope ของ M5 | Organizer inventory แสดง RESERVED_PENDING_REVIEW และใบสมัครเดิม. Approve/reject อยู่ใน M6 |
+| R18 / T45 Settlement | Out of scope ของ M5 | ไม่มีการเปลี่ยน payout/fee policy. C13 ส่วนนี้ยังรอเจ้าของ |
+| T47–T56 QR/role/release | Partially implemented ในภาพรวม | Real browser ครอบคลุม payer scope, separate admission/test QR, status polling, mobile focus และ service regression. Worker เขียน PAYMENT/REFUND notifications ตาม committed outcomes; notification center และ release-wide QA อยู่ M7–M8 |
+
+### Mounted contracts และ runtime consumers
+
+| Method/path | Scope / behavior | Status |
+| --- | --- | --- |
+| `POST /api/payments` | Owner ACTIVE VISITOR/VENDOR, XOR parent, UUID key, 200/201/202, 503 ใน disabled config. `payments.service.js` ใช้ shared idempotency และ locks ของ M4 | Complete and verified สำหรับ internal sandbox |
+| `POST /api/payments/webhook` | HMAC raw bytes, provider/timestamp/size/strict envelope, durable acceptance 202. ไม่มี browser mutation สำหรับสถานะชำระ | Complete and verified สำหรับ internal sandbox |
+| `GET /api/payments/:paymentId` | Payer ของ parent หรือ owning Organizer. No-store. QR เฉพาะ live payer. แยก fulfillment จาก receipt และ refund | Complete and verified |
+| `GET /api/refunds/:refundId` | Payer ของ parent หรือ owning Organizer. No-store. รายละเอียด refund ตามสิทธิ์ | Complete and verified สำหรับ read |
+
+54 mounted method/path entries รวม `GET /`. React คง 40 เส้นทาง. `orders.jsx` และ Vendor canonicals ใช้ `SandboxPayment.jsx` และ `paymentApi.js`. Browser ตรวจว่าไม่มี calls ไปยัง legacy vendor list หรือ webhook จากหน้า checkout. My Tickets ยังคง scoped QR และไม่ใช้ storage สำหรับ private QR. Prisma มี 35 models และ 6 migrations. DBML บันทึก provider intents, events, receipts และ Refund effect จากหลักฐานที่ยืนยันแล้ว. [API contract](api-contract.md) · [Payment architecture](payment-architecture.md) · [DBML](database/eventhub-schema.dbml)
+
+| Supplemental IDs | หลักฐาน |
+| --- | --- |
+| M5-PROVIDER / M5-CONFIG / M5-SIGNATURE | HTTP tests ตรวจ raw exact bytes, body size, wrong secret, malformed/unsupported event, role และ fail-closed. Demo smoke และ Chrome operator CLI ตรวจ isolated runtime |
+| M5-EXACT-AMOUNT / M5-ATTEMPT | Real PG ตรวจ 12.34 → 1234 satang, one-satang mismatch, USD, legacy isolation, 2 concurrent requests และ expired/failed attempt replacement |
+| M5-EVENT-DEDUPE / M5-CAPTURE-DEDUPE | Authenticated replay เดิม, signed content conflict, same capture ต่าง event และ 2 captures ต่าง attempt จำลองให้ entitlement เดียว |
+| M5-TICKET-FULFILLMENT / M5-VENDOR-FULFILLMENT | PG และ Chrome ยืนยัน ticket, matching booth, notification และ purchase isolation |
+| M5-LATE-CAPTURE / M5-COMPENSATION | Exact deadline, capture before/read after deadline, cancelled parent, late Vendor หลัง reassignment และ refund exact amount |
+| M5-RECOVERY / M5-MULTIWORKER / M5-CONCURRENCY / M5-ROLLBACK | Injected ticket/Vendor notification/refund submission failures, startup recovery, durable receipt และ rollback ผ่าน independent PostgreSQL connections |
+| M5-UPGRADE / M5-DRIVER | Fresh/populated migration verified, catalog checks และ reproducible Prisma adapter trace. pg 9 compatibility ยังไม่ตรวจ |
+
+Payment status reads และ QR privacy ตามที่ M5 authorization เพิ่มเป็นหลักฐานประกอบ T36, T39, T47 และ M5-ATTEMPT. ใช้ความหมาย T37 เรื่อง trusted event ตาม Master Specification. [คำสั่งและผล](agent-progress.md#m5--shared-payment-sandbox)
