@@ -102,3 +102,7 @@
 | S06 | Organizer analytics derive from actual inventory, tickets, attendance and M6 verified capture/settlement data. Bangkok date buckets, finite zero-denominator rates and honest empty/error states. |
 | S07 | Replace user-facing business mocks in scope. Use actual floor-plan data, retain Guest mailto and stored image URLs, preserve endpoint-specific pagination and Markdown API contract. |
 | S08 | Existing forgot/reset API with generic eligibility response, fragment reset token in ephemeral memory, normal session revocation and fresh login. Isolated mail only during M7. |
+
+## M8 release and operational decisions
+
+เจ้าของอนุมัติ M8 บนฐาน M7 `3170223` และเอกสาร `6976d71` ภายใต้ feature freeze. ใช้อำนาจตรวจ Neon แบบอ่านอย่างเดียว แยกจากการอนุมัติ rollout, hosted Sandbox และ deployment. เจ้าของตอบเห็นชอบหลักการของ E01–E08 โดยรอระบุ target และการอนุมัติการดำเนินการ. ยังไม่มีการเลือกฐานปฏิบัติการ/เดโม, กำหนด retention, อนุมัติ profile การเงินใหม่, SMTP recipient, RC deploy หรือ release. C16 และ RB14 ยังคงเปิด. [ชุดตัดสินใจ](deployment-architecture.md) · [Release gates](release-readiness.md)

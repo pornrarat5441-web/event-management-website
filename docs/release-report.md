@@ -1,0 +1,53 @@
+# EventHub M8 release report
+
+**M8 Incomplete. Deployed demonstration unavailable. Final release approval pending.** The owner accepted the E01–E08 principles and reserved target identification and execution approval. [Decision package](deployment-architecture.md)
+
+| Record | Actual |
+| --- | --- |
+| Baseline implementation and documentation | `3170223ae2d53a585aa79ed0e90b2966b5dfce1d`, `6976d7188b63f7c3e417b18186a2d3b3601ad252` |
+| Local M8 implementation | `7a4c6f9914657262cd9fb527f5360025fc98dce3` on `feat/agent-final-integration` |
+| Documentation | `git log -1 -- docs/release-report.md` |
+| RC and deployed SHA or URL | Pending. No deployment was executed. |
+| GitHub | The read-only listing matched all ten branch refs. No push or merge. |
+| Permanent and demo target | Pending exact selection. No hosting or persistent resource created. |
+
+## Database rollout report
+
+Original Neon `acf68e071c7c` is at 3/8 and current runtime `c4d92e8bf00c` at 6/8. The separate shadow has no app tables. Verified TLS 1.3 and PostgreSQL 18.7 read-only connections. Migration checksums match and there are no unfinished applied migrations. Prisma drift on both named endpoints is real. Both returned connectivity HTTP 200 but rejected startup readiness and business traffic with HTTP 503 from an M8 read-only local API probe. No workers ran on those probes. See [actual catalog and aggregate findings](deployment-architecture.md#actual-environment-inventory).
+
+Persistent operations executed **zero**. Both Neon databases and the shadow were left unchanged. Actual persistent backup, restore verification and migration are pending target selection and approved protected destination. The local synthetic rehearsal applied the populated 3→4→6→8 path, archived the fixture, restored into a separate database in the same disposable cluster, compared schema, rows and sequences and verified capture/refund/payout integrity and guards. [Exact pending migration sets and recovery](database-rollout-plan.md) · [Backup procedure](database-backup-recovery-runbook.md)
+
+OPS-TICKET-BOOKING-001 remains open. Current schema evidence confirms the same incompatibility class reproduced by M7. The actual historical source, HTTP and committed order are unknown. M8 blocks incompatible business routes while retaining the original recovery endpoint and tested behavior. No free/paid booking or persisted mutation verifications have been executed on a persistent or deployed target. [Incident and evidence](booking-incident-ops-ticket-booking-001.md)
+
+## Deployment and hosted Sandbox
+
+The local release validates required origin, reset route and production DB endpoint identity/TLS before opening traffic. It reports liveness, database connectivity, schema, runtime, and the reservation and payment worker lanes separately. The regenerated ignored Prisma Client now matches the release schema. The owner runtime configuration was left intact, including the retained legacy reset URL setting. Apply the approved current origin and `/reset-password` value through the selected target's secret/config process.
+
+Normal production still disables the existing local Sandbox. No hosted profile, hosted operator or demo DB was implemented or enabled. Isolated finance regression includes trusted HMAC, deduplication, exact receipts, refund and payout. All funds were simulated. The proposed hosted boundary documents explicit environment identity, synthetic DB, operator isolation, HMAC, recovery and kill switch. No real payment or external SMTP provider was contacted. [Operations runbook](deployment-runbook.md) · [Hosted security proposal](hosted-sandbox-security.md)
+
+## Actual verification
+
+| Layer | Actual M8 evidence |
+| --- | --- |
+| Ordinary backend | 309/309 in 28 files. Includes four runtime configuration tests. |
+| PostgreSQL suite | 122/122 in seven files using synthetic clusters and real connections. Focused M7 integration 11 cases passed as a subset. |
+| Browser | M2 14, M3 9, M4 8, M5 8, M6 enabled 13 and disabled 1, M7 enabled 11 and disabled 1, booking recovery 1. Total 66 isolated Chrome groups. First parallel M7 round timed out waiting for the paid UI update. Recovery processed a provider event and the full independent retest passed. |
+| Preflight | Seven matching/mismatch/worker/HTTPS smoke scenarios plus one actual six-migration startup refusal. Both live read-only probes rejected incompatible DBs. |
+| Production cookies and origins | Actual HTTPS loopback reverse proxy, production service, verified Secure/HttpOnly/SameSite=Lax with auth path, denied wrong Origin, rotation, logout and post-logout 401. |
+| Prisma | Validate/generate, fresh 8/8, status and no drift in disposable PostgreSQL. Populated 3→4→6→8 and restored data/guards passed. Live drift is still open. |
+| Lint/build | Backend/frontend lint and production Vite build passed. 110 modules, 537.46 kB / gzip 146.53 kB main chunk, lazy jsQR 129.97 kB / gzip 47.49 kB. |
+| Production dependency audit | npm reported zero production advisories from current backend and frontend lockfiles. |
+| Driver | Existing warning traced from pg 8.23.1 to Prisma adapter 7.10.1. Real transaction/worker paths and regression passed on this version. pg 9 and deployed workload compatibility remain unverified. |
+| Physical devices, other browsers, external SMTP and target journeys | Pending. Chrome used synthetic media for QR. M7 Chrome exercised actual reset delivery through an isolated loopback TLS mailbox. |
+| Owner acceptance | Pending actual RC and authorized synthetic use. Checklist prepared in Thai. |
+
+No failed or skipped cases in the final isolated automated suites. Production build retains the Vite 500 kB advisory. Scope, commands, dependency checks and intermediate failures are recorded in [Agent Progress](agent-progress.md#m8--final-qa-and-release-integration).
+
+## Release dependencies and next checkpoint
+
+1. Confirm actual Neon project/branch identities, Review expiry/restore window, data ownership and exact selected database.
+2. Approve the named database rollout and protected backup/restore, then verify migration, compatibility and preservation.
+3. Confirm demo architecture, host/origin/budget, secure Sandbox approval, external SMTP authorization and target test/deploy scope.
+4. Deploy approved RC, run target and owner verification, record RB01–RB13 evidence and obtain RB14.
+
+Full gate owners and closure criteria appear in the [RB01–RB14 register](release-readiness.md). Use the [Thai owner checklist](owner-manual-acceptance.md) after the RC exists.

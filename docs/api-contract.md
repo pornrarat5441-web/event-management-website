@@ -1131,4 +1131,4 @@ GET /api/health checks process liveness and preserves its existing 200 response.
 GET /api/health/db checks database connectivity and preserves the existing 200/503 response.
 GET /api/health/ready reports status, database, schema, runtime and worker states (reservation and paymentRecovery). 200 requires the runtime to be ready. 503 indicates unavailable. The response is no-store. Worker statuses are starting, healthy, degraded, stopped, disabled or blocked. Deployment readiness also requires the applicable worker evidence.
 
-A runtime with failed schema/environment preflight returns 503 SERVICE_NOT_READY for business APIs. The health responses omit internal catalog and connection details. The preflight runs before steady-state activation and is rerun on restart. Ordinary server startup does not apply migrations.
+A runtime with failed schema or database identity preflight returns 503 SERVICE_NOT_READY for business APIs. Invalid required configuration prevents startup. The health responses omit internal catalog and connection details. The preflight runs before steady-state activation and is rerun on restart. Ordinary server startup does not apply migrations.

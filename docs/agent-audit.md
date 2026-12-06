@@ -526,3 +526,28 @@ Express method/path entries were enumerated from the mounted app stack with serv
 | Vendor | `/vendor-event` redirect, `/vendor-search-event`, `/vendor/events/:slug`, `/vendors/:id`, `/vendors/:id/edit`, `/vendors/:id/reservation`, `/vendors/:id/history`, `/vendors/:id/payment` |
 | Organizer | `/organizer/dashboard/:id`, `/organizer/events/:id`, `/organizer/history/:id`, `/organizer/profile/:id` |
 | Organizer event workspace | `/organizer/event/details/:id`, `/organizer/event/details/booths/:id`, `/organizer/event/details/vendors/:id`, `/organizer/event/details/tickets/:id`, `/organizer/event/details/payments/:id`, `/organizer/event/details/payments/payments/:id`, `/organizer/event/details/payments/payouts/:id`, `/organizer/event/details/payments/refunds/:id`, `/organizer/event/details/map/:id`, `/organizer/event/details/analytics/:id` |
+
+## M8 release audit
+
+Local implementation `7a4c6f9` continues the M7 feature freeze. M8 adds one health readiness route for 67 mounted API entries including GET /. React remains at 42 paths, Prisma 39 models and 8 migrations. No historical migration or M7 transaction policy was altered. The schema guard prevents older live targets from accepting incompatible writes, while the local synthetic regression still exercises the full business flows. [Release evidence](release-report.md)
+
+| Requirements | M8 coverage and classification |
+| --- | --- |
+| R01, R04–R06, R09–R13, R22 | Complete and verified for isolated feature scope. Chrome regression and real PostgreSQL cover public views, role navigation, inventory, profiles and ownership. Target datasources, browser/device and accessibility checks remain RB09/RB11/RB13. |
+| R02–R03 | Complete and verified in approved isolated scope. Auth tests and M7 SMTP fixture passed. Production configuration passed isolated HTTPS cookie, Origin, rotation and logout checks. External OTP/reset and deployed cookies remain RB08/RB12. |
+| R07–R08 | Complete and verified in isolated scope, including history, scoped recovery, one Order/entitlement and admission privacy. Actual source/schema incompatibility confirmed read-only. Target booking and formal incident closure remain RB01–RB03. |
+| R14–R18 | Complete and verified for local simulated M6 scope. Existing HMAC, exact per-capture amounts, idempotency and compensation passed regression. Hosted operator/security and target lifecycle await RB06/RB07/RB09. |
+| R19–R21 | Complete and verified in isolated scope. M7 Chrome and PostgreSQL cover atomic admission, owner-scoped reads, notifications and analytics. Physical camera and deployed evidence remain RB09/RB10. |
+| R23 | Complete and verified locally. Adds guarded startup, code/config checks, HTTPS smoke and synthetic upgrade/restore. Live checks are read-only and prove the old database cannot accept incompatible traffic. |
+| R24 | Partially implemented. Operational plan, target prerequisites and manual acceptance instructions prepared. Actual named target, rollout, hosted Sandbox, RC, acceptance and final release are blocked by open RB gates. |
+
+| Original test IDs and NFRs | M8 evidence IDs and remaining limitations |
+| --- | --- |
+| T01–T12 | M8-RUNTIME-CONFIG, M8-HTTPS-SESSION. Existing auth/JWT/refresh/role regressions intact. External mail and target sessions remain open. |
+| T13–T35 | M8-BOOKING-NEON, M8-BOOKING-REGRESSION, M8-WORKERS. Public/role Chrome, database compatibility and reservation tests. No persistent booking writes. |
+| T36–T45 | M8-SANDBOX-PRODUCTION-ISOLATION. Local simulated money, trusted events, admission suspension and reconciliation preserved. Hosted trusted testing is gated. |
+| T46–T49 | M8-CHROME-ROLE-REGRESSION, M8-RUNTIME-MOCKS. Actual isolated decoder and APIs, production-ready target evidence remains open. |
+| T50–T53 | M8-ISOLATED-REGRESSION, M8-RELEASE-BUILD. 309 ordinary, 122 real PostgreSQL and 66 Chrome groups. Target and owner acceptance remain separate. |
+| T54–T56 and applicable NFRs | M8-READINESS, M8-OLD-SCHEMA, M8-BACKUP-RESTORE, M8-DEPENDENCIES, M8-DRIVER. Compatibility and secure operational prerequisites validated locally and diagnosed read-only on actual Neon. Final browser/device, accessibility, real SMTP, physical camera, target performance, RB14 and pg 9 are unverified. |
+
+The original T01–T56 definitions and earlier evidence sets are retained. [Release gates and owners](release-readiness.md)
