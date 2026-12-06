@@ -1,5 +1,17 @@
 # EventHub M8 release report
 
+## Zero-cost continuation
+
+**M8 Incomplete. No hosted Release Candidate or deployed demo.** The owner selected Render Free with same-origin React/Express, a new dedicated synthetic Neon Free database and Brevo Free. The local hosting candidate is `ee21a328e8c074bfe0c584cd7b10a212d0758672`. Hosted Finance is pending E06 approval and implementation. No push, deploy, paid action, cloud provisioning, branch mutation, persistent migration or external email has occurred. [Exact proposed targets and execution package](deployment-architecture.md)
+
+The owner confirmed Neon project `mute-rain-75303628` and Review expiry `2026-12-07 13:08:08` as displayed in Console. Authorized original and Review backups completed at 22:28 ICT on 6 December, followed by a successful portable restore of both application schemas with catalog and migration checksum verification. Whole archives remain in FileVault-protected private storage outside Git. No provider-only schema restore was performed. The Review branch still has its scheduled expiry. [Backup evidence and preservation](database-backup-recovery-runbook.md)
+
+Build, Prisma generate, lints, targeted backend tests and isolated same-origin production browser smoke passed. The tested template provides one Free service, auto-deploy off, no paid add-ons and manual demo migrations from the Mac only after exact target approval. Browser deep-link and session behavior was verified with built assets through an HTTPS loopback proxy and a separate temporary PostgreSQL after eight migrations. [Commands and counts](agent-progress.md#m8-zero-cost-resume) · [Runbook](deployment-runbook.md)
+
+## Earlier M8 readiness checkpoint
+
+The following results are the readiness baseline before the zero-cost decision and are retained for comparison.
+
 **M8 Incomplete. Deployed demonstration unavailable. Final release approval pending.** The owner accepted the E01–E08 principles and reserved target identification and execution approval. [Decision package](deployment-architecture.md)
 
 | Record | Actual |
@@ -50,4 +62,4 @@ No failed or skipped cases in the final isolated automated suites. Production bu
 3. Confirm demo architecture, host/origin/budget, secure Sandbox approval, external SMTP authorization and target test/deploy scope.
 4. Deploy approved RC, run target and owner verification, record RB01–RB13 evidence and obtain RB14.
 
-Full gate owners and closure criteria appear in the [RB01–RB14 register](release-readiness.md). Use the [Thai owner checklist](owner-manual-acceptance.md) after the RC exists.
+Current gate owners and closure criteria appear in the [RB01–RB14 register](release-readiness.md). Use the [Thai owner checklist](owner-manual-acceptance.md) after the RC exists.

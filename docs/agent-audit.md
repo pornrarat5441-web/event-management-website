@@ -551,3 +551,7 @@ Local implementation `7a4c6f9` continues the M7 feature freeze. M8 adds one heal
 | T54–T56 and applicable NFRs | M8-READINESS, M8-OLD-SCHEMA, M8-BACKUP-RESTORE, M8-DEPENDENCIES, M8-DRIVER. Compatibility and secure operational prerequisites validated locally and diagnosed read-only on actual Neon. Final browser/device, accessibility, real SMTP, physical camera, target performance, RB14 and pg 9 are unverified. |
 
 The original T01–T56 definitions and earlier evidence sets are retained. [Release gates and owners](release-readiness.md)
+
+### M8 zero-cost deployment slice
+
+Implementation `ee21a32` adds the production static frontend mount and Render Free template. The same Express process serves React and mounted APIs. The HTTP contract and 67 API entries, 42 React routes, migration inventory and financial trust boundaries remain unchanged. Targeted tests covered HTML fallback, stale assets, API JSON failures, readiness request budgeting, the Render origin and auth/HMAC isolation. Production Chromium from built assets on isolated HTTPS/PostgreSQL verified relative Events/session requests without using the former local API fallback. RB07 remains gated on the separately proposed hosted financial profile. RB08/RB12/RB13 still require real Render/cold-start/SMTP/browser/physical QR evidence. [Verification and exact approval package](release-report.md)

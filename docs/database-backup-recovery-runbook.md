@@ -1,6 +1,15 @@
 # EventHub database backup and recovery
 
-The persistent backup target and protected storage remain pending E01–E03. Current working evidence comes from an isolated PostgreSQL 18 populated migration fixture. The original owner environment backup is preserved and is separate from a database backup.
+Original and Review read-only backups were authorized and completed on 6 December 2026 before the reported Review TTL. The Mac originals are in `~/EventHub-Private-Backups/2026-12-06-IgOiC8/`, an owner-only directory on a FileVault-encrypted volume outside the repo. The original owner environment backup is separate and unchanged. No Neon data, expiry setting, credentials or plan was changed.
+
+## Verified archives and isolated restore
+
+| Archive | Time (ICT) | SHA-256 | Whole/public table data entries |
+| --- | --- | --- | --- |
+| `review.dump` | 22:28:18 | `463466e65a2f75a33486c5243ea0ec6d65199ea0e3896f3bcc352e675ac89996` | 45 / 36 |
+| `original.dump` | 22:28:30 | `3e1e921853e3a5560d79af405ec467db1b18e0883e8fe45ad22d16e7e98e2a88` | 40 / 31 |
+
+Archive inventory and SHA-256 were verified. Direct endpoint fingerprints were checked against M8 diagnoses before connecting. A protected, Unix-socket-only PostgreSQL 18.6 cluster restored both application schemas and verified all public table data entries, catalog counts and checksum-aligned migration histories. Disposable restored databases were shut down and removed. The full archive includes Neon-managed schemas and ACL/ownership metadata. Generic PostgreSQL lacks the `pg_session_jwt` extension and the `pg_attver` storage option. The rehearsal scoped to `public`, omitted original owner/ACL restoration and removed only exact `pg_attver` column storage attributes from temporary SQL (289 Original, 333 Review). The source archives were unchanged. Full provider-managed restore needs a compatible Neon environment and explicit approval. Private logs and `restore-verification.json` are stored with the archives. No real records were restored to demo or cloud. See [aggregate data comparison and expiry](deployment-architecture.md#existing-neon-and-review-expiry).
 
 ## Backup before rollout
 

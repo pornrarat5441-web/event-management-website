@@ -494,3 +494,22 @@ Local implementation `7a4c6f9914657262cd9fb527f5360025fc98dce3`. Use `git log -1
 Chrome total 66 groups. Final automated runs had zero failed/skipped. The generated Prisma Client and adapter were 7.10.1, pg 8.23.1. The pg warning path is `pg/lib/client.js:780:7 → PgTransaction.performIO → PgTransaction.queryRaw`. The build warning threshold is 500 kB. Browser/device and SMTP verification outside loopback remain open. Read-only review evidence also includes 4 legacy Applications with missing snapshot and 4 Events without category mapping in each active DB. No contrary financial or reservation writes were made to address them.
 
 Next checkpoint needs E01/E02 target/source-of-truth confirmation, E03 Console expiry and retention evidence, E04–E06 exact hosted demo authority, and E07/E08 domain, credentials/recipients, deployment and test approval. Target runs must remain separate from owner acceptance. [Release report](release-report.md) · [Owner acceptance checklist](owner-manual-acceptance.md)
+
+### M8 zero-cost resume
+
+Resumed from implementation `7a4c6f9` and documentation `f2aa413` on the approved branch with a clean working tree. The owner selected one Render Free Web Service with same-origin React/Express, a new synthetic Neon Free project and Brevo Free. The owner confirmed the existing Free project name, ID and Review TTL. See [verified plan limits and exact proposed targets](deployment-architecture.md).
+
+Read-only backup completed before Review expiry for both Original and Review. The archives are private on the FileVault-protected Mac outside Git. Verified SHA-256, archive inventory and portable restore of the application schemas on an isolated Unix socket. Full restore on stock PostgreSQL hit Neon-managed `pg_session_jwt` and `pg_attver`; the successful application rehearsal omitted managed schemas/ACLs and removed only `pg_attver` statements from derived input. Source archives are unchanged. Aggregate comparison revealed 3 Review-only Orders, 3 associated items, 1 Review-only Application and changes on several shared rows. [Backup and recovery runbook](database-backup-recovery-runbook.md)
+
+Local implementation checkpoint `ee21a328e8c074bfe0c584cd7b10a212d0758672`. `render.yaml` defines one Singapore Free web service with automatic deployment off, explicit npm/Prisma build, and manual DB migrations outside Render. Express serves React build/deep links and leaves API/static errors intact. The deployed mode checks exact origin, binds to the given port on all interfaces for Render, and caches the readiness DB probe briefly outside the business API budget. Production TLS, origin and cookie rules are preserved. Hosted financial profile remains off and unimplemented pending E06 approval. [Render deployment runbook](deployment-runbook.md) · [Hosted trust boundary](hosted-sandbox-security.md)
+
+| Check | Result |
+| --- | --- |
+| Render build commands and Prisma generation on Node 26.9.0 | Passed. Vite 111 modules; main chunk 536.42 kB / gzip 146.16 kB; 500 kB warning remains. |
+| Backend and frontend lint | Passed. |
+| Targeted app, SPA, runtime, auth and payment HTTP tests | 29/29 in five files, passing. |
+| Isolated production Render smoke `m8-render` | Passed real build with HTTPS loopback proxy and PostgreSQL 8/8. Chrome deep links, relative Events and session refresh calls, Secure/HttpOnly/SameSite cookie checks, origin rejection, rotation and logout. |
+| Legacy-schema startup smoke `m8-readiness-old` | Passed against actual six-migration isolated DB; liveness responds and business API/workers stay blocked. |
+| Blueprint structural check | One Free service, Singapore, auto-deploy off, no service-created DB or migration script. Provider-account validation still pending. |
+
+No full regression re-run was required for this deployment slice. Existing financial engine, business data policies, migrations and owner env were not modified. Git push, cloud creation, real migrations and email have not occurred. M8 remains Incomplete awaiting target execution and E06 approval. [Release report](release-report.md) · [RB01–RB14](release-readiness.md)

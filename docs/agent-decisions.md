@@ -106,3 +106,7 @@
 ## M8 release and operational decisions
 
 เจ้าของอนุมัติ M8 บนฐาน M7 `3170223` และเอกสาร `6976d71` ภายใต้ feature freeze. ใช้อำนาจตรวจ Neon แบบอ่านอย่างเดียว แยกจากการอนุมัติ rollout, hosted Sandbox และ deployment. เจ้าของตอบเห็นชอบหลักการของ E01–E08 โดยรอระบุ target และการอนุมัติการดำเนินการ. ยังไม่มีการเลือกฐานปฏิบัติการ/เดโม, กำหนด retention, อนุมัติ profile การเงินใหม่, SMTP recipient, RC deploy หรือ release. C16 และ RB14 ยังคงเปิด. [ชุดตัดสินใจ](deployment-architecture.md) · [Release gates](release-readiness.md)
+
+### M8 zero-cost decision
+
+วันที่ 6 ธันวาคม 2026 ตามเวลา Asia/Bangkok เจ้าของเลือก Render Free หนึ่ง service, React production build และ Express same-origin HTTPS, Neon Free แยกกลุ่มข้อมูลสังเคราะห์, subdomain ฟรีและ Brevo Free เป็นตัวเลือกหลัก. งบ 0 บาท และไม่อนุมัติ paid resources. อนุมัติ read-only backup ของ Original และ Review กับ protected local restore. เจ้าของระบุ Review TTL และให้ตรวจการรักษา branch ภายใต้ Free plan. ยังคง Original/Review/Shadow แยกจาก demo. E06 ให้เสนอ exact security boundary ก่อนลงมือ. การสร้าง cloud resources, migrate, push, deploy, การเปลี่ยน TTL และส่งเมลจริงรออนุมัติตามขอบเขตเฉพาะ. [Decision package](deployment-architecture.md)

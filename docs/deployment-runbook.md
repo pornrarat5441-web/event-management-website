@@ -1,52 +1,48 @@
-# EventHub deployment and operations runbook
+# EventHub Render Free deployment runbook
 
-Target, credentials, domain, hosted Sandbox and external SMTP await E04–E08. Use a deployment job with an approved SHA and secret injection. Pin a Node version supported by the release dependencies and validate from the artifacts. Tests here used Node 26.9.0 and Prisma 7.10.1.
+The owner selected one Render Free Web Service. [render.yaml](../render.yaml) is the local template. It uses the existing branch, Singapore, the Free plan, one web process, automatic deploys off, explicit lockfile installs and no database or pre-deploy migration. Applying the template can create a service and trigger its first deploy. Wait for execution approval and a verified free workspace before applying it. Use an approved pinned SHA. [Candidate IDs and approval package](deployment-architecture.md)
 
-## Build and configuration
+## Build and environment template
+
+The template runs lockfile installs in both packages, builds the frontend and generates Prisma Client with the release schema. It never runs a migration.
 
 ```bash
-npm --prefix frontend ci
-VITE_API_URL=https://<approved-origin> VITE_ORGANIZER_CONTACT_EMAIL=<contact-address> npm --prefix frontend run build
-
-cd backend
-npm ci --ignore-scripts
-npx --no-install prisma validate --config prisma.release.config.ts
-npx --no-install prisma generate --config prisma.release.config.ts
+npm --prefix backend ci --include=dev --no-audit --no-fund
+npm --prefix frontend ci --include=dev --no-audit --no-fund
+VITE_API_URL=/ npm --prefix frontend run build
+(cd backend && npx --no-install prisma generate --config prisma.release.config.ts)
 ```
 
-Include `backend/prisma/schema.prisma`, `backend/prisma/migrations`, generated Client artifacts, runtime dependencies and backend source in the release image. Prisma CLI uses explicitly injected `EVENTHUB_MIGRATION_DATABASE_URL` for migration commands under the [database rollout plan](database-rollout-plan.md). Publish only `frontend/dist` on the frontend. Build with visible configuration confined to origin and public contact information.
-
-| Layer | Expected keys or settings |
+| Where | Values |
 | --- | --- |
-| Backend | `NODE_ENV=production`, `PORT`, `FRONTEND_URL=https://<approved-origin>`, `PASSWORD_RESET_URL=https://<approved-origin>/reset-password`. The last two share an origin. |
-| PostgreSQL | `DATABASE_URL` for runtime, `EVENTHUB_EXPECTED_DATABASE_FINGERPRINT` for the approved runtime endpoint, `sslmode=verify-full` for remote production. Keep migration credentials separate. Ensure the runtime role can read `public._prisma_migrations` and required business fields. |
-| Auth | `JWT_ACCESS_SECRET` as a 32-byte value encoded in hex, `JWT_ISSUER`, `JWT_AUDIENCE`. Keep secrets out of Vite. |
-| SMTP | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`. Existing mailer requires TLS and rejects Ethereal in production. |
-| Workers | `RESERVATION_WORKER_ENABLED`, `RESERVATION_SWEEP_INTERVAL_MS`, `RESERVATION_SWEEP_BATCH_SIZE` as operational choices. Verify bounded sweeps and restart evidence. The current financial worker runs only in the accepted local sandbox. |
-| Proxy and SPA | Proxy `/api/*` unchanged to the loopback Node listener. Serve built assets and SPA fallback for deep links. Keep the HTTPS origin consistent with the backend. Do not cache API or reset responses. Verify real client IP handling and limiter behavior as part of proxy acceptance. |
+| Render | `NODE_VERSION=26.9.0`, `NODE_ENV=production`, `EVENTHUB_SERVE_FRONTEND=true`. Render injects `PORT` and `RENDER_EXTERNAL_URL`. Express uses `0.0.0.0:$PORT` only in the combined serving mode. |
+| Origins | `FRONTEND_URL` is the exact assigned `https://<service>.onrender.com` origin, and `PASSWORD_RESET_URL` is that origin plus `/reset-password`. The app verifies the configured Render origin. The build calls relative `/api/*` paths. |
+| PostgreSQL | `DATABASE_URL` for the dedicated synthetic runtime role, verified TLS with `sslmode=verify-full`, and `EVENTHUB_EXPECTED_DATABASE_FINGERPRINT` matching the exact authorized endpoint, port and database name. Runtime role needs migration inventory read access. No Original, Review or Shadow credentials in Render. |
+| Auth | `JWT_ACCESS_SECRET` as 32 random bytes in hexadecimal, `JWT_ISSUER`, `JWT_AUDIENCE`. Keep secrets in workspace configuration. The client build uses public values only. |
+| Brevo | `SMTP_HOST=smtp-relay.brevo.com`, `SMTP_PORT=2525`, `SMTP_SECURE=false` for STARTTLS (Nodemailer requires TLS), plus separately approved `SMTP_USER`, `SMTP_PASS` and `MAIL_FROM`. Treat port reachability, sender eligibility and delivery as target checks. |
+| Financial | `PAYMENT_SANDBOX_ENABLED=false` in this template. A separately approved hosted profile may add secrets and settings later. |
+| Storage | React assets and generated Client come from the build. Prisma schema and migration files must be present in the project checkout. Use Neon for persisted business data. Render's Free filesystem is ephemeral. |
 
-Generate the fingerprint from an already verified, externally injected runtime URL. This command displays only the digest and assumes the secret is in the execution-session environment.
+Generate the fingerprint from an already verified, externally injected runtime URL. This command prints the digest only.
 
 ```bash
+cd backend
 node --input-type=module -e 'import { databaseFingerprint } from "./src/config/runtime.js"; console.log(databaseFingerprint(new URL(process.env.DATABASE_URL)))'
 ```
 
-## Start and verify
+## Rollout and target verification
 
-From backend, start with `npm start` through the approved service supervisor. Use the supervisor to stop via SIGTERM and confirm graceful worker shutdown. Restart after correcting a boot-time compatibility issue. Keep normal API traffic off until ready. A reverse proxy or deployment target should use readiness for cutover, with liveness as a separate process probe.
-
-```bash
-curl --fail --silent --show-error 'https://<approved-origin>/api/health'
-curl --fail --silent --show-error 'https://<approved-origin>/api/health/db'
-curl --fail --silent --show-error 'https://<approved-origin>/api/health/ready'
-```
-
-A connected database can be incompatible. Compare the readiness schema and worker fields, startup preflight logs and latest sweep counters. Startup checks identify pending/changed migrations, missing objects or mismatched environment identity. Health responses omit internal details. Decline business traffic during a failed preflight. Verify SPA paths, cookie attributes, CORS, configured origins, trusted HTTPS and external mail only after the corresponding approval.
+1. Confirm owner execution approval, the exact new demo endpoint and zero-cost constraints. Do not use provider trial credits that require a paid subscription. Use a Render workspace without a payment method or paid add-ons. Check build/bandwidth quota and authorized repo linkage.
+2. Use the [database rollout plan](database-rollout-plan.md) from an authorized Mac. Verify release schema against the direct synthetic endpoint and apply migrations manually using the dedicated migration credential. Render Free has no one-off jobs or remote shell. Never inject the migration role into the running app.
+3. Approve push and manual deploy by commit. After verifying the assigned HTTPS URL, supply the origin/reset paths and protected settings. Check that the deployed commit and site match the approval.
+4. Smoke test `GET /api/health`, `/api/health/db` and `/api/health/ready`. Readiness is the Render probe. In combined mode its connectivity probe is coalesced with a ten-second cache and excluded from the API request budget. Validate actual Render forwarding and rate-limit behavior before target invite. Keep proxy-header trust unchanged until the exact ingress trust chain is verified.
+5. Verify direct browser visits and reloads on React routes. Missing API routes and assets must keep their HTTP errors. Test production Secure/HttpOnly/SameSite=Lax cookies, same-origin session refresh and logout. Verify cold start after idle and recheck the reservation and financial worker status.
+6. Test Brevo port 2525 and STARTTLS from the actual approved Render service before sending. Send OTP/reset only to approved recipients with the verified sender after owner authorization. Use the Free HTTPS API fallback only if separately approved and verified.
+7. Execute [owner acceptance](owner-manual-acceptance.md) on synthetic accounts only. Monitor remaining Render and Neon limits between sessions. No automatic ping scheduler. Keep feature acceptance and subsequent release approval separate.
 
 ## Maintenance
 
-- For unexpected pending booking, preserve the request key and inspect authenticated Order history and recovery. Read existing reservation exceptions and reuse the authorized workflow. Keep exception rows through diagnosis.
-- For refund, cancellation, settlement/payout and adjustment inspection, use authorized operator access. Existing CLI commands and resource states are documented in the [financial runbook](backoffice-financial-runbook.md). Those commands use the local sandbox today. Hosted operator execution awaits [security approval](hosted-sandbox-security.md).
-- Watch worker restart and discovery failures. Record sweep outcomes and age of last successful run. Review persisted obligations and exceptions before replaying an existing event.
-- Rotate credentials through the target secret store with deployment coordination. Preserve signature validation, verify authorized sessions after auth-key rotation, and account for pending signed inbox events before rotating the simulator key.
-- For a broken deployment, roll back to a known-compatible SHA (including generated Client), keep the write gate closed where compatibility is uncertain, and follow the [recovery runbook](database-backup-recovery-runbook.md). Keep a timeline and sanitized request IDs for booking incidents.
+- Render Free can sleep or restart. Start the browser/operator session shortly before a demo. Watch recovery on startup, last successful sweep, and pending/reconciliation counts. Never treat a local log as the durable ledger.
+- Monitor startup preflight, health and business API results. A reachable PostgreSQL endpoint can still be incompatible. Correct environment issues and manually restart. Remediate schema only through [approved rollout](database-rollout-plan.md).
+- Follow [local existing financial procedures](backoffice-financial-runbook.md) for the local Sandbox. Hosted execution awaits the [approved exact trust boundary](hosted-sandbox-security.md).
+- Rotate credentials through approved stores. Check sessions after auth-key rotation and account for pending signed inbox work when rotating simulator keys. If deployment fails, restore a schema-compatible SHA while safeguarding pending writes. Keep the Neon recovery plan separate from application rollback.

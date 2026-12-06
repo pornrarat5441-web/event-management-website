@@ -132,3 +132,7 @@ bash backend/integration/run-local-m2.sh m8-backup
 ```
 
 The first mode exercises actual API startup against a known disposable DB and injects local-only failures in the migration history, catalog, deployment identity and connection. The process restarts after corrections and verifies production Sandbox stays disabled. The old mode applies the first six migrations in a temporary copy, restores the complete release migration inventory on disk and verifies startup refuses live traffic. The backup mode uses PostgreSQL CLI tools to restore populated synthetic data into a second database in the same verified disposable cluster. It compares dumps and checks original IDs and financial guards before shutdown. [Operations and readiness](deployment-runbook.md) · [Backup and restore](database-backup-recovery-runbook.md)
+
+### Render same-origin smoke
+
+Run `bash backend/integration/run-local-m2.sh m8-render` with frontend dependencies installed and Chrome or Chromium available. The runner builds with `VITE_API_URL=/` into its disposable copy. It applies eight migrations to the verified temporary DB, starts Express in combined production mode, and uses a synthetic HTTPS proxy for origin/cookie and Chromium deep-link checks. The browser trusts only the ephemeral fixture certificate public-key fingerprint. No owner environment, cloud database, hosted Sandbox, external mail or deploy is involved. `m8-readiness-old` covers the six-migration rejection path.
