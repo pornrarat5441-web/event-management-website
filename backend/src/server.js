@@ -2,6 +2,8 @@ import { createNotificationsService } from './notifications/notifications.servic
 import 'dotenv/config';
 
 import { randomBytes } from 'node:crypto';
+import { access } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 
 import { createApp } from './app.js';
 import { prisma } from './prisma.js';
@@ -35,6 +37,13 @@ import { createReservationWorker, reservationWorkerConfig } from './reservations
 
 const runtime = loadRuntimeConfig();
 const { port } = runtime;
+const frontendRoot = new URL('../../frontend/dist/', import.meta.url);
+const frontendDirectory = runtime.serveFrontend ? fileURLToPath(frontendRoot) : undefined;
+if (frontendDirectory) {
+    await access(new URL('index.html', frontendRoot)).catch(() => {
+        throw new Error('React production build is missing. Build frontend/dist before starting EventHub');
+    });
+}
 
 const authConfig = loadAuthConfig();
 
@@ -117,6 +126,20 @@ const paymentWorker = paymentEvents && createReservationWorker({
 });
 
 const checkDatabase = () => prisma.$queryRaw`SELECT 1`;
+const databaseConnected = () => checkDatabase().then(() => true, () => false);
+let probe;
+let probeUntil = 0;
+function checkReadinessDatabase() {
+    if (probe && Date.now() < probeUntil) return probe;
+
+    // Render probes every few seconds. Reuse the result briefly and coalesce concurrent probes.
+    probeUntil = Infinity;
+    probe = databaseConnected().then(connected => {
+        probeUntil = Date.now() + 10000;
+        return connected;
+    });
+    return probe;
+}
 const workerConfig = reservationWorkerConfig();
 const expiration = createReservationExpirationService({ prisma, batchSize: workerConfig.batchSize });
 const worker = createReservationWorker({ sweep: expiration.sweep, intervalMs: workerConfig.intervalMs });
@@ -128,7 +151,7 @@ const app = createApp({
     readiness: {
         acceptsBusinessTraffic,
         async status() {
-            const connected = await checkDatabase().then(() => true, () => false);
+            const connected = await (runtime.serveFrontend ? checkReadinessDatabase() : databaseConnected());
             const ready = acceptsBusinessTraffic() && connected;
             return {
                 status: ready ? 'ok' : 'error', database: connected ? 'connected' : 'unavailable',
@@ -143,6 +166,7 @@ const app = createApp({
 
     frontendUrl: runtime.frontendUrl,
     isProduction: runtime.production,
+    frontendDirectory,
 
     authService,
     authConfig,
@@ -160,7 +184,8 @@ const app = createApp({
     notificationsService: createNotificationsService(prisma),
 });
 
-const server = app.listen(port, 'localhost', error => {
+const host = runtime.serveFrontend ? '0.0.0.0' : 'localhost';
+const server = app.listen(port, host, error => {
     if (error) {
         console.error('Failed to start EventHub API');
         process.exit(1);
@@ -170,7 +195,7 @@ const server = app.listen(port, 'localhost', error => {
         if (workerConfig.enabled) worker.start();
         paymentWorker?.start();
     }
-    console.log(`EventHub API: http://localhost:${port}`);
+    console.log(`EventHub is listening on ${host}:${port}`);
 });
 
 async function shutdown() {

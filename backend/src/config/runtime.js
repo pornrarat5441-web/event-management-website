@@ -10,11 +10,16 @@ export function databaseFingerprint(url) {
 
 export function loadRuntimeConfig(env = process.env) {
     const production = env.NODE_ENV === 'production';
+    const serveFrontend = env.EVENTHUB_SERVE_FRONTEND === 'true';
+    if (serveFrontend && !production) throw new Error('Serving the React build requires NODE_ENV=production');
     const frontendUrl = URL.parse(env.FRONTEND_URL ?? (production ? '' : 'http://localhost:5173'));
     if (!frontendUrl || frontendUrl.href !== `${frontendUrl.origin}/`
         || !['http:', 'https:'].includes(frontendUrl.protocol)
         || (production && frontendUrl.protocol !== 'https:')) {
         throw new Error('FRONTEND_URL must be a bare HTTP(S) origin and use HTTPS in production');
+    }
+    if (serveFrontend && env.RENDER === 'true' && URL.parse(env.RENDER_EXTERNAL_URL ?? '')?.origin !== frontendUrl.origin) {
+        throw new Error('FRONTEND_URL must match the Render service origin');
     }
 
     const db = URL.parse(env.DATABASE_URL ?? '');
@@ -38,7 +43,7 @@ export function loadRuntimeConfig(env = process.env) {
     if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be a valid TCP port');
 
     return {
-        production, port, frontendUrl: frontendUrl.origin, databaseName,
+        production, serveFrontend, port, frontendUrl: frontendUrl.origin, databaseName,
         databaseIdentityMatches: (!production && expectedFingerprint === undefined)
             || expectedFingerprint === databaseFingerprint(db),
     };

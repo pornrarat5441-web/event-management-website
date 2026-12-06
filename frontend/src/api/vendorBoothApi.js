@@ -1,8 +1,4 @@
-const base = (
-    import.meta.env.VITE_API_URL ||
-    'http://localhost:3000'
-).replace(/\/+$/, '');
-
+import { apiUrl as base } from './apiUrl.js';
 function buildApiError(response, result, fallbackMessage) {
     const error = new Error(fallbackMessage);
     error.status = response.status;

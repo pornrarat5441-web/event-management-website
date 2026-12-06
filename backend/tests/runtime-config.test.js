@@ -35,4 +35,12 @@ describe('release runtime configuration', () => {
             PASSWORD_RESET_URL: 'http://localhost:5173/reset-password' }))
             .toMatchObject({ production: false, port: 55468, databaseName: 'eventhub_test', databaseIdentityMatches: true });
     });
+
+    it('opts into the combined production service and checks its Render origin', () => {
+        const render = { ...production, EVENTHUB_SERVE_FRONTEND: 'true', RENDER: 'true',
+            RENDER_EXTERNAL_URL: production.FRONTEND_URL };
+        expect(loadRuntimeConfig(render).serveFrontend).toBe(true);
+        expect(() => loadRuntimeConfig({ ...render, RENDER_EXTERNAL_URL: 'https://other.example.invalid' })).toThrow(/Render service origin/);
+        expect(() => loadRuntimeConfig({ ...render, NODE_ENV: 'test' })).toThrow(/requires NODE_ENV=production/);
+    });
 });

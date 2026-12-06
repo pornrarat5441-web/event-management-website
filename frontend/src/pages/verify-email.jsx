@@ -1,3 +1,4 @@
+import { apiUrl } from '../api/apiUrl.js';
 import { useState } from 'react';
 import {
     Link,
@@ -6,10 +7,6 @@ import {
 } from 'react-router-dom';
 
 import { resendVerificationOtp } from '../api/authApi.js';
-
-const apiUrl =
-    import.meta.env.VITE_API_URL ||
-    'http://localhost:3000';
 
 export default function VerifyEmail() {
     const { state } = useLocation();

@@ -18,7 +18,7 @@ export async function waitFor(condition, label) {
     throw new Error(`Browser check timed out: ${label}`);
 }
 
-export async function startChrome(profile) {
+export async function startChrome(profile, { trustedCertificateSpki } = {}) {
     const executable = process.env.EVENTHUB_CHROME_BIN || [
         '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
         '/usr/bin/google-chrome',
@@ -30,6 +30,7 @@ export async function startChrome(profile) {
         '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
         '--disable-background-networking', '--disable-component-update', '--disable-sync', '--no-first-run',
         '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1',
+        ...(trustedCertificateSpki ? [`--ignore-certificate-errors-spki-list=${trustedCertificateSpki}`] : []),
         'about:blank',
     ], { stdio: 'ignore' });
 

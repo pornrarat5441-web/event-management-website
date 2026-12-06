@@ -1,12 +1,9 @@
+import { apiUrl } from '../api/apiUrl.js';
 import { useState } from 'react';
 import {
     Link,
     useNavigate,
 } from 'react-router-dom';
-
-const apiUrl =
-    import.meta.env.VITE_API_URL ||
-    'http://localhost:3000';
 
 export default function VisitorRegister() {
     const navigate = useNavigate();

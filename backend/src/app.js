@@ -22,6 +22,7 @@ import {
     createMyVendorApplicationsRouter,
 } from './vendorApplication/vendor-applications.routes.js';
 import { createPaymentsRouter, createPaymentsWebhook, createRefundReadRouter } from './payments/payments.routes.js';
+import { mountFrontend } from './operations/frontend-static.js';
 
 export function createApp({
     checkDatabase,
@@ -29,6 +30,7 @@ export function createApp({
     apiLimit = 300,
     frontendUrl = 'http://localhost:5173',
     isProduction = false,
+    frontendDirectory,
     authService,
     authConfig,
     organizerEventsService,
@@ -58,6 +60,7 @@ export function createApp({
         contentSecurityPolicy: {
             directives: {
                 upgradeInsecureRequests: isProduction ? [] : null,
+                ...(frontendDirectory && { imgSrc: ["'self'", 'data:', 'https:'] }),
             },
         },
         strictTransportSecurity: isProduction ? undefined : false,
@@ -79,6 +82,8 @@ export function createApp({
     app.use('/api', rateLimit({         //เมื่อเรียกถี่เกินไป จะส่ง error ไปยัง handler กลาง แทนการตอบ JSON
         windowMs: 15 * 60 * 1000,
         limit: apiLimit,
+        skip: req => Boolean(frontendDirectory && readiness && ['GET', 'HEAD'].includes(req.method)
+            && req.path === '/health/ready'),
         standardHeaders: 'draft-8',
         legacyHeaders: false,
         handler: (req, res, next) => {
@@ -92,9 +97,11 @@ export function createApp({
         },
     }));
 
-    app.get('/', (req, res) => {
-        res.send('EventHub Backend is running');
-    });
+    if (!frontendDirectory) {
+        app.get('/', (req, res) => {
+            res.send('EventHub Backend is running');
+        });
+    }
 
     app.get('/api/health', (req, res) => {
         res.json({
@@ -326,9 +333,7 @@ export function createApp({
         );
     }
 
-    
-
-    app.use((req, res, next) => {
+    const notFound = (req, res, next) => {
         next(
             new AppError(
                 404,
@@ -336,7 +341,13 @@ export function createApp({
                 'The requested endpoint does not exist',
             ),
         );
-    });
+    };
+
+    if (frontendDirectory) {
+        app.use('/api', notFound);
+        mountFrontend(app, frontendDirectory);
+    }
+    app.use(notFound);
 
     app.use(errorHandler);
 

@@ -1,5 +1,5 @@
+import { apiUrl } from './apiUrl.js';
 // รับหน้าที่ยิงคำขอ Login เพื่อให้หน้า login.jsx ดูแลเฉพาะฟอร์ม
-const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
 
 let cookieOperation = Promise.resolve();
 

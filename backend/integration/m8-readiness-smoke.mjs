@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes, X509Certificate } from 'node:crypto';
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import { createServer, request as httpsRequest } from 'node:https';
@@ -11,6 +11,7 @@ import { connectLocalTestDatabase } from './local-test-database.js';
 import { createPublicVisitorFixtures } from './public-visitor-fixtures.js';
 import { hashPassword } from '../src/auth/password.js';
 import { databaseFingerprint } from '../src/config/runtime.js';
+import { startChrome, waitFor } from './chrome-test-client.mjs';
 
 const [mode, port, databaseUrl] = process.argv.slice(2);
 const db = await connectLocalTestDatabase();
@@ -67,7 +68,7 @@ async function blocked(log, reason, expectedConnection = true) {
     assert.ok(!log().includes(databaseUrl) && !log().includes(sandboxSecret));
 }
 
-async function verifyHttpsSession() {
+async function verifyHttpsSession(serveFrontend = false) {
     const directory = await mkdtemp(join(process.cwd(), 'm8-https-fixture-'));
     const keyPath = join(directory, 'test-key.pem');
     const certPath = join(directory, 'test-cert.pem');
@@ -79,7 +80,9 @@ async function verifyHttpsSession() {
     const fixturePassword = `${randomBytes(16).toString('hex')}Aa1`;
     const actor = await createPublicVisitorFixtures(db, await hashPassword(fixturePassword)).user();
 
+    const seen = new Set();
     const proxy = createServer({ key, cert }, (req, res) => {
+        seen.add(new URL(req.url, api).pathname);
         const upstream = httpRequest(api + req.url, { method: req.method, headers: req.headers }, response => {
             res.writeHead(response.statusCode, response.headers);
             response.pipe(res);
@@ -108,7 +111,8 @@ async function verifyHttpsSession() {
     }
 
     try {
-        await withServer({ NODE_ENV: 'production', FRONTEND_URL: origin, PASSWORD_RESET_URL: `${origin}/reset-password` }, async () => {
+        await withServer({ NODE_ENV: 'production', FRONTEND_URL: origin, PASSWORD_RESET_URL: `${origin}/reset-password`,
+            EVENTHUB_SERVE_FRONTEND: String(serveFrontend) }, async () => {
             const login = await post('login', { body: { email: actor.email, password: fixturePassword } });
             assert.equal(login.status, 200);
             assert.ok(login.cookie && ['HttpOnly', 'Secure', 'SameSite=Lax', 'Path=/api/auth'].every(flag => login.cookie.includes(flag)),
@@ -121,6 +125,24 @@ async function verifyHttpsSession() {
             const rotated = refreshed.cookie.split(';')[0];
             assert.equal((await post('logout', { cookie: rotated })).status, 204);
             assert.equal((await post('refresh', { cookie: rotated })).status, 401);
+
+            if (serveFrontend) {
+                seen.clear();
+                const spki = new X509Certificate(cert).publicKey.export({ type: 'spki', format: 'der' });
+                const chrome = await startChrome(join(directory, 'chrome'), {
+                    trustedCertificateSpki: createHash('sha256').update(spki).digest('base64'),
+                });
+                try {
+                    const tab = await chrome.tab(await chrome.context());
+                    await chrome.send('Page.navigate', { url: `${origin}/login` }, tab);
+                    await waitFor(() => chrome.evaluate(tab, 'Boolean(document.querySelector("input[type=password]"))'), 'built login deep link');
+                    await waitFor(() => seen.has('/api/auth/refresh'), 'bundled client tried same-origin session recovery');
+                    await chrome.send('Page.navigate', { url: `${origin}/events` }, tab);
+                    await waitFor(() => seen.has('/api/events'), 'bundled client called the same-origin Events API');
+                } finally {
+                    chrome.close();
+                }
+            }
         });
     } finally {
         await new Promise(resolve => { proxy.close(resolve); proxy.closeAllConnections(); });
@@ -131,6 +153,9 @@ try {
     if (mode === 'm8-readiness-old') {
         await withServer({}, log => blocked(log, 'MIGRATION_HISTORY_INCOMPATIBLE'));
         console.log('PASS actual six-migration schema answers liveness and blocks business routes and both workers');
+    } else if (mode === 'm8-render') {
+        await verifyHttpsSession(true);
+        console.log('PASS built SPA deep links, same-origin Events and session recovery, HTTPS cookie rotation and logout');
     } else {
         await withServer({}, async log => {
             let result;

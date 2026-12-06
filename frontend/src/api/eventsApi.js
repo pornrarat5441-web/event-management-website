@@ -1,7 +1,4 @@
-const API_URL =
-    import.meta.env.VITE_API_URL ||
-    'http://localhost:3000';
-
+import { apiUrl as API_URL } from './apiUrl.js';
 // ดึงรายการอีเวนต์สาธารณะจาก Backend
 export async function getPublicEvents({
     page = 1,

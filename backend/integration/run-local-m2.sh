@@ -4,8 +4,8 @@ set -euo pipefail
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 mode=${1:-all}
 case "$mode" in
-    integration|m4-integration|m5-integration|m6-integration|browser|m3-browser|m4-browser|m5-browser|m6-browser|m6-disabled-browser|m5-demo|upgrade|m5-upgrade|m6-upgrade|m7-baseline-booking|m7-m5-compat|m7-booking-browser|m7-integration|m7-browser|m7-disabled-browser|m8-readiness|m8-readiness-old|m8-backup|all) ;;
-    *) printf 'Usage: %s [integration|m4-integration|m5-integration|m6-integration|browser|m3-browser|m4-browser|m5-browser|m6-browser|m6-disabled-browser|m5-demo|upgrade|m5-upgrade|m6-upgrade|m7-baseline-booking|m7-m5-compat|m7-booking-browser|m7-integration|m7-browser|m7-disabled-browser|m8-readiness|m8-readiness-old|m8-backup|all]\n' "$0" >&2; exit 2 ;;
+    integration|m4-integration|m5-integration|m6-integration|browser|m3-browser|m4-browser|m5-browser|m6-browser|m6-disabled-browser|m5-demo|upgrade|m5-upgrade|m6-upgrade|m7-baseline-booking|m7-m5-compat|m7-booking-browser|m7-integration|m7-browser|m7-disabled-browser|m8-readiness|m8-readiness-old|m8-backup|m8-render|all) ;;
+    *) printf 'Usage: %s [integration|m4-integration|m5-integration|m6-integration|browser|m3-browser|m4-browser|m5-browser|m6-browser|m6-disabled-browser|m5-demo|upgrade|m5-upgrade|m6-upgrade|m7-baseline-booking|m7-m5-compat|m7-booking-browser|m7-integration|m7-browser|m7-disabled-browser|m8-readiness|m8-readiness-old|m8-backup|m8-render|all]\n' "$0" >&2; exit 2 ;;
 esac
 
 run_dir=$(mktemp -d /tmp/eventhub-m2.XXXXXX)
@@ -131,7 +131,10 @@ if [ "$mode" = m8-readiness-old ]; then
     exit
 fi
 npx --no-install prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code --config prisma.test.config.ts
-if [ "$mode" = m8-readiness ]; then
+if [ "$mode" = m8-render ]; then
+    VITE_API_URL=/ npm --prefix "$repo/frontend" run build -- --outDir "$run_dir/frontend/dist"
+fi
+if [[ "$mode" = m8-readiness || "$mode" = m8-render ]]; then
     node integration/m8-readiness-smoke.mjs "$mode" "$api_port" "$test_url"
     exit
 fi

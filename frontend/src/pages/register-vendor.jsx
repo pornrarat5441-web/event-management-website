@@ -1,9 +1,6 @@
+import { apiUrl } from '../api/apiUrl.js';
 import { useState, useEffect } from 'react';
 import {Link,useNavigate,} from 'react-router-dom';
-
-const apiUrl =
-    import.meta.env.VITE_API_URL ||
-    'http://localhost:3000';
 
 export default function VendorRegister() {
     const navigate = useNavigate();
@@ -31,8 +28,6 @@ export default function VendorRegister() {
         const controller = new AbortController();
 
         async function loadCategories() {
-            const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
-
             try {
                 const response = await fetch(`${apiUrl}/api/vendor-categories`, {
                     signal: controller.signal,

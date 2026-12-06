@@ -1,3 +1,4 @@
+import { apiUrl as API_URL } from './apiUrl.js';
 import {
     createContext,
     useCallback,
@@ -10,11 +11,6 @@ import {
 import { restoreSession } from './authApi.js';
 
 const AuthContext = createContext(null);
-
-const API_URL = (
-    import.meta.env.VITE_API_URL ||
-    'http://localhost:3000'
-).replace(/\/+$/, '');
 
 export function AuthProvider({ children }) {
 
