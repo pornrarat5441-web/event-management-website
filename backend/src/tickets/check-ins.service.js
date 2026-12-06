@@ -43,10 +43,13 @@ export function checkInTicket(prisma, userId, eventId, token) {
             throw new AppError(409, 'CHECK_IN_NOT_OPEN', 'Check-in is closed for this event');
         }
         if (ticket.status === 'USED' || ticket.checked_in_at) throw alreadyUsed(ticket);
+        if (!parent.row.confirmed_at || await hasEntitlementConflict(tx, parent)) throw inactive();
         let capture = null;
-        if (!parent.row.total_amount.isZero()) {
+        if (parent.row.total_amount.isZero()) {
+            if (parent.row.paid_at || await tx.payments.findFirst({ where: parent.where, select: { id: true } })) throw inactive();
+        } else {
             capture = await findFulfillmentCapture(tx, parent);
-            if (!capture || await hasEntitlementConflict(tx, parent)) throw inactive();
+            if (!capture) throw inactive();
         }
         const now = new Date();
         if (!isCheckInOpen(event, now)) throw new AppError(409, 'CHECK_IN_NOT_OPEN', 'Check-in is closed for this event');

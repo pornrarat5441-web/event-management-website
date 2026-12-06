@@ -90,6 +90,16 @@ function open(status = 'ONGOING', startAt = new Date(Date.now() - 60_000), endAt
     return db.events.update({ where: { id: event.id }, data: { status, start_at: startAt, end_at: endAt } });
 }
 
+async function waitForAdmissionLock() {
+    for (let attempt = 0; attempt < 100; attempt++) {
+        const [row] = await db.$queryRaw`SELECT count(*)::int AS count FROM pg_stat_activity
+            WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%FOR UPDATE OF e%'`;
+        if (row.count > 0) return;
+        await delay(20);
+    }
+    throw new Error('No waiting check-in session observed at the Event lock');
+}
+
 it('keeps before-start display separate, validates the private route, consumes one free ticket and conceals other events', async () => {
     const item = await book();
     const organizerToken = await tokens(organizer);
@@ -102,9 +112,17 @@ it('keeps before-start display separate, validates the private route, consumes o
     expect((await submit(await tokens(visitor))).status).toBe(403);
     const outsider = await fixtures.user('ORGANIZER');
     expect((await submit(await tokens(outsider))).body.error).toBe('EVENT_NOT_FOUND');
+    await db.users.update({ where: { id: organizer.id }, data: { account_status: 'SUSPENDED' } });
+    expect((await submit()).status).toBe(403);
+    await db.users.update({ where: { id: organizer.id }, data: { account_status: 'ACTIVE' } });
+    expect((await submit('invalid-fixture-token')).status).toBe(401);
+    expect((await api(path('check-ins'), { token: organizerToken, body: { qrToken: item.ticket.qr_token, userId: '1' } })).status).toBe(422);
     const other = await fixtures.event(owner);
     expect((await submit(organizerToken, item.ticket.qr_token, `/api/organizer/events/${other.id}/check-ins`)).body.error).toBe('TICKET_NOT_FOUND');
-    expect((await submit(organizerToken, 'EVENTHUB-SANDBOX:fake')).status).toBe(422);
+    const unpaid = await book({ price: '1.00', account: await fixtures.user(), capture: false });
+    const attempt = await payments.getPaymentById({ userId: unpaid.account.id, role: 'VISITOR', paymentId: String(unpaid.payment.id) });
+    expect(Boolean(attempt.data.qrPayload)).toBe(true);
+    expect((await submit(organizerToken, attempt.data.qrPayload)).status).toBe(422);
     expect((await submit(organizerToken, randomBytes(32).toString('hex'))).body.error).toBe('TICKET_NOT_FOUND');
     await open('PUBLISHED');
     const parallel = await Promise.all([submit(), submit()]);
@@ -147,15 +165,8 @@ it('waits for the Event lock and validates the admission clock after the wait', 
     }, { timeout: 10000 });
     await Promise.race([acquired.promise, lock]);
     const scan = checkInTicket(db, organizer.id, event.id, item.ticket.qr_token).catch(error => error);
-    let waited = false;
     try {
-        for (let i = 0; i < 100 && !waited; i++) {
-            const [row] = await db.$queryRaw`SELECT count(*)::int AS count FROM pg_stat_activity
-                WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%FOR UPDATE OF e%'`;
-            waited = row.count > 0;
-            if (!waited) await delay(20);
-        }
-        expect(waited).toBe(true);
+        await waitForAdmissionLock();
         vi.setSystemTime(current.end_at);
     } finally {
         released.resolve();
@@ -168,15 +179,23 @@ it('waits for the Event lock and validates the admission clock after the wait', 
 it('suspends legitimate paid refunds and preserves admission through an unrelated excess compensation', async () => {
     const first = await book({ price: '12.34' });
     const second = await book({ price: '45.67', account: await fixtures.user(), extra: true });
+    await open();
+    const scan = () => checkInTicket(db, organizer.id, event.id, first.ticket.qr_token);
     const initial = await requestTicketRefund(db, first.orderId, 'M7 suspension fixture');
+    await expect(scan()).rejects.toMatchObject({ code: 'TICKET_NOT_ACTIVE' });
     await events.sweep();
     const provider = createSandboxSimulator(db);
     const refund = await db.refunds.findUniqueOrThrow({ where: { id: BigInt(initial.refund.id) } });
+    expect(refund.status).toBe('PROCESSING');
+    await expect(scan()).rejects.toMatchObject({ code: 'TICKET_NOT_ACTIVE' });
     await provider.recordRefund(refund.provider_reference, false);
     await events.sweep();
-    await open();
-    await expect(checkInTicket(db, organizer.id, event.id, first.ticket.qr_token))
-        .rejects.toMatchObject({ code: 'TICKET_NOT_ACTIVE' });
+    expect((await db.refunds.findUniqueOrThrow({ where: { id: refund.id } })).status).toBe('FAILED');
+    await expect(scan()).rejects.toMatchObject({ code: 'TICKET_NOT_ACTIVE' });
+    const excess = await db.refunds.findFirstOrThrow({ where: { payment_id: second.payment.id, effect: 'NONE' } });
+    await provider.recordRefund(excess.provider_reference, true);
+    await events.sweep();
+    expect((await db.refunds.findUniqueOrThrow({ where: { id: excess.id } })).status).toBe('COMPLETED');
     expect((await checkInTicket(db, organizer.id, event.id, second.ticket.qr_token)).data.status).toBe('USED');
     expect((await requestTicketRefund(db, second.orderId, 'used ticket')).outcome).toBe('USED_TICKET_RECONCILIATION');
     expect(await db.refunds.count({ where: { payment_id: second.payment.id, effect: 'REVOKE_TICKET' } })).toBe(0);
@@ -216,6 +235,40 @@ it('preserves admission across a failed transaction, and resolves simultaneous r
     if (admission.status === 'rejected') expect(admission.reason.code).toBe('CHECK_IN_NOT_OPEN');
 });
 
+it('blocks check-in waiting on uncommitted refund suspension or event cancellation', async () => {
+    const paid = await book({ price: '19.99' });
+    const free = await book({ account: await fixtures.user() });
+    await open();
+
+    async function verifyBlocked(ticket, model, mutate, error) {
+        const entered = Promise.withResolvers();
+        const release = Promise.withResolvers();
+        const paused = db.$extends({ query: { [model]: {
+            async update({ args, query }) {
+                const row = await query(args);
+                entered.resolve();
+                await release.promise;
+                return row;
+            },
+        } } });
+        const mutation = mutate(paused);
+        await Promise.race([entered.promise, mutation]);
+        const scan = checkInTicket(db, organizer.id, event.id, ticket.qr_token).catch(result => result);
+        try {
+            await waitForAdmissionLock();
+        } finally {
+            release.resolve();
+            await mutation;
+        }
+        expect(await scan).toMatchObject({ code: error });
+        expect((await db.tickets.findUniqueOrThrow({ where: { id: ticket.id } })).checked_in_at).toBeNull();
+    }
+    await verifyBlocked(paid.ticket, 'tickets', client => requestTicketRefund(client, paid.orderId, 'M7 lock fixture'), 'TICKET_NOT_ACTIVE');
+    await verifyBlocked(free.ticket, 'events', client => cancelEvent(client, event.id, 'M7 lock fixture'), 'CHECK_IN_NOT_OPEN');
+    await sweepEventCancellations(db);
+    expect((await db.tickets.findUniqueOrThrow({ where: { id: free.ticket.id } })).status).toBe('CANCELLED');
+});
+
 it('scopes minimal attendees and derives inventory, historical admission and M6 financial analytics', async () => {
     const free = await book();
     const paid = await book({ price: '12.34', account: await fixtures.user(), extra: true });
@@ -236,6 +289,7 @@ it('scopes minimal attendees and derives inventory, historical admission and M6 
     expect(own.body.data[0]).toMatchObject({ ticketId: String(paid.ticket.id), admissionStatus: 'VALID' });
     expect(JSON.stringify(own.body)).not.toMatch(/qrToken|attendeeEmail|password|provider_reference/);
     expect((await api(path('attendees?admissionStatus=SUSPENDED'), { token })).body.meta.totalItems).toBe(1);
+    expect((await api(path('attendees?status=USED'), { token })).body.data[0].ticketId).toBe(String(free.ticket.id));
     const now = new Date();
     await open('COMPLETED', new Date(+now - 120000), new Date(+now - 60000));
     const summary = await api(path('analytics'), { token });
@@ -284,6 +338,12 @@ it('lists notifications for all active roles, preserves first-read and emits one
     expect((await api(endpoint + '?isRead=true', { token: visitorToken })).body.meta)
         .toMatchObject({ totalItems: 1, unreadCount: 1 });
     expect(await db.notifications.count({ where: { deduplication_key: `order:${order.orderId}:expired` } })).toBe(1);
+    const rolledBack = 'm7-fixture-rollback';
+    await expect(db.$transaction(async tx => {
+        await writeNotification(tx, rolledBack, { user_id: visitor.id, type: 'EVENT', title: 'Rollback', message: 'Fixture' });
+        throw new Error('synthetic notification rollback');
+    })).rejects.toThrow('synthetic notification rollback');
+    expect(await db.notifications.count({ where: { deduplication_key: rolledBack } })).toBe(0);
 });
 
 it('reports exact verified receipts, completed refunds, payout and post-payout adjustment across all pages', async () => {
@@ -298,6 +358,8 @@ it('reports exact verified receipts, completed refunds, payout and post-payout a
     expect(refunds).toHaveLength(2);
     for (const refund of refunds) await provider.recordRefund(refund.provider_reference, true);
     await events.sweep();
+    await open();
+    await expect(checkInTicket(db, organizer.id, event.id, refunded.ticket.qr_token)).rejects.toMatchObject({ code: 'TICKET_NOT_ACTIVE' });
     const now = Date.now();
     await open('COMPLETED', new Date(now - 120000), new Date(now - 60000));
     const batch = await createSettlement(db, event.id);
@@ -319,6 +381,41 @@ it('reports exact verified receipts, completed refunds, payout and post-payout a
     expect(report.timeseries.reduce((sum, row) => sum + Math.round(row.receipts * 100), 0)).toBe(4579);
     expect(report.timeseries.reduce((sum, row) => sum + Math.round(row.refunds * 100), 0)).toBe(3345);
     expect(report.attendance.states).toMatchObject({ VALID: 0, SUSPENDED: 1, REFUNDED: 1 });
+});
+
+it('distinguishes zero-transfer accounting, empty events and a conflicting paid entitlement', async () => {
+    const token = await tokens(organizer);
+    const read = async () => (await api(path('analytics'), { token })).body.data;
+    const empty = await read();
+    expect(empty.booths).toMatchObject({ total: 0, occupancyRate: 0 });
+    expect(empty.attendance).toMatchObject({ issued: 0, checkInRate: 0 });
+    expect(empty.timeseries).toEqual([]);
+
+    const paid = await book({ price: '12.34' });
+    const requested = await requestTicketRefund(db, paid.orderId, 'M7 no transfer fixture');
+    await events.sweep();
+    const refund = await db.refunds.findUniqueOrThrow({ where: { id: BigInt(requested.refund.id) } });
+    await createSandboxSimulator(db).recordRefund(refund.provider_reference, true);
+    await events.sweep();
+    const now = Date.now();
+    await open('COMPLETED', new Date(now - 120000), new Date(now - 60000));
+    const batch = await createSettlement(db, event.id);
+    expect(batch.outcome).toBe('NO_TRANSFER');
+    expect((await read()).financial).toMatchObject({ currentPayoutStatus: 'NO_TRANSFER', paidPayouts: 0,
+        previouslySettledAmount: 0, verifiedGrossReceipts: 12.34, completedRefunds: 12.34, netVerifiedReceipts: 0 });
+
+    event = await fixtures.event(owner, { published_at: new Date() });
+    const other = await book({ price: '5.67' });
+    await open();
+    await db.reservation_exceptions.create({ data: {
+        resource_type: 'TICKET_ORDER', resource_id: other.orderId, reason: 'SYNTHETIC_CONFLICT', details: {},
+    } });
+    await expect(checkInTicket(db, organizer.id, event.id, other.ticket.qr_token)).rejects.toMatchObject({ code: 'TICKET_NOT_ACTIVE' });
+    expect((await api(path('attendees'), { token })).body.data[0].admissionStatus).toBe('INVALIDATED');
+    const blocked = await read();
+    expect(blocked.attendance).toMatchObject({ issued: 1, validUnused: 0 });
+    expect(blocked.financial).toMatchObject({ verifiedGrossReceipts: 5.67, completedRefunds: 0, paidPayouts: 0 });
+    expect(blocked.financial.blockers).toContain('FINANCIAL_RECONCILIATION');
 });
 
 it('uses effective availability and counts only matching confirmed inventory as occupied', async () => {
