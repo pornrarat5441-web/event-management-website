@@ -29,3 +29,14 @@ Classification includes migration/environment incompatibility reproduced, expect
 The original Neon endpoint in the preserved owner backup has the three original migrations. The current runtime endpoint has six. Both have matching recorded checksums for applied migrations and lack `tickets.admission_suspended_at` and `notifications.deduplication_key`. Read-only Prisma comparison found schema drift on both endpoints. Both targets answered a local probe's liveness and database health with 200, while M8 readiness and an Events API read returned 503 `SERVICE_NOT_READY`. The probe used verified direct TLS, read-only connection options, no financial Sandbox and stopped workers.
 
 The active runtime has eight total Orders and the original has five. Aggregate counts cannot link any Order to the historical observation. Actual historical HTTP result, running source and whether that booking committed remain unresolved. RB02/RB03 await the approved target with eight migrations and authorized synthetic booking, recovery and persisted evidence. [Environment inventory](deployment-architecture.md) · [Release gates](release-readiness.md)
+
+## M8 Latest Operational Update — 7 December 2026 (Asia/Bangkok)
+
+The owner corrected `PASSWORD_RESET_URL` and `FRONTEND_URL` and started the backend at `localhost:3000`. The owner reported Release Preflight `MIGRATION_HISTORY_INCOMPATIBLE` with two pending migrations.
+
+- `20261206043000_entitlement_refunds`
+- `20261206050000_capture_settlement`
+
+The reported history summary was `changed: []`, `unfinished: 0`, `unexpected: 0`, and `orderMatches: true`. Business APIs returned `SERVICE_NOT_READY` through the Readiness Guard. The owner reported no migration, `DATABASE_URL` switch, source change or preflight override during the check.
+
+The pending set matches the earlier six-of-eight migration incompatibility. This run confirms the guard behavior as reported by the owner. The original booking HTTP result and any persisted Order remain unresolved. RB01–RB03 require identity and migration verification, approved free and 250 THB synthetic bookings, and same-key recovery with persisted outcomes on the dedicated Demo Database. [E06 continuation](agent-progress.md#m8-latest-operational-update-and-e06-continuation--7-december-2026-asiabangkok) · [Release gates](release-readiness.md)

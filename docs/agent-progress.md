@@ -534,3 +534,19 @@ Resumed the clean `feat/agent-final-integration` branch from hosting `ee21a32` a
 The first cancellation test observed `PENDING` after the cancellation pass. The final test covers the subsequent refund-submission pass and verifies completion. The pg/Prisma adapter deprecation and Vite's >500 kB warning remain. Target-specific TLS, Render cold start and Neon quota, approved Brevo handshake/delivery, physical-device QR and final owner acceptance remain open. The two prior verified archives remain protected outside Git. Review expiry in Console was last reported as 2026-12-07 13:08:08. The owner can remove the expiry under the existing Free quota. [Expiration procedure](deployment-architecture.md#existing-neon-and-review-expiry)
 
 The next checkpoint requires exact approved cloud resource IDs, direct demo endpoint, operator and sender/recipients, a pinned RC, and separate target execution permissions. This checkpoint used only local files and disposable databases. [Owner setup and operator runbook](hosted-sandbox-operator-runbook.md) · [RB01–RB14](release-readiness.md)
+
+### M8 Latest Operational Update and E06 continuation — 7 December 2026 (Asia/Bangkok)
+
+MAIN authorized continuing E06 acceptance and release preparation from implementation `14c95c21128eea467ec7334d619759bffccefdb7`, documentation `44e6d7b`, branch `feat/agent-final-integration`. The 0 THB Render Free, dedicated Neon Free and Brevo Free decisions remain in force. Approval for persistent operations is specific to the actual target. [Deployment decisions](deployment-architecture.md)
+
+| Latest owner-reported check | Result |
+| --- | --- |
+| Runtime configuration and process | Owner corrected `PASSWORD_RESET_URL` and `FRONTEND_URL`. Backend started at `localhost:3000`. |
+| Release preflight | `MIGRATION_HISTORY_INCOMPATIBLE`. Pending `20261206043000_entitlement_refunds` and `20261206050000_capture_settlement`. |
+| Migration history summary | `changed: []`, `unfinished: 0`, `unexpected: 0`, `orderMatches: true`. |
+| Business API behavior | Readiness Guard returned `SERVICE_NOT_READY`. This matches the previously verified six-of-eight migration incompatibility. |
+| Owner changes during the check | Runtime origin and reset settings only. No migration, `DATABASE_URL` switch, source change or guard override was reported. |
+
+**Release candidate preparation.** Pushed the pinned checkpoint `44e6d7b986ca5b9f6ae7e54d50bb084274df76d9` to the private GitHub repository on `origin/feat/agent-final-integration`. Verified the exact remote SHA and the existing `main` ref `8835884a5fbd0f9f8f0be8e21f0135825c4faab6` with `git ls-remote --heads origin refs/heads/feat/agent-final-integration refs/heads/main`. The diff from E06 implementation to the RC is documentation only. Release inputs retain the same eight migrations. Available execution tools include Node 26.9.0, npm 11.19.1 and psql 18.6. Prior E06 automated and isolated verification above is the baseline for this identical implementation.
+
+**Next target step.** The session has GitHub write access. Authenticated Neon, Render and Brevo access was unavailable during this checkpoint. Owner account connection for the Neon Free organization is the first dependency. Once the exact organization is selected and its Free capacity verified, identify the separate `eventhub-zero-demo` project, branch and direct endpoint for `eventhub_demo` and obtain any outstanding target-specific approval before mutation. The agent owns database identity verification, role setup, eight-migration rollout, control schema, synthetic data, runtime configuration and hosted verification after access and approval. No cloud provisioning, application data writes, migration, hosted activation, external email or deployment occurred in this update. [Incident evidence](booking-incident-ops-ticket-booking-001.md) · [RB01–RB14](release-readiness.md)
