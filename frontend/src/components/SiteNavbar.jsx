@@ -4,9 +4,10 @@ import { Link, useNavigate } from 'react-router-dom';
 import { logout } from '../api/authApi.js';
 import { useAuth } from '../api/AuthProvider.jsx';
 
+import NotificationCenter from './NotificationCenter.jsx';
 import './SiteNavbar.css';
 
-export default function SiteNavbar({ children, headerRef, className = '' }) {
+export default function SiteNavbar({ children, headerRef, className = '', vendorProfileId }) {
     const navigate = useNavigate();
 
     const {
@@ -114,6 +115,7 @@ export default function SiteNavbar({ children, headerRef, className = '' }) {
 
                 {/* ส่วนบัญชีผู้ใช้ */}
                 <div className="eh-account">
+                    {authStatus === 'authenticated' && <NotificationCenter vendorProfileId={vendorProfileId} />}
 
                     {isCheckingSession && (
                         <span role="status" className="text-sm">

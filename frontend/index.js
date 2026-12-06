@@ -13,6 +13,7 @@ import './style.css';
 import Home from './src/pages/home.jsx';
 import About from './src/pages/about.jsx';
 import Login from './src/pages/login.jsx';
+import { ForgotPassword, ResetPassword } from './src/pages/password-recovery.jsx';
 import VisitorRegister from './src/pages/register.jsx';
 import VendorRegister from './src/pages/register-vendor.jsx';
 import VerifyEmail from './src/pages/verify-email.jsx';
@@ -56,6 +57,7 @@ import SiteFooter from './src/components/SiteFooter.jsx';
 
 // Providers และ Protected Route
 import { AuthProvider } from './src/api/AuthProvider.jsx';
+import { NotificationsProvider } from './src/api/NotificationsProvider.jsx';
 import { FavoritesProvider } from './src/api/FavoritesProvider.jsx';
 import ProtectedRoute from './src/routes/ProtectedRoute.jsx';
 import OrganizerPayments from './src/pages/organizerPage/myEvent/payments/organizerPayments.jsx';
@@ -100,6 +102,9 @@ const routes = createElement(
         path: '/login',
         element: createElement(Login),
     }),
+
+    createElement(Route, { path: '/forgot-password', element: createElement(ForgotPassword) }),
+    createElement(Route, { path: '/reset-password', element: createElement(ResetPassword) }),
 
     // Verify Email
     createElement(Route, {
@@ -442,7 +447,7 @@ createRoot(rootElement).render(
                 createElement(
                     FavoritesProvider,
                     null,
-                    routes,
+                    createElement(NotificationsProvider, null, routes),
                 ),
             ),
         ),

@@ -154,3 +154,18 @@ export async function registerVendor(formData) {
 
     return response;
 }
+
+export async function requestPasswordRecovery(action, payload, signal) {
+    const response = await fetch(`${apiUrl}/api/auth/${action}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        credentials: 'omit', cache: 'no-store', body: JSON.stringify(payload), signal,
+    });
+    if (response.ok) return;
+    const body = await response.json().catch(() => null);
+    const error = new Error(response.status === 429 ? 'ส่งคำขอถี่เกินไป กรุณารอสักครู่'
+        : body?.error === 'RESET_TOKEN_INVALID' ? 'ลิงก์หมดอายุหรือถูกใช้แล้ว กรุณาขอลิงก์ใหม่'
+        : response.status === 422 ? 'กรุณาตรวจสอบข้อมูลที่กรอก'
+        : 'ดำเนินการไม่สำเร็จ กรุณาลองอีกครั้ง');
+    error.code = body?.error;
+    throw error;
+}

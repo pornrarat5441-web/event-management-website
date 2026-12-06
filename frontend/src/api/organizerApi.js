@@ -5,6 +5,7 @@ export async function organizerRequest(authenticatedFetch, path, options) {
     const error = new Error(body?.message || "โหลดข้อมูลผู้จัดงานไม่สำเร็จ");
     error.status = response.status;
     error.code = body?.error;
+    error.details = body?.details;
     throw error;
   }
   return body;

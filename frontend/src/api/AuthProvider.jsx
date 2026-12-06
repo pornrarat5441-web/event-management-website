@@ -186,6 +186,14 @@ export function AuthProvider({ children }) {
             }
 
 
+            function notifySuccess(response) {
+                if (response.ok && options.method === 'POST'
+                    && /^\/api\/(ticket-orders|vendor-applications|payments)(?:$|\/)/.test(path)) {
+                    window.dispatchEvent(new Event('eventhub:notifications:refresh'));
+                }
+                return response;
+            }
+
             // ส่ง Request ครั้งแรก
             const response = await sendRequest(
                 currentSession.accessToken,
@@ -194,7 +202,7 @@ export function AuthProvider({ children }) {
             assertCurrentSession();
 
             if (response.status !== 401) {
-                return response;
+                return notifySuccess(response);
             }
 
 
@@ -255,7 +263,7 @@ export function AuthProvider({ children }) {
 
             assertCurrentSession();
 
-            return retryResponse;
+            return notifySuccess(retryResponse);
         },
 
         [clearSession],

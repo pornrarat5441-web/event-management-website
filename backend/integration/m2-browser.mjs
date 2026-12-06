@@ -13,6 +13,7 @@ import { createReservationBrowserScenario } from './seed-m4-browser.mjs';
 import { runReservationBrowser } from './m4-reservation-browser.mjs';
 import { createPaymentBrowserScenario } from './seed-m5-browser.mjs';
 import { runFinanceBrowser } from './m6-finance-browser.mjs';
+import { runSupportingBrowser } from './m7-supporting-browser.mjs';
 import { runPaymentBrowser } from './m5-payment-browser.mjs';
 
 const [runDirectory, apiPort, vitePort, browserPort, suite = 'm2', mode] = process.argv.slice(2);
@@ -21,12 +22,13 @@ const seed = {
     m2: createBrowserScenario, m3: createOrganizerVendorBrowserScenario,
     m4: createReservationBrowserScenario, m5: createPaymentBrowserScenario,
     m6: createPaymentBrowserScenario, 'm6-disabled': createPaymentBrowserScenario,
+    m7: createPaymentBrowserScenario, 'm7-disabled': createPaymentBrowserScenario,
 }[suite];
 const { fixture, cleanup: cleanupScenario } = await seed(prisma).catch(async error => {
     await prisma.$disconnect();
     throw error;
 });
-const cleanup = suite === 'm6' ? async () => {} : cleanupScenario; // Keep immutable M6 evidence in the disposable cluster.
+const cleanup = ['m6', 'm7', 'm7-disabled'].includes(suite) ? async () => {} : cleanupScenario; // Keep immutable M6 evidence in the disposable cluster.
 const origin = `http://127.0.0.1:${browserPort}`;
 const refreshTimeline = [];
 const bookings = [];
@@ -38,7 +40,7 @@ const browserControls = {
     failPath: null, losePublicationResponse: false, publicationKeys: [], reads: new Map(),
     loseVendorReservation: false, vendorReservationKeys: [], paymentWrites: 0, deferredRead: null,
     losePaymentResponse: false, paymentKeys: [], browserWebhookWrites: 0,
-    loseReviewResponse: false, reviewKeys: [],
+    loseReviewResponse: false, reviewKeys: [], loseCheckInResponse: false,
 };
 let loseBookingResponse = false;
 let holdBookingResponse;
@@ -51,7 +53,7 @@ let orderReads = 0;
 const gateway = createServer(async (incoming, response) => {
     const path = incoming.url;
     const deferred = browserControls.deferredRead;
-    if (deferred?.path === path && incoming.method === 'GET') {
+    if (deferred?.path === path && incoming.method === (deferred.method ?? 'GET')) {
         deferred.entered?.();
         await deferred.ready;
     }
@@ -124,6 +126,13 @@ const gateway = createServer(async (incoming, response) => {
         method: incoming.method, path, headers,
     }, upstream => {
         if (suite !== 'm2' && api) browserControls.reads.set(path, upstream.statusCode);
+        if (browserControls.loseCheckInResponse && incoming.method === 'POST'
+            && /^\/api\/organizer\/events\/\d+\/check-ins$/.test(path) && upstream.statusCode === 200) {
+            browserControls.loseCheckInResponse = false;
+            upstream.resume();
+            upstream.once('end', () => response.writeHead(502, { 'Content-Type': 'application/json' }).end('{}'));
+            return;
+        }
         if (isReview && browserControls.loseReviewResponse && upstream.statusCode === 200) {
             browserControls.loseReviewResponse = false;
             upstream.resume();
@@ -205,7 +214,8 @@ let chrome;
 async function runBrowser() {
     gateway.listen(Number(browserPort), '127.0.0.1');
     await once(gateway, 'listening');
-    chrome = await startChrome(runDirectory + '/chrome');
+    const profile = mode === 'm2-auth-regression' ? 'chrome-auth' : 'chrome';
+    chrome = await startChrome(`${runDirectory}/${profile}`);
     const { evaluate, send } = chrome;
 
     async function go(tab, path) {
@@ -363,11 +373,49 @@ async function runBrowser() {
         return;
     }
 
+    if (mode === 'm2-auth-regression') {
+        const visitorContext = await chrome.context();
+        const visitor = await chrome.tab(visitorContext);
+        await go(visitor, '/login');
+        await login(visitor, 'visitor');
+        await route(visitor, '/');
+
+        await openWithinApp(visitor, '/orders');
+        await text(visitor, 'รายการ');
+        refreshTimeline.length = 0;
+        rejectOrderRead = true;
+        const priorReads = orderReads;
+        await field(visitor, 'select', 'CONFIRMED');
+        await waitFor(() => orderReads - priorReads >= 2, 'token refresh and retried order request');
+        assert.equal(orderReads - priorReads, 2);
+        assert.deepEqual(refreshTimeline, ['refresh:received', 'refresh:200']);
+
+        const firstTab = await chrome.tab(visitorContext);
+        const secondTab = await chrome.tab(visitorContext);
+        refreshTimeline.length = 0;
+        await Promise.all([go(firstTab, '/profile'), go(secondTab, '/profile')]);
+        await Promise.all([text(firstTab, 'โปรไฟล์ของฉัน'), text(secondTab, 'โปรไฟล์ของฉัน')]);
+        assert.deepEqual(refreshTimeline, ['refresh:received', 'refresh:200', 'refresh:received', 'refresh:200']);
+
+        const pendingTab = await chrome.tab(visitorContext);
+        refreshTimeline.length = 0;
+        await go(pendingTab, '/profile');
+        await waitFor(() => refreshTimeline.includes('refresh:received'), 'in-flight refresh before logout');
+        await logout(firstTab);
+        await route(pendingTab, '/login');
+        assert.deepEqual(refreshTimeline, ['refresh:received', 'refresh:200', 'logout:received', 'logout:204']);
+        await send('Page.reload', {}, firstTab);
+        await text(firstTab, 'Contact Us');
+        console.log('PASS M1 StrictMode session restore, token refresh, multi-tab queue and logout during refresh');
+        console.log('M2 auth browser checks: 1 passed');
+        return;
+    }
+
     if (suite !== 'm2') {
-        const runSuite = { m3: runOrganizerVendorBrowser, m4: runReservationBrowser, m5: runPaymentBrowser, m6: runFinanceBrowser, 'm6-disabled': runFinanceBrowser }[suite];
+        const runSuite = { m3: runOrganizerVendorBrowser, m4: runReservationBrowser, m5: runPaymentBrowser, m6: runFinanceBrowser, 'm6-disabled': runFinanceBrowser, m7: runSupportingBrowser, 'm7-disabled': runSupportingBrowser }[suite];
         await runSuite({
             chrome, fixture, prisma, browserControls, go, text, route, click, button, field, login, logout, openWithinApp,
-            pickTicket, runDirectory, apiPort, disabled: suite === 'm6-disabled',
+            pickTicket, runDirectory, apiPort, browserPort, disabled: suite.endsWith('-disabled'),
         });
         return;
     }
@@ -634,34 +682,6 @@ async function runBrowser() {
     await openWithinApp(organizer, '/organizer/events/1');
     await text(organizer, 'งานของฉัน');
     pass('Vendor eligibility discovery and booth details, cross-role guards and safe returnTo');
-
-    await openWithinApp(visitor, '/orders');
-    await text(visitor, 'รายการ');
-    refreshTimeline.length = 0;
-    rejectOrderRead = true;
-    const priorReads = orderReads;
-    await field(visitor, 'select', 'CONFIRMED');
-    await waitFor(() => orderReads - priorReads >= 2, 'token refresh and retried order request');
-    assert.equal(orderReads - priorReads, 2);
-    assert.deepEqual(refreshTimeline, ['refresh:received', 'refresh:200']);
-
-    const firstTab = await chrome.tab(visitorContext);
-    const secondTab = await chrome.tab(visitorContext);
-    refreshTimeline.length = 0;
-    await Promise.all([go(firstTab, '/profile'), go(secondTab, '/profile')]);
-    await Promise.all([text(firstTab, 'โปรไฟล์ของฉัน'), text(secondTab, 'โปรไฟล์ของฉัน')]);
-    assert.deepEqual(refreshTimeline, ['refresh:received', 'refresh:200', 'refresh:received', 'refresh:200']);
-
-    const pendingTab = await chrome.tab(visitorContext);
-    refreshTimeline.length = 0;
-    await go(pendingTab, '/profile');
-    await waitFor(() => refreshTimeline.includes('refresh:received'), 'in-flight refresh before logout');
-    await logout(firstTab);
-    await route(pendingTab, '/login');
-    assert.deepEqual(refreshTimeline, ['refresh:received', 'refresh:200', 'logout:received', 'logout:204']);
-    await send('Page.reload', {}, firstTab);
-    await text(firstTab, 'Contact Us');
-    pass('M1 StrictMode session restore, token refresh, multi-tab queue and logout during refresh');
 
     const free = await prisma.events.findUniqueOrThrow({ where: { slug: fixture.free.slug } });
     const paid = await prisma.events.findUniqueOrThrow({ where: { slug: fixture.paid.slug } });

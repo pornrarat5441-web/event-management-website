@@ -66,7 +66,8 @@ export default function OrganizerOwnedEvents({ mode }) {
                   {data.length === 0 && <p role="status">ยังไม่มีอีเวนต์</p>}
                   <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
                     {data.map(event => (
-                      <Link key={event.id} to={`/organizer/event/details/${event.id}`} className="overflow-hidden rounded-xl bg-white shadow">
+                      <article key={event.id} className="overflow-hidden rounded-xl bg-white shadow">
+                       <Link to={`/organizer/event/details/${event.id}`} className="block">
                         <EventImage src={event.coverImageUrl} alt={event.title} className="aspect-video w-full object-cover" />
                         <div className="space-y-2 p-5">
                           <p className="text-sm text-indigo-800">{eventStatuses[event.status]}</p>
@@ -74,7 +75,10 @@ export default function OrganizerOwnedEvents({ mode }) {
                           <p>{displayDate(event.startAt)}</p>
                           {event.shortDescription && <p>{event.shortDescription}</p>}
                         </div>
-                      </Link>
+                       </Link>
+                       {mode === "dashboard" && <Link className="mx-5 mb-4 inline-block text-sm text-indigo-800 underline"
+                         to={`/organizer/event/details/analytics/${event.id}`}>ดูสถิติอีเวนต์</Link>}
+                      </article>
                     ))}
                   </div>
                   <PageControls page={pagination.page} hasNextPage={pagination.hasNextPage} onChange={value => {

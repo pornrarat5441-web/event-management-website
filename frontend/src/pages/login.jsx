@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+    Link,
     useLocation,
     useNavigate,
 } from 'react-router-dom';
@@ -179,6 +180,10 @@ export default function Login() {
                         ? 'กำลังเข้าสู่ระบบ...'
                         : 'เข้าสู่ระบบ'}
                 </button>
+                            <Link to="/forgot-password" className="inline-block text-sm text-indigo-800 underline">
+                    ลืมรหัสผ่าน
+                </Link>
+
             </form>
         </main>
     );

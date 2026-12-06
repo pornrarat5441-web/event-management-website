@@ -2,11 +2,11 @@ import { useEffect, useState } from "react";
 import { useAuth } from "./AuthProvider.jsx";
 import { organizerRequest } from "./organizerApi.js";
 
-export function useOrganizerResource(path) {
+export function useOrganizerResource(path, revision = 0) {
   const { authenticatedFetch, user } = useAuth();
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState(null);
-  const key = JSON.stringify([user?.id, path, attempt]);
+  const key = JSON.stringify([user?.id, path, attempt, revision]);
 
   useEffect(() => {
     if (!path) return undefined;

@@ -4,8 +4,8 @@ set -euo pipefail
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 mode=${1:-all}
 case "$mode" in
-    integration|m4-integration|m5-integration|m6-integration|browser|m3-browser|m4-browser|m5-browser|m6-browser|m6-disabled-browser|m5-demo|upgrade|m5-upgrade|m6-upgrade|m7-baseline-booking|m7-m5-compat|m7-booking-browser|all) ;;
-    *) printf 'Usage: %s [integration|m4-integration|m5-integration|m6-integration|browser|m3-browser|m4-browser|m5-browser|m6-browser|m6-disabled-browser|m5-demo|upgrade|m5-upgrade|m6-upgrade|m7-baseline-booking|m7-m5-compat|m7-booking-browser|all]\n' "$0" >&2; exit 2 ;;
+    integration|m4-integration|m5-integration|m6-integration|browser|m3-browser|m4-browser|m5-browser|m6-browser|m6-disabled-browser|m5-demo|upgrade|m5-upgrade|m6-upgrade|m7-baseline-booking|m7-m5-compat|m7-booking-browser|m7-integration|m7-browser|m7-disabled-browser|all) ;;
+    *) printf 'Usage: %s [integration|m4-integration|m5-integration|m6-integration|browser|m3-browser|m4-browser|m5-browser|m6-browser|m6-disabled-browser|m5-demo|upgrade|m5-upgrade|m6-upgrade|m7-baseline-booking|m7-m5-compat|m7-booking-browser|m7-integration|m7-browser|m7-disabled-browser|all]\n' "$0" >&2; exit 2 ;;
 esac
 
 run_dir=$(mktemp -d /tmp/eventhub-m2.XXXXXX)
@@ -33,9 +33,16 @@ npm ci --prefer-offline --ignore-scripts --no-audit --no-fund --fetch-retries=0
 pg_started=
 api_pid=
 vite_pid=
+smtp_pid=
 cleanup() {
     if [ -n "$vite_pid" ]; then kill "$vite_pid" 2>/dev/null || true; wait "$vite_pid" 2>/dev/null || true; fi
     if [ -n "$api_pid" ]; then kill "$api_pid" 2>/dev/null || true; wait "$api_pid" 2>/dev/null || true; fi
+    if [ -n "$smtp_pid" ]; then
+        kill "$smtp_pid" 2>/dev/null || true
+        wait "$smtp_pid" 2>/dev/null || true
+        : > "$run_dir/smtp-message.eml"
+        : > "$run_dir/smtp-key.pem"
+    fi
     if [ -n "$pg_started" ]; then pg_ctl -D "$run_dir/pgdata" -m fast -w stop; fi
     if [ "$mode" = m5-demo ]; then
         : > "$run_dir/operator.env"
@@ -141,6 +148,9 @@ fi
 if [ "$mode" = m6-integration ]; then
     npx --no-install vitest run --config vitest.integration.config.js integration/m6-finance.integration.js
 fi
+if [ "$mode" = m7-integration ]; then
+    npx --no-install vitest run --config vitest.integration.config.js integration/m7-supporting.integration.js
+fi
 
 run_backend_checks() (
     cd "$run_dir/backend"
@@ -166,7 +176,7 @@ if [[ "$mode" = *browser || "$mode" = all || "$mode" = m5-demo ]]; then
     api_origin="$frontend_origin"
     if [ "$mode" = m4-browser ]; then worker=true; fi
     export PAYMENT_SANDBOX_ENABLED=false PAYMENT_PROVIDER= PAYMENT_WEBHOOK_SECRET=
-    if [[ "$mode" = m5-browser || "$mode" = m6-browser || "$mode" = m5-demo ]]; then
+    if [[ "$mode" = m5-browser || "$mode" = m6-browser || "$mode" = m7-browser || "$mode" = m5-demo ]]; then
         worker=true
         export PAYMENT_SANDBOX_ENABLED=true PAYMENT_PROVIDER=internal_sandbox PAYMENT_WEBHOOK_SECRET="$(openssl rand -hex 32)"
         export PAYMENT_SANDBOX_RECOVERY_MS=250
@@ -176,23 +186,52 @@ if [[ "$mode" = *browser || "$mode" = all || "$mode" = m5-demo ]]; then
         frontend_origin="http://localhost:$vite_port"
         api_origin="http://localhost:$api_port"
     fi
-    NODE_ENV=test RESERVATION_WORKER_ENABLED="$worker" RESERVATION_SWEEP_INTERVAL_MS=300 PORT="$api_port" FRONTEND_URL="$frontend_origin" DATABASE_URL="$test_url" \
-        JWT_ACCESS_SECRET="$(openssl rand -hex 32)" JWT_ISSUER=eventhub-m2 JWT_AUDIENCE=eventhub-m2 \
-        SMTP_HOST=127.0.0.1 SMTP_PORT=1 SMTP_SECURE=false SMTP_USER=fixture SMTP_PASS=fixture \
-        MAIL_FROM=fixture@example.invalid PASSWORD_RESET_URL="http://127.0.0.1:$browser_port/reset-password" \
-        node src/server.js > "$run_dir/api.log" 2>&1 &
-    api_pid=$!
-
-    cd "$repo/frontend"
-    VITE_API_URL="$api_origin" node node_modules/vite/bin/vite.js --mode audit --host 127.0.0.1 --port "$vite_port" --strictPort > "$run_dir/vite.log" 2>&1 &
-    vite_pid=$!
-    for endpoint in "http://localhost:$api_port/api/health" "http://127.0.0.1:$vite_port/"; do
+    smtp_port=1
+    smtp_secure=false
+    smtp_ca=""
+    if [ "$mode" = m7-browser ]; then
+        openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=127.0.0.1 \
+            -addext subjectAltName=IP:127.0.0.1 -keyout "$run_dir/smtp-key.pem" -out "$run_dir/smtp-cert.pem" \
+            2> "$run_dir/smtp-certificate.log"
+        node integration/m7-smtp-sink.mjs "$run_dir" &
+        smtp_pid=$!
         for attempt in $(seq 1 60); do
-            if curl --silent --fail "$endpoint" >/dev/null; then break; fi
+            if [ -s "$run_dir/smtp-port" ]; then break; fi
             sleep 0.1
         done
-        curl --silent --fail "$endpoint" >/dev/null
-    done
+        read -r smtp_port < "$run_dir/smtp-port"
+        smtp_secure=true
+        smtp_ca="$run_dir/smtp-cert.pem"
+    fi
+    wait_for_http() {
+        for attempt in $(seq 1 60); do
+            if curl --silent --fail "$1" >/dev/null; then return; fi
+            sleep 0.1
+        done
+        curl --silent --fail "$1" >/dev/null
+    }
+
+    start_fixture_api() {
+        (
+            cd "$run_dir/backend"
+            export NODE_ENV=test RESERVATION_WORKER_ENABLED="$worker" RESERVATION_SWEEP_INTERVAL_MS=300 \
+                PORT="$api_port" FRONTEND_URL="$frontend_origin" DATABASE_URL="$test_url"
+            export JWT_ACCESS_SECRET="$(openssl rand -hex 32)" JWT_ISSUER=eventhub-m2 JWT_AUDIENCE=eventhub-m2
+            export SMTP_HOST=127.0.0.1 SMTP_PORT="$smtp_port" SMTP_SECURE="$smtp_secure" NODE_EXTRA_CA_CERTS="$smtp_ca" \
+                SMTP_USER=fixture SMTP_PASS=fixture MAIL_FROM=fixture@example.invalid \
+                PASSWORD_RESET_URL="http://127.0.0.1:$browser_port/reset-password"
+            exec node src/server.js
+        ) > "$1" 2>&1 &
+        api_pid=$!
+        wait_for_http "http://localhost:$api_port/api/health"
+    }
+
+    start_fixture_api "$run_dir/api.log"
+    cd "$repo/frontend"
+    VITE_API_URL="$api_origin" VITE_ORGANIZER_CONTACT_EMAIL=contact@example.invalid \
+        node node_modules/vite/bin/vite.js --mode audit --host 127.0.0.1 --port "$vite_port" --strictPort > "$run_dir/vite.log" 2>&1 &
+    vite_pid=$!
+    wait_for_http "http://127.0.0.1:$vite_port/"
 
     suite=m2
     if [ "$mode" = m3-browser ]; then suite=m3; fi
@@ -200,6 +239,8 @@ if [[ "$mode" = *browser || "$mode" = all || "$mode" = m5-demo ]]; then
     if [ "$mode" = m5-browser ]; then suite=m5; fi
     if [ "$mode" = m6-browser ]; then suite=m6; fi
     if [ "$mode" = m6-disabled-browser ]; then suite=m6-disabled; fi
+    if [ "$mode" = m7-browser ]; then suite=m7; fi
+    if [ "$mode" = m7-disabled-browser ]; then suite=m7-disabled; fi
     if [ "$mode" = m5-demo ]; then
         cd "$run_dir/backend"
         # The operator-only environment and demo credentials are written with umask 077.
@@ -210,6 +251,13 @@ if [[ "$mode" = *browser || "$mode" = all || "$mode" = m5-demo ]]; then
         wait "$api_pid"
     else
         node "$run_dir/backend/integration/m2-browser.mjs" "$run_dir" "$api_port" "$vite_port" "$browser_port" "$suite" "$mode"
+        if [[ "$mode" = browser || "$mode" = all ]]; then
+            # The proxy shares one loopback address. Preserve real API rate limits for both journeys.
+            kill "$api_pid"
+            wait "$api_pid"
+            start_fixture_api "$run_dir/api-auth.log"
+            node "$run_dir/backend/integration/m2-browser.mjs" "$run_dir" "$api_port" "$vite_port" "$browser_port" m2 m2-auth-regression
+        fi
     fi
 fi
 

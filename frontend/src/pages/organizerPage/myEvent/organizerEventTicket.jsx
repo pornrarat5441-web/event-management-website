@@ -1,3 +1,5 @@
+import CheckInPanel from "./CheckInPanel.jsx";
+import AttendeeList from "./AttendeeList.jsx";
 import { useState } from "react";
 import { organizerEventPath } from "../../../api/organizerApi.js";
 import { useOrganizerResource } from "../../../api/useOrganizerResource.js";
@@ -39,6 +41,17 @@ function TicketList({ event }) {
   );
 }
 
+function TicketWorkspace({ event }) {
+  const [revision, setRevision] = useState(0);
+  return (
+    <>
+      <CheckInPanel eventId={event.id} onResult={() => setRevision(value => value + 1)} />
+      <AttendeeList eventId={event.id} revision={revision} />
+      <TicketList event={event} />
+    </>
+  );
+}
+
 export default function OrganizerEventTicket() {
-  return <EventWorkspace title="ประเภทบัตรเข้าชม">{event => <TicketList key={event.id} event={event} />}</EventWorkspace>;
+  return <EventWorkspace title="ประเภทบัตรเข้าชม">{event => <TicketWorkspace key={event.id} event={event} />}</EventWorkspace>;
 }
