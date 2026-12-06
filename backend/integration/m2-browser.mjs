@@ -11,6 +11,7 @@ import { runOrganizerVendorBrowser } from './m3-organizer-vendor-browser.mjs';
 import { createReservationBrowserScenario } from './seed-m4-browser.mjs';
 import { runReservationBrowser } from './m4-reservation-browser.mjs';
 import { createPaymentBrowserScenario } from './seed-m5-browser.mjs';
+import { runFinanceBrowser } from './m6-finance-browser.mjs';
 import { runPaymentBrowser } from './m5-payment-browser.mjs';
 
 const [runDirectory, apiPort, vitePort, browserPort, suite = 'm2'] = process.argv.slice(2);
@@ -18,11 +19,13 @@ const prisma = await connectLocalTestDatabase();
 const seed = {
     m2: createBrowserScenario, m3: createOrganizerVendorBrowserScenario,
     m4: createReservationBrowserScenario, m5: createPaymentBrowserScenario,
+    m6: createPaymentBrowserScenario, 'm6-disabled': createPaymentBrowserScenario,
 }[suite];
-const { fixture, cleanup } = await seed(prisma).catch(async error => {
+const { fixture, cleanup: cleanupScenario } = await seed(prisma).catch(async error => {
     await prisma.$disconnect();
     throw error;
 });
+const cleanup = suite === 'm6' ? async () => {} : cleanupScenario; // Keep immutable M6 evidence in the disposable cluster.
 const origin = `http://127.0.0.1:${browserPort}`;
 const refreshTimeline = [];
 const bookings = [];
@@ -34,6 +37,7 @@ const browserControls = {
     failPath: null, losePublicationResponse: false, publicationKeys: [], reads: new Map(),
     loseVendorReservation: false, vendorReservationKeys: [], paymentWrites: 0, deferredRead: null,
     losePaymentResponse: false, paymentKeys: [], browserWebhookWrites: 0,
+    loseReviewResponse: false, reviewKeys: [],
 };
 let loseBookingResponse = false;
 let failDiscovery = false;
@@ -45,7 +49,10 @@ let orderReads = 0;
 const gateway = createServer(async (incoming, response) => {
     const path = incoming.url;
     const deferred = browserControls.deferredRead;
-    if (deferred?.path === path && incoming.method === 'GET') await deferred.ready;
+    if (deferred?.path === path && incoming.method === 'GET') {
+        deferred.entered?.();
+        await deferred.ready;
+    }
     if (browserControls.failPath === path) {
         incoming.resume();
         response.writeHead(503, { 'Content-Type': 'application/json' }).end('{}');
@@ -87,6 +94,8 @@ const gateway = createServer(async (incoming, response) => {
     const isPublication = /^\/api\/organizer\/events\/\d+\/publish$/.test(path) && incoming.method === 'POST';
     const isVendorBooking = path === '/api/vendor-applications' && incoming.method === 'POST';
     if (isVendorBooking) browserControls.vendorReservationKeys.push(incoming.headers['idempotency-key']);
+    const isReview = /^\/api\/vendor-applications\/\d+\/(approve|reject)$/.test(path) && incoming.method === 'POST';
+    if (isReview) browserControls.reviewKeys.push(incoming.headers['idempotency-key']);
     const isPayment = path === '/api/payments' && incoming.method === 'POST';
     if (isPayment) {
         browserControls.paymentWrites++;
@@ -104,6 +113,12 @@ const gateway = createServer(async (incoming, response) => {
         method: incoming.method, path, headers,
     }, upstream => {
         if (suite !== 'm2' && api) browserControls.reads.set(path, upstream.statusCode);
+        if (isReview && browserControls.loseReviewResponse && upstream.statusCode === 200) {
+            browserControls.loseReviewResponse = false;
+            upstream.resume();
+            upstream.once('end', () => response.writeHead(502, { 'Content-Type': 'application/json' }).end('{}'));
+            return;
+        }
         if (isPayment && browserControls.losePaymentResponse && upstream.statusCode === 201) {
             browserControls.losePaymentResponse = false;
             upstream.resume();
@@ -283,10 +298,10 @@ async function runBrowser() {
     }
 
     if (suite !== 'm2') {
-        const runSuite = { m3: runOrganizerVendorBrowser, m4: runReservationBrowser, m5: runPaymentBrowser }[suite];
+        const runSuite = { m3: runOrganizerVendorBrowser, m4: runReservationBrowser, m5: runPaymentBrowser, m6: runFinanceBrowser, 'm6-disabled': runFinanceBrowser }[suite];
         await runSuite({
             chrome, fixture, prisma, browserControls, go, text, route, click, button, field, login, logout, openWithinApp,
-            pickTicket, runDirectory, apiPort,
+            pickTicket, runDirectory, apiPort, disabled: suite === 'm6-disabled',
         });
         return;
     }

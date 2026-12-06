@@ -1,3 +1,4 @@
+import { useFinancialRefresh } from "../../api/useFinancialRefresh.js";
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useAuth } from "../../api/AuthProvider.jsx";
@@ -31,6 +32,7 @@ function ApplicationDetail({ id, mode }) {
   const { id: profileId } = useParams();
   const [result, setResult] = useState(null);
   const [attempt, setAttempt] = useState(0);
+  useFinancialRefresh(setAttempt);
   const [now, setNow] = useState(() => Date.now());
   const [cancelError, setCancelError] = useState("");
   const [cancelling, setCancelling] = useState(false);
@@ -58,17 +60,9 @@ function ApplicationDetail({ id, mode }) {
     if (deadline == null) return undefined;
     const tick = setInterval(() => setNow(Date.now()), 1000);
     const refresh = setTimeout(() => setAttempt(value => value + 1), Math.max(deadline - Date.now(), 0));
-    function reconcileWhenVisible() {
-      if (document.visibilityState === "visible") {
-        setNow(Date.now());
-        setAttempt(value => value + 1);
-      }
-    }
-    document.addEventListener("visibilitychange", reconcileWhenVisible);
     return () => {
       clearInterval(tick);
       clearTimeout(refresh);
-      document.removeEventListener("visibilitychange", reconcileWhenVisible);
     };
   }, [deadline]);
 
@@ -110,10 +104,13 @@ function ApplicationDetail({ id, mode }) {
         <div><dt>ยอดที่บันทึกเมื่อจอง</dt><dd className="font-semibold">{amountLabel(app.amount)}</dd></div>
         <div><dt>กำหนดถือบูธ</dt><dd>{app.reservationExpiresAt ? date.format(new Date(app.reservationExpiresAt)) : "ไม่ทราบกำหนดเดิม"}</dd></div>
         {app.paymentStatus && <div><dt>สถานะรายการชำระ</dt><dd>{paymentLabels[app.paymentStatus]}</dd></div>}
-        {app.refundStatus && <div><dt>สถานะคืนเงิน</dt><dd>{paymentLabels[app.refundStatus]}</dd></div>}
+        {app.entitlementRefundStatus && <div><dt>สถานะคืนเงินค่าบูธ Sandbox</dt><dd>{paymentLabels[app.entitlementRefundStatus]}</dd></div>}
+        {app.entitlementState === "REFUND_HOLD" && <div><dt>สถานะบูธ</dt><dd>ถือบูธระหว่างคืนเงิน</dd></div>}
+        {app.reviewedAt && <div><dt>ตรวจสอบใบสมัคร</dt><dd>{date.format(new Date(app.reviewedAt))}</dd></div>}
       </dl>
       {deadline != null && seconds > 0 && <p className="tabular-nums font-bold" aria-label="เวลาถือบูธที่เหลือ">{countdown}</p>}
       {status === "PAYMENT_EXPIRED" && <p role="status">เวลาถือบูธหมดแล้ว</p>}
+      {app.event.status === "CANCELLED" && <p role="status">อีเวนต์ถูกยกเลิก</p>}
       {app.rejectionReason && <p className="break-words">{app.rejectionReason}</p>}
       {!app.paymentSandboxEnabled && <p className="rounded-lg bg-amber-50 p-3 text-amber-900">การชำระเงินค่าบูธปิดชั่วคราว</p>}
       {status === "PAID_PENDING_REVIEW" && app.paymentSandboxEnabled && (
@@ -121,7 +118,7 @@ function ApplicationDetail({ id, mode }) {
       )}
       {mode === "payment" ? <>
         <SandboxPayment kind="vendorApplicationId" parentId={id} paymentId={app.paymentId} enabled={app.paymentSandboxEnabled}
-          live={status === "PENDING_PAYMENT" && seconds > 0} refreshParent={setAttempt} />
+          live={app.event.status !== "CANCELLED" && status === "PENDING_PAYMENT" && seconds > 0} refreshParent={setAttempt} />
         {app.compensationPaymentIds?.map(paymentId => <SandboxPayment key={paymentId} kind="vendorApplicationId" parentId={id}
           paymentId={paymentId} enabled={app.paymentSandboxEnabled} readOnly />)}
       </> : app.paymentSandboxEnabled && (status === "PENDING_PAYMENT" || app.paymentId) && (
@@ -151,6 +148,7 @@ function VendorApplicationPage({ mode }) {
   const page = Math.max(1, Number.parseInt(params.get("page"), 10) || 1);
   const [result, setResult] = useState(null);
   const [attempt, setAttempt] = useState(0);
+  useFinancialRefresh(setAttempt);
   const key = JSON.stringify([user.id, status, eventId, page, attempt, applicationId]);
 
   useEffect(() => {
@@ -215,7 +213,8 @@ function VendorApplicationPage({ mode }) {
                       <StatusBadge status={row.status} />
                       <p>ยอดจอง {amountLabel(row.amount)}</p>
                       {row.paymentStatus && <p>การชำระ · {paymentLabels[row.paymentStatus]}</p>}
-                      {row.refundStatus && <p>คืนเงิน · {paymentLabels[row.refundStatus]}</p>}
+                      {row.event.status === "CANCELLED" && <p>อีเวนต์ถูกยกเลิก</p>}
+                      {row.entitlementRefundStatus && <p>คืนเงินค่าบูธ Sandbox · {paymentLabels[row.entitlementRefundStatus]}</p>}
                       <p className="text-sm text-slate-600">{date.format(new Date(row.createdAt))}</p>
                       <button type="button" className="text-indigo-800 underline" onClick={() => update({ applicationId: row.id })}>ดูรายละเอียดใบสมัคร</button>
                     </article>

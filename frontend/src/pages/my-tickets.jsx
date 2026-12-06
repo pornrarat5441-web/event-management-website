@@ -1,3 +1,5 @@
+import { useFinancialRefresh } from "../api/useFinancialRefresh.js";
+import AdmissionNotice from "../components/AdmissionNotice.jsx";
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 
@@ -106,6 +108,7 @@ function TicketList({
     const [result, setResult] = useState(null);
     const [error, setError] = useState('');
     const [retry, setRetry] = useState(0);
+    useFinancialRefresh(setRetry);
 
     useEffect(() => {
         const controller = new AbortController();
@@ -123,6 +126,7 @@ function TicketList({
 
                 if (!controller.signal.aborted) {
                     setResult(response);
+                    setError('');
                 }
             } catch (err) {
                 if (!controller.signal.aborted) {
@@ -190,6 +194,7 @@ function TicketList({
                             <TicketStatusBadge
                                 status={ticket.status}
                             />
+                            <AdmissionNotice record={ticket} />
 
                             <h2 className="mt-4 text-xl font-bold">
                                 {ticket.eventTitle}

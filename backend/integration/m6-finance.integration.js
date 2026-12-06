@@ -314,6 +314,8 @@ it('settles exact mixed-event receipts including duplicate same-Payment compensa
     const other = await fixtures.user('ORGANIZER');
     const finance = createOrganizerFinanceService(db);
     await expect(finance.detail(other.id, event.id, id)).rejects.toMatchObject({ code: 'EVENT_NOT_FOUND' });
+    const differentEvent = await fixtures.event(owner);
+    await expect(finance.detail(owner.user_id, differentEvent.id, id)).rejects.toMatchObject({ code: 'PAYOUT_NOT_FOUND' });
     const listed = await finance.list(owner.user_id, event.id, 'payments', { page: 1, pageSize: 1, status: 'PAID' });
     expect(listed.meta.totalItems).toBe(2);
     expect(listed.data[0].qrPayload).toBeNull();
@@ -360,7 +362,7 @@ it('recovers durable payout preparation, definitive failure, original-reference 
     await expect(createPaymentEventsService({ prisma: broken, config }).process(delivery.id)).rejects.toThrow('injected payout rollback');
     expect((await db.payouts.findUniqueOrThrow({ where: { id } })).status).toBe('PROCESSING');
     expect((await db.sandbox_payout_intents.findUniqueOrThrow({ where: { payout_id: id } })).status).toBe('PAID');
-    await createPaymentEventsService({ prisma: db, config }).sweep();
+    await Promise.all([createPaymentEventsService({ prisma: db, config }).sweep(), claimPayout(db, id, { retry: true })]);
     expect((await db.payouts.findUniqueOrThrow({ where: { id } })).status).toBe('PAID');
     expect(await db.sandbox_payout_intents.count({ where: { payout_id: id } })).toBe(1);
     expect((await simulator.recordPayout(payout.provider_reference, true)).id).toBe(delivery.id);
@@ -419,14 +421,14 @@ it('blocks settlement for a failed legitimate refund and separates unsupported c
     await expect(createSettlement(db, event.id)).rejects.toMatchObject({ code: 'SETTLEMENT_BLOCKED' });
 });
 
-async function waitForFinancialEventLock() {
+async function waitForFinancialLock(table = 'events') {
     for (let i = 0; i < 120; i++) {
         const [row] = await db.$queryRaw`SELECT count(*)::int AS count FROM pg_stat_activity
-            WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%FROM events%' AND query LIKE '%FOR %'`;
+            WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE ${`%FROM ${table}%`} AND query LIKE '%FOR %'`;
         if (row.count) return;
         await delay(20);
     }
-    throw new Error('Expected independent PostgreSQL Event lock wait');
+    throw new Error(`Expected independent PostgreSQL lock wait on ${table}`);
 }
 
 it('serializes payout claim versus a new ticket refund at a demonstrated PostgreSQL lock wait', async () => {
@@ -448,7 +450,7 @@ it('serializes payout claim versus a new ticket refund at a demonstrated Postgre
     try {
         await Promise.race([written.promise, claim]);
         conflicting = requestTicketRefund(db, order.id, 'concurrent fixture').catch(error => error);
-        await waitForFinancialEventLock();
+        await waitForFinancialLock();
     } finally {
         release.resolve();
         await claim;
@@ -476,7 +478,7 @@ it('cancellation wins an observed Event lock race with trusted capture and leave
     try {
         await Promise.race([changed.promise, cancellation]);
         processing = events.process(delivery.id);
-        await waitForFinancialEventLock();
+        await waitForFinancialLock();
     } finally {
         release.resolve();
         await cancellation;
@@ -516,4 +518,65 @@ it('coordinates completed-event cancellation with prepared and already claimed s
     await claimPayout(db, BigInt(next.id));
     await expect(cancelEvent(db, event.id, 'cancel after claim')).rejects.toMatchObject({ code: 'SETTLEMENT_CONFLICT' });
     expect(await db.event_cancellations.count({ where: { event_id: event.id } })).toBe(0);
+});
+
+it('serializes matching refund completion with booth rebooking on an independent booth row lock', async () => {
+    const app = await vendor();
+    await events.sweep();
+    await review(app, 'reject');
+    await events.sweep();
+    const refund = await refundOf(app.payment, 'RELEASE_BOOTH');
+    const delivery = await simulator.recordRefund(refund.provider_reference, true, { manual: true });
+    await receive(delivery);
+    const changed = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    const finishing = db.$extends({ query: { booths: { async updateMany({ args, query }) {
+        const result = await query(args);
+        changed.resolve();
+        await release.promise;
+        return result;
+    } } } });
+    const completion = createPaymentEventsService({ prisma: finishing, config }).process(delivery.id);
+    let replacement;
+    try {
+        await Promise.race([changed.promise, completion]);
+        replacement = app.reserve();
+        await waitForFinancialLock('booths');
+    } finally {
+        release.resolve();
+        await completion;
+    }
+    const saved = BigInt((await replacement).body.data.id);
+    expect(saved).not.toBe(app.id);
+    expect(await app.inventory()).toMatchObject({ status: 'PAYMENT_HOLD', held_by_application_id: saved });
+    expect(await refundOf(app.payment, 'RELEASE_BOOTH')).toMatchObject({ status: 'COMPLETED', effect_applied_at: expect.any(Date) });
+});
+
+it('serializes cancellation and Organizer review and creates only the cancellation obligation', async () => {
+    const app = await vendor();
+    await events.sweep();
+    const changed = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    const cancelling = db.$extends({ query: { events: { async update({ args, query }) {
+        const row = await query(args);
+        changed.resolve();
+        await release.promise;
+        return row;
+    } } } });
+    const cancellation = cancelEvent(cancelling, event.id, 'concurrent review fixture');
+    let reviewing;
+    try {
+        await Promise.race([changed.promise, cancellation]);
+        reviewing = review(app, 'reject').catch(error => error);
+        await waitForFinancialLock();
+    } finally {
+        release.resolve();
+        await cancellation;
+    }
+    expect(await reviewing).toMatchObject({ code: 'EVENT_NOT_REVIEWABLE' });
+    await sweepEventCancellations(db);
+    expect(await app.read()).toMatchObject({ status: 'CANCELLED', reviewed_by_user_id: null, rejection_reason: null });
+    expect(await app.inventory()).toMatchObject({ status: 'REFUND_HOLD', held_by_application_id: app.id });
+    expect(await refundOf(app.payment, 'RELEASE_BOOTH')).toMatchObject({ reason: 'EVENT_CANCELLED' });
+    expect(await db.refunds.count({ where: { payment_id: app.payment.id } })).toBe(1);
 });

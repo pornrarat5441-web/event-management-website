@@ -1,3 +1,4 @@
+import { ApplicationDetail } from "./organizerEventVendorManagement.jsx";
 import { useState } from "react";
 import { organizerEventPath } from "../../../api/organizerApi.js";
 import { useOrganizerResource } from "../../../api/useOrganizerResource.js";
@@ -9,6 +10,8 @@ const statusLabels = {
 };
 
 export default function OrganizerBoothList({ event, showMap = false }) {
+  const [selected, setSelected] = useState(null);
+  const [notice, setNotice] = useState("");
   const [page, setPage] = useState(1);
   const [filters, setFilters] = useState({});
   const [inventory, setInventory] = useState(null);
@@ -52,6 +55,11 @@ export default function OrganizerBoothList({ event, showMap = false }) {
           <button type="submit" className="eh-primary">กรอง</button>
         </form>
       )}
+      {notice && <p role="status">{notice}</p>}
+      {selected && <section className="rounded-xl bg-white p-4" aria-label="ตรวจสอบใบสมัครบูธ">
+        <button type="button" className="underline" onClick={() => setSelected(null)}>ปิดใบสมัคร</button>
+        <ApplicationDetail key={selected} id={selected} onSaved={message => { setNotice(message); resource.retry(); }} />
+      </section>}
       <LoadState resource={resource}>
         {({ data, meta }) => (
           <>
@@ -77,7 +85,11 @@ export default function OrganizerBoothList({ event, showMap = false }) {
                         </td>
                         <td className="p-3">
                           {booth.vendor?.shopName || "—"}
-                          {booth.currentApplicationId && <p>ใบสมัคร #{booth.currentApplicationId}</p>}
+                          {booth.currentApplicationId && (
+                            <button type="button" className="block text-indigo-800 underline" onClick={() => setSelected(booth.currentApplicationId)}>
+                              ใบสมัคร #{booth.currentApplicationId}
+                            </button>
+                          )}
                         </td>
                       </tr>
                     ))}

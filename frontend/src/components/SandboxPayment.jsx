@@ -138,7 +138,7 @@ export default function SandboxPayment({ kind, parentId, paymentId, enabled, liv
                 <figcaption className="text-sm">Test QR · หมดอายุ {date.format(cutoff)}</figcaption>
             </figure>}
             {current.refunds?.map(refund => <p key={refund.id} className="break-words text-sm">
-                {refund.refundNo} · {money.format(refund.amount)} · {statusLabels[refund.status] ?? refund.status}
+                {refund.effect === "RELEASE_BOOTH" ? "คืนเงินค่าบูธ" : refund.effect === "REVOKE_TICKET" ? "คืนเงินค่าตั๋ว" : "ชดเชยยอดชำระ"} · {refund.refundNo} · {money.format(refund.amount)} · {statusLabels[refund.status] ?? refund.status}
             </p>)}
         </>}
         {error && <p role="alert" className="text-red-700">{error}</p>}

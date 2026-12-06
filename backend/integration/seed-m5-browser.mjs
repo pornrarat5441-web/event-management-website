@@ -47,7 +47,7 @@ export async function createPaymentBrowserScenario(prisma) {
             password, accounts: { visitor: visitor.email, otherVisitor: otherVisitor.email, vendor: vendor.email,
                 otherVendor: otherVendor.email, organizer: organizer.email },
             visitorId: String(visitor.id), profileId: String(profile.id), alternateProfileId: String(alternateProfile.id),
-            paid, type, market, short, booth, shortBooth, retryId, lateId,
+            paid, type, market, short, retry, late, booth, shortBooth, retryId, lateId,
         } };
     } catch (error) {
         await fixtures.cleanup();

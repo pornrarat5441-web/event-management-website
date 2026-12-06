@@ -1,5 +1,5 @@
-import OrganizerDeferred from "../OrganizerDeferred.jsx";
+import OrganizerFinance from "./OrganizerFinance.jsx";
 
 export default function OrganizerPayouts() {
-  return <OrganizerDeferred title="เงินโอนให้ผู้จัดงาน" financeLinks />;
+  return <OrganizerFinance kind="payouts" />;
 }

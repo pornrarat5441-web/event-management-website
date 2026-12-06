@@ -4,8 +4,8 @@ set -euo pipefail
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 mode=${1:-all}
 case "$mode" in
-    integration|m4-integration|m5-integration|browser|m3-browser|m4-browser|m5-browser|m5-demo|upgrade|m5-upgrade|all) ;;
-    *) printf 'Usage: %s [integration|m4-integration|m5-integration|browser|m3-browser|m4-browser|m5-browser|m5-demo|upgrade|m5-upgrade|all]\n' "$0" >&2; exit 2 ;;
+    integration|m4-integration|m5-integration|m6-integration|browser|m3-browser|m4-browser|m5-browser|m6-browser|m6-disabled-browser|m5-demo|upgrade|m5-upgrade|m6-upgrade|all) ;;
+    *) printf 'Usage: %s [integration|m4-integration|m5-integration|m6-integration|browser|m3-browser|m4-browser|m5-browser|m6-browser|m6-disabled-browser|m5-demo|upgrade|m5-upgrade|m6-upgrade|all]\n' "$0" >&2; exit 2 ;;
 esac
 
 run_dir=$(mktemp -d /tmp/eventhub-m2.XXXXXX)
@@ -49,8 +49,11 @@ pg_started=1
 control_directory=$(psql -XAt -h "$run_dir/socket" -p "$pg_port" -U eventhub_fixture -d postgres -c "SHOW data_directory")
 test "$control_directory" = "$run_dir/pgdata"
 createdb -h "$run_dir/socket" -p "$pg_port" -U eventhub_fixture eventhub_test
-identity=$(psql -XAt -h 127.0.0.1 -p "$pg_port" -U eventhub_fixture -d eventhub_test -c "SELECT current_database() || ':' || host(inet_server_addr()) || ':' || current_setting('data_directory')")
-test "$identity" = "eventhub_test:127.0.0.1:$run_dir/pgdata"
+verify_identity() {
+    identity=$(psql -XAt -h 127.0.0.1 -p "$pg_port" -U eventhub_fixture -d eventhub_test -c "SELECT current_database() || ':' || host(inet_server_addr()) || ':' || current_setting('data_directory')")
+    test "$identity" = "eventhub_test:127.0.0.1:$run_dir/pgdata"
+}
+verify_identity
 printf 'Verified new local eventhub_test cluster\n'
 
 export EVENTHUB_TEST_DATA_DIRECTORY="$run_dir/pgdata"
@@ -60,41 +63,77 @@ test_url="postgresql://eventhub_fixture@127.0.0.1:$pg_port/eventhub_test"
 umask 077
 printf 'TEST_DATABASE_URL=%s\n' "$test_url" > .env.test
 
-if [ "$mode" = upgrade ] || [ "$mode" = m5-upgrade ]; then
+if [[ "$mode" = *upgrade ]]; then
+    m6_migrations=(20261206043000_entitlement_refunds 20261206050000_capture_settlement)
+    for migration in "${m6_migrations[@]}"; do
+        mv "prisma/migrations/$migration" "$run_dir/$migration"
+    done
     migration=20261206021500_reservation_integrity
     m5_migration=20261206030000_internal_payment_sandbox
     m5_guard=20261206034500_sandbox_compensation_guard
     mv "prisma/migrations/$migration" "$run_dir/$migration"
     mv "prisma/migrations/$m5_migration" "$run_dir/$m5_migration"
     mv "prisma/migrations/$m5_guard" "$run_dir/$m5_guard"
+    verify_identity
     npx --no-install prisma migrate deploy --config prisma.test.config.ts
+    verify_identity
     psql -X -v ON_ERROR_STOP=1 -h "$run_dir/socket" -p "$pg_port" -U eventhub_fixture -d eventhub_test -f integration/seed-m4-upgrade.sql
     mv "$run_dir/$migration" "prisma/migrations/$migration"
+    verify_identity
     npx --no-install prisma migrate deploy --config prisma.test.config.ts
-    if [ "$mode" = m5-upgrade ]; then
+    if [ "$mode" != upgrade ]; then
+        verify_identity
         psql -X -v ON_ERROR_STOP=1 -h "$run_dir/socket" -p "$pg_port" -U eventhub_fixture -d eventhub_test -f integration/seed-m5-upgrade.sql
     fi
     mv "$run_dir/$m5_migration" "prisma/migrations/$m5_migration"
     mv "$run_dir/$m5_guard" "prisma/migrations/$m5_guard"
+    if [ "$mode" = m6-upgrade ]; then
+        verify_identity
+        npx --no-install prisma migrate deploy --config prisma.test.config.ts
+        verify_identity
+        psql -X -v ON_ERROR_STOP=1 -h "$run_dir/socket" -p "$pg_port" -U eventhub_fixture -d eventhub_test -f integration/assert-m5-upgrade.sql
+        verify_identity
+        psql -X -v ON_ERROR_STOP=1 -h "$run_dir/socket" -p "$pg_port" -U eventhub_fixture -d eventhub_test -f integration/seed-m6-upgrade.sql
+    fi
+    for migration in "${m6_migrations[@]}"; do
+        mv "$run_dir/$migration" "prisma/migrations/$migration"
+    done
 fi
 
 npx --no-install prisma validate --config prisma.test.config.ts
 npx --no-install prisma generate --config prisma.test.config.ts
+verify_identity
 npx --no-install prisma migrate deploy --config prisma.test.config.ts
 npx --no-install prisma migrate status --config prisma.test.config.ts
 npx --no-install prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code --config prisma.test.config.ts
 
 if [ "$mode" = upgrade ] || [ "$mode" = m5-upgrade ]; then
+    verify_identity
     psql -X -v ON_ERROR_STOP=1 -h "$run_dir/socket" -p "$pg_port" -U eventhub_fixture -d eventhub_test -f integration/assert-m4-upgrade.sql
 fi
 if [ "$mode" = m5-upgrade ]; then
+    verify_identity
     psql -X -v ON_ERROR_STOP=1 -h "$run_dir/socket" -p "$pg_port" -U eventhub_fixture -d eventhub_test -f integration/assert-m5-upgrade.sql
 fi
 
-if [ "$mode" = integration ] || [ "$mode" = all ]; then
+if [ "$mode" = m6-upgrade ]; then
+    verify_identity
+    psql -X -v ON_ERROR_STOP=1 -h "$run_dir/socket" -p "$pg_port" -U eventhub_fixture -d eventhub_test -f integration/assert-m6-upgrade.sql
+fi
+
+if [ "$mode" = m6-integration ]; then
+    npx --no-install vitest run --config vitest.integration.config.js integration/m6-finance.integration.js
+fi
+
+run_backend_checks() (
+    cd "$run_dir/backend"
     env NODE_ENV=test PAYMENT_WEBHOOK_SECRET= npm test
     npm run lint
     npx --no-install vitest run --config vitest.integration.config.js
+)
+
+if [ "$mode" = integration ]; then
+    run_backend_checks
 fi
 
 if [ "$mode" = m4-integration ]; then
@@ -110,7 +149,7 @@ if [[ "$mode" = *browser || "$mode" = all || "$mode" = m5-demo ]]; then
     api_origin="$frontend_origin"
     if [ "$mode" = m4-browser ]; then worker=true; fi
     export PAYMENT_SANDBOX_ENABLED=false PAYMENT_PROVIDER= PAYMENT_WEBHOOK_SECRET=
-    if [[ "$mode" = m5-browser || "$mode" = m5-demo ]]; then
+    if [[ "$mode" = m5-browser || "$mode" = m6-browser || "$mode" = m5-demo ]]; then
         worker=true
         export PAYMENT_SANDBOX_ENABLED=true PAYMENT_PROVIDER=internal_sandbox PAYMENT_WEBHOOK_SECRET="$(openssl rand -hex 32)"
         export PAYMENT_SANDBOX_RECOVERY_MS=250
@@ -142,6 +181,8 @@ if [[ "$mode" = *browser || "$mode" = all || "$mode" = m5-demo ]]; then
     if [ "$mode" = m3-browser ]; then suite=m3; fi
     if [ "$mode" = m4-browser ]; then suite=m4; fi
     if [ "$mode" = m5-browser ]; then suite=m5; fi
+    if [ "$mode" = m6-browser ]; then suite=m6; fi
+    if [ "$mode" = m6-disabled-browser ]; then suite=m6-disabled; fi
     if [ "$mode" = m5-demo ]; then
         cd "$run_dir/backend"
         # The operator-only environment and demo credentials are written with umask 077.
@@ -153,4 +194,11 @@ if [[ "$mode" = *browser || "$mode" = all || "$mode" = m5-demo ]]; then
     else
         node "$run_dir/backend/integration/m2-browser.mjs" "$run_dir" "$api_port" "$vite_port" "$browser_port" "$suite"
     fi
+fi
+
+
+# M6 integration keeps immutable synthetic ledger records until the cluster stops.
+# Run the public browser fixtures first so their catalog counts remain independent.
+if [ "$mode" = all ]; then
+    run_backend_checks
 fi

@@ -1,3 +1,5 @@
+import { useFinancialRefresh } from "../api/useFinancialRefresh.js";
+import AdmissionNotice from "../components/AdmissionNotice.jsx";
 import {
     useEffect,
     useRef,
@@ -146,6 +148,7 @@ function OrdersContent({ authenticatedFetch, eventId }) {
     const [error, setError] = useState('');
 
     const [reload, setReload] = useState(0);
+    useFinancialRefresh(setReload);
 
 
     useEffect(() => {
@@ -361,6 +364,7 @@ function OrdersContent({ authenticatedFetch, eventId }) {
                                 <StatusBadge
                                     status={order.status}
                                 />
+                                <AdmissionNotice record={order} />
 
                             </div>
 
@@ -483,6 +487,7 @@ function OrderDetailContent({
 
     const [error, setError] = useState('');
     const [attempt, setAttempt] = useState(0);
+    useFinancialRefresh(setAttempt);
 
     const [cancelError, setCancelError] = useState('');
 
@@ -547,13 +552,6 @@ function OrderDetailContent({
     useEffect(() => {
         if (order?.status !== 'PENDING_PAYMENT' || !Number.isFinite(deadline)) return undefined;
 
-        function refreshWhenVisible() {
-            if (document.visibilityState === 'visible') {
-                setNow(Date.now());
-                setAttempt(value => value + 1);
-            }
-        }
-
         const timer = setInterval(() => {
             const currentTime = Date.now();
             setNow(currentTime);
@@ -562,11 +560,9 @@ function OrderDetailContent({
                 setAttempt(value => value + 1);
             }
         }, 1000);
-        document.addEventListener('visibilitychange', refreshWhenVisible);
 
         return () => {
             clearInterval(timer);
-            document.removeEventListener('visibilitychange', refreshWhenVisible);
         };
     }, [order?.status, deadline]);
 
@@ -750,6 +746,7 @@ function OrderDetailContent({
                     </div>
 
                     <StatusBadge status={displayStatus} />
+                    <AdmissionNotice record={order} />
 
                 </div>
 
@@ -892,10 +889,10 @@ function OrderDetailContent({
                 </section>
             )}
 
-            {(order.paymentId || (order.paymentSandboxEnabled && order.totalAmount > 0 && displayStatus === 'PENDING_PAYMENT')) && (
+            {(order.paymentId || (order.paymentSandboxEnabled && order.eventStatus !== 'CANCELLED' && order.totalAmount > 0 && displayStatus === 'PENDING_PAYMENT')) && (
                 <div className="mt-6 space-y-3">
                     <SandboxPayment kind="ticketOrderId" parentId={orderId} paymentId={order.paymentId} enabled={order.paymentSandboxEnabled}
-                        live={displayStatus === 'PENDING_PAYMENT'} refreshParent={setAttempt} />
+                        live={order.eventStatus !== 'CANCELLED' && displayStatus === 'PENDING_PAYMENT'} refreshParent={setAttempt} />
                     {order.compensationPaymentIds?.map(paymentId => <SandboxPayment key={paymentId} kind="ticketOrderId" parentId={orderId}
                         paymentId={paymentId} enabled={order.paymentSandboxEnabled} readOnly />)}
                 </div>
