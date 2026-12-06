@@ -145,7 +145,18 @@ it('keeps distinct actual captures and verifies full compensation without revoki
     await events.sweep();
     expect((await refundFor(payment.id)).status).toBe('COMPLETED');
     expect(await db.refunds.count({ where: { payment_id: payment.id } })).toBe(1);
-    expect(await db.payment_captures.count({ where: { payment_id: payment.id } })).toBe(2);
+    const captures = await db.payment_captures.findMany({
+        where: { payment_id: payment.id }, orderBy: { id: 'asc' }, include: { refund: true },
+    });
+    expect(captures).toHaveLength(2);
+    expect(captures[0]).toMatchObject({ outcome: 'FULFILLED', fulfilled_order_id: id, amount_satang: 1234n, refund: null });
+    expect(captures[1]).toMatchObject({ outcome: 'COMPENSATE', reason: 'DUPLICATE_CAPTURE', fulfilled_order_id: null,
+        amount_satang: 1234n, refund: { id: refund.id, status: 'COMPLETED' } });
+    expect(captures[0].reference).not.toBe(captures[1].reference);
+    expect((await getAttempt({ body: { data: { id: payment.id } } })).amount.toFixed(2)).toBe('12.34');
+    expect((await readOrder(id)).status).toBe('CONFIRMED');
+    expect(await db.tickets.findFirst({ where: { order_item_relation: { order_id: id } }, select: { status: true } }))
+        .toEqual({ status: 'ACTIVE' });
     expect(await ticketCount(id)).toBe(1);
     await expect(payments.getRefundById({ userId: other.id, role: 'VISITOR', refundId: refund.id }))
         .rejects.toMatchObject({ code: 'REFUND_NOT_FOUND' });
