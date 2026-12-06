@@ -1,4 +1,5 @@
 import { AppError } from '../utils/app-error.js';
+import { pendingTicketCapacity } from '../reservations/reservation-state.js';
 
 // ตรวจสอบตัวเลขจำนวนเต็มบวก
 function positiveInteger(value, max) {
@@ -299,14 +300,7 @@ export function listTicketTypes(
 
         // จำนวนตั๋วที่กำลังรอชำระเงิน
         // นับเฉพาะรายการที่ยังไม่หมดเวลา
-        const pending =
-            await getQuantities({
-                status: 'PENDING_PAYMENT',
-
-                payment_due_at: {
-                    gt: now,
-                },
-            });
+        const pending = await getQuantities(pendingTicketCapacity(now));
 
 
         // รวมจำนวนตั๋วที่ถูกจองไว้ทั้งหมดของงาน

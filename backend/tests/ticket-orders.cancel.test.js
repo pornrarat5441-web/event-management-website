@@ -5,6 +5,7 @@ import {
     beforeEach,
     vi,
 } from 'vitest';
+import { Prisma } from '../src/generated/prisma/index.js';
 
 import {
     createTicketOrdersCancelService,
@@ -52,6 +53,7 @@ function createMockOrder(overrides = {}) {
     return {
 
         id: 501n,
+        event_id: 10n,
 
         user_id: 20n,
 
@@ -142,6 +144,7 @@ describe('Ticket Orders Cancellation Service', () => {
                         count: 1,
                     }),
             },
+            tickets: { findFirst: vi.fn().mockResolvedValue(null) },
         };
 
 
@@ -220,6 +223,7 @@ describe('Ticket Orders Cancellation Service', () => {
                 key: idempotencyKey,
 
                 body: {},
+                authorizeReplay: expect.any(Function),
 
                 execute: expect.any(Function),
             });
@@ -231,14 +235,11 @@ describe('Ticket Orders Cancellation Service', () => {
 
         await cancel();
 
-        const query =
-            tx.$queryRaw.mock.calls[0];
-
-        expect(query[0].join(' '))
-            .toContain('FOR UPDATE');
-
-        expect(query.slice(1))
-            .toEqual([501n, 20n]);
+        const [event, order] = tx.$queryRaw.mock.calls.map(([strings, ...values]) => Prisma.sql(strings, ...values));
+        expect(event.text).toMatch(/FROM events.*FOR UPDATE/s);
+        expect(event.values).toEqual([10n]);
+        expect(order.text).toMatch(/FROM ticket_orders.*AND user_id.*FOR UPDATE/s);
+        expect(order.values).toEqual([501n, 10n, 20n]);
     });
 
 
@@ -247,20 +248,20 @@ describe('Ticket Orders Cancellation Service', () => {
 
         await cancel();
 
-        const query =
-            tx.$queryRaw.mock.calls[1];
+        const [strings, ...values] = tx.$queryRaw.mock.calls[2];
+        const query = Prisma.sql(strings, ...values);
 
-        expect(query[0].join(' '))
+        expect(query.text)
             .toContain('FROM payments');
 
-        expect(query[0].join(' '))
+        expect(query.text)
             .toContain('FOR UPDATE');
 
-        expect(query.slice(1))
+        expect(query.values)
             .toEqual([501n]);
 
         expect(
-            tx.$queryRaw.mock.invocationCallOrder[1],
+            tx.$queryRaw.mock.invocationCallOrder[2],
         ).toBeLessThan(
             tx.payments.findFirst.mock
                 .invocationCallOrder[0],
@@ -563,6 +564,7 @@ describe('Ticket Orders Cancellation Service', () => {
                 status: 'PENDING',
 
                 vendor_application_id: null,
+                paid_at: null,
             },
 
             data: {

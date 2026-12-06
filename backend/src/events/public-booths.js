@@ -1,5 +1,5 @@
 import { AppError } from '../utils/app-error.js';
-import { findMalformedBoothIds, vendorBookableBooth, vendorBookingDecision } from './vendor-booking-eligibility.js';
+import { findMalformedBoothIds, findUnsafeHoldIds, vendorBookableBooth, vendorBookingDecision } from './vendor-booking-eligibility.js';
 
 const BOOTH_STATUSES = [
     'AVAILABLE',
@@ -91,14 +91,7 @@ export function parseBoothRequest(eventId, query = {}) {
     };
 }
 
-function toBoothDto(booth, now) {
-    const effectiveStatus =
-        booth.status === 'PAYMENT_HOLD' &&
-        booth.hold_expires_at &&
-        booth.hold_expires_at <= now
-            ? 'AVAILABLE'
-            : booth.status;
-
+function toBoothDto(booth, effectiveStatus) {
     const confirmedApp = booth.vendor_applications_booth_id_back?.[0] ?? null;
     const confirmedVendor = confirmedApp?.vendor_profile_relation
         ? {
@@ -194,18 +187,20 @@ export async function listEventBooths({ prisma, publicVisibility, input, vendorU
         if (boothTypeId !== null) {
             where.booth_type_id = boothTypeId;
         }
+        const unsafeIds = await findUnsafeHoldIds(tx, { id: eventId });
+        const available = vendorBookableBooth(now, unsafeIds, { paid: false });
+        const bookableFilter = vendorBookableBooth(now, unsafeIds);
+        const filters = [];
         if (status === 'AVAILABLE') {
-            where.OR = [
-                { status: 'AVAILABLE' },
-                { status: 'PAYMENT_HOLD', hold_expires_at: { lte: now } },
-            ];
+            filters.push(available);
         } else if (status === 'PAYMENT_HOLD') {
             where.status = 'PAYMENT_HOLD';
-            where.OR = [{ hold_expires_at: { gt: now } }, { hold_expires_at: null }];
+            filters.push({ NOT: available });
         } else if (status !== null) {
             where.status = status;
         }
-        if (bookableForMe) where.AND = [blockedBy ? { id: { in: [] } } : vendorBookableBooth(now)];
+        if (bookableForMe) filters.push(blockedBy ? { id: { in: [] } } : bookableFilter);
+        if (filters.length) where.AND = filters;
 
         const totalItems = await tx.booths.count({ where });
         const totalPages = totalItems === 0 ? 0 : Math.ceil(totalItems / pageSize);
@@ -264,15 +259,18 @@ export async function listEventBooths({ prisma, publicVisibility, input, vendorU
                 },
             });
 
-        const bookable = new Set();
-        if (bookableForMe) rows.forEach(booth => bookable.add(booth.id));
-        else if (vendorUserId && !blockedBy && rows.length) {
-            const usable = await tx.booths.findMany({
-                where: { id: { in: rows.map(row => row.id) }, ...vendorBookableBooth(now) },
+        async function loadMatchingIds(rows, filter) {
+            if (!rows.length) return new Set();
+            const matches = await tx.booths.findMany({
+                where: { AND: [{ id: { in: rows.map(row => row.id) } }, filter] },
                 select: { id: true },
             });
-            usable.forEach(booth => bookable.add(booth.id));
+            return new Set(matches.map(booth => booth.id));
         }
+
+        const projected = await loadMatchingIds(rows.filter(row => row.status === 'PAYMENT_HOLD'), available);
+        const bookable = bookableForMe ? new Set(rows.map(row => row.id))
+            : vendorUserId && !blockedBy ? await loadMatchingIds(rows, bookableFilter) : new Set();
 
         const inventory = {};
         if (organizer || vendorUserId) {
@@ -292,7 +290,7 @@ export async function listEventBooths({ prisma, publicVisibility, input, vendorU
             ...inventory,
             ...(vendorUserId && { vendorBooking: { blockedBy } }),
             data: rows.map(row => {
-                const dto = toBoothDto(row, now);
+                const dto = toBoothDto(row, projected.has(row.id) ? 'AVAILABLE' : row.status);
                 if (vendorUserId) dto.canBook = bookable.has(row.id);
                 if (organizer) {
                     const held = row.held_by_application_relation;

@@ -1,68 +1,85 @@
 import { AppError } from '../utils/app-error.js';
 import { runIdempotent } from '../services/idempotency.service.js';
 import { vendorVisibility } from '../events/public-events.service.js';
-import { vendorBookableBooth, vendorBookingDecision } from '../events/vendor-booking-eligibility.js';
+import { findMalformedBoothIds, findUnsafeHoldIds, vendorBookableBooth, vendorBookingDecision } from '../events/vendor-booking-eligibility.js';
 
-const HOLD_MINUTES = 15;
+import { lockApplication, lockBooth, lockEvent, lockVendorParent } from '../reservations/reservation-locks.js';
+import { matchingDeadline, reservationDeadline } from '../reservations/reservation-state.js';
+import { finishVendorHold } from '../reservations/reservation-transitions.js';
 
-function calculateHoldExpiresAt(now, event) {
-    const fifteenMinutesLater = new Date(now.getTime() + HOLD_MINUTES * 60 * 1000);
-    const candidates = [fifteenMinutesLater, event.start_at];
-    if (event.booth_booking_end_at) {
-        candidates.push(event.booth_booking_end_at);
-    }
-    return new Date(Math.min(...candidates.map((d) => d.getTime())));
+function unavailableBooth() {
+    return new AppError(409, 'BOOTH_UNAVAILABLE', 'Booth is no longer available');
 }
 
-function selectPaymentId(payments = []) {
-    if (!payments.length) return null;
-    const paid = payments.find((p) => p.status === 'PAID');
-    if (paid) return String(paid.id);
-    const pending = payments.find((p) => p.status === 'PENDING');
-    if (pending) return String(pending.id);
-    return String(payments[0].id);
+function applicationNotFound() {
+    return new AppError(404, 'APPLICATION_NOT_FOUND', 'Application not found');
 }
 
-function selectRefundId(payments = []) {
-    for (const p of payments) {
-        if (p.refunds_payment_id_back?.length) {
-            return String(p.refunds_payment_id_back[0].id);
-        }
-    }
-    return null;
+async function verifyApplicationOwner(tx, userId, applicationId) {
+    const owner = await tx.vendor_applications.findFirst({
+        where: { id: BigInt(applicationId), vendor_profile_relation: { user_id: BigInt(userId) } },
+        select: { id: true },
+    });
+    if (!owner) throw applicationNotFound();
+}
+
+const eventSelect = {
+    id: true, title: true, slug: true, short_description: true, cover_image_url: true,
+    floor_plan_image_url: true, venue_name: true, province: true, start_at: true, end_at: true,
+};
+
+function formatEvent(event) {
+    return {
+        id: String(event.id), title: event.title, slug: event.slug, shortDescription: event.short_description,
+        coverImageUrl: event.cover_image_url, floorPlanImageUrl: event.floor_plan_image_url,
+        venueName: event.venue_name, province: event.province,
+        startAt: event.start_at.toISOString(), endAt: event.end_at.toISOString(),
+    };
+}
+
+const holdSelect = { id: true, event_id: true, status: true, held_by_application_id: true, hold_expires_at: true };
+
+function effectiveApplication(app, now) {
+    const deadline = matchingDeadline(app, app.booths_held_by_application_id_back);
+    const live = app.status === 'PENDING_PAYMENT' && deadline && deadline > now;
+    return {
+        status: app.status === 'PENDING_PAYMENT' && !live ? 'PAYMENT_EXPIRED' : app.status,
+        storedStatus: app.status,
+        paymentDueAt: live ? deadline.toISOString() : null,
+        reservationExpiresAt: (app.reservation_expires_at ?? deadline)?.toISOString() ?? null,
+    };
+}
+
+function paymentStatus(payment, now) {
+    if (payment.status === 'PENDING' && !payment.paid_at && !payment.provider_reference && payment.qr_expires_at <= now
+        && payment.qr_expires_at !== null) return 'EXPIRED';
+    return payment.status;
 }
 
 export function formatApplicationDto(app, now = new Date(), { includeOrganizerNote = false } = {}) {
-    const heldBooth = app.booths_held_by_application_id_back;
-    const isActivelyHeld =
-        app.status === 'PENDING_PAYMENT' &&
-        heldBooth &&
-        heldBooth.hold_expires_at &&
-        heldBooth.hold_expires_at > now;
+    const attempts = app.payments_vendor_application_id_back;
+    const payment = attempts.find(row => row.status === 'PAID') ?? attempts.find(row => row.status === 'PENDING') ?? attempts[0];
+    const refund = payment?.refunds_payment_id_back[0];
+    const hasBooth = app.booth_relation.event_id === app.event_id;
+    const effective = effectiveApplication(app, now);
+    const paymentEvidence = attempts.some(row => row.status === 'PAID' || row.paid_at
+        || row.provider_reference != null || row.refunds_payment_id_back.length > 0);
 
-    const effectiveStatus =
-        app.status === 'PENDING_PAYMENT' && !isActivelyHeld
-            ? 'PAYMENT_EXPIRED'
-            : app.status;
-
-    const paymentDueAt = isActivelyHeld
-        ? heldBooth.hold_expires_at.toISOString()
-        : null;
-
-    const dto = {
-        id: String(app.id),
-        eventId: String(app.event_id),
-        vendorProfileId: String(app.vendor_profile_id),
-        boothId: String(app.booth_id),
-        boothCode: app.booth_relation.booth_code,
+    return {
+        id: String(app.id), eventId: String(app.event_id), vendorProfileId: String(app.vendor_profile_id),
+        boothId: String(app.booth_id), boothCode: hasBooth ? app.booth_relation.booth_code : null,
+        boothName: hasBooth ? app.booth_relation.booth_name : null,
         shopName: app.vendor_profile_relation.shop_name,
-        amount: Number(app.booth_relation.booth_type_relation.price),
-        status: effectiveStatus,
+        event: formatEvent(app.event_relation),
+        amount: app.amount_snapshot == null ? null : Number(app.amount_snapshot),
+        ...effective,
+        canCancel: Boolean(effective.paymentDueAt && !app.paid_at && !app.reviewed_at && !paymentEvidence),
         applicationMessage: app.application_message ?? null,
         rejectionReason: app.rejection_reason ?? null,
-        paymentDueAt,
-        paymentId: selectPaymentId(app.payments_vendor_application_id_back),
-        refundId: selectRefundId(app.payments_vendor_application_id_back),
+        paymentId: payment ? String(payment.id) : null,
+        paymentStatus: payment ? paymentStatus(payment, now) : null,
+        refundId: refund ? String(refund.id) : null,
+        refundStatus: refund?.status ?? null,
         createdAt: app.created_at.toISOString(),
         paidAt: app.paid_at?.toISOString() ?? null,
         reviewedAt: app.reviewed_at?.toISOString() ?? null,
@@ -70,21 +87,15 @@ export function formatApplicationDto(app, now = new Date(), { includeOrganizerNo
         rejectedAt: app.rejected_at?.toISOString() ?? null,
         cancelledAt: app.cancelled_at?.toISOString() ?? null,
         updatedAt: app.updated_at.toISOString(),
+        ...(includeOrganizerNote && { organizerNote: app.organizer_note ?? null }),
     };
-
-    if (includeOrganizerNote) {
-        dto.organizerNote = app.organizer_note ?? null;
-        const payments = app.payments_vendor_application_id_back;
-        dto.paymentStatus = payments.find(payment => String(payment.id) === dto.paymentId)?.status ?? null;
-        dto.refundStatus = payments.flatMap(payment => payment.refunds_payment_id_back ?? [])
-            .find(refund => String(refund.id) === dto.refundId)?.status ?? null;
-    }
-
-    return dto;
 }
 
 const applicationSelect = {
     id: true,
+    amount_snapshot: true,
+    reservation_expires_at: true,
+    event_relation: { select: eventSelect },
     event_id: true,
     vendor_profile_id: true,
     booth_id: true,
@@ -102,10 +113,8 @@ const applicationSelect = {
     booth_relation: {
         select: {
             booth_code: true,
+            booth_name: true,
             event_id: true,
-            booth_type_relation: {
-                select: { price: true },
-            },
         },
     },
     vendor_profile_relation: {
@@ -114,17 +123,15 @@ const applicationSelect = {
             shop_name: true,
         },
     },
-    booths_held_by_application_id_back: {
-        select: {
-            id: true,
-            hold_expires_at: true,
-        },
-    },
+    booths_held_by_application_id_back: { select: holdSelect },
     payments_vendor_application_id_back: {
         orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
         select: {
             id: true,
             status: true,
+            qr_expires_at: true,
+            paid_at: true,
+            provider_reference: true,
             refunds_payment_id_back: {
                 orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
                 take: 1,
@@ -135,25 +142,19 @@ const applicationSelect = {
 };
 
 async function listApplications(prisma, where, { page, pageSize, status }, now, includeOrganizerNote = false) {
+    const invalidHolds = ['PENDING_PAYMENT', 'PAYMENT_EXPIRED'].includes(status)
+        ? [...await findMalformedBoothIds(prisma, { id: where.event_id }), ...await findUnsafeHoldIds(prisma, { id: where.event_id })]
+        : [];
+    const liveHold = {
+        OR: [{ reservation_expires_at: null }, { reservation_expires_at: { gt: now } }],
+        booths_held_by_application_id_back: { is: { status: 'PAYMENT_HOLD', hold_expires_at: { gt: now }, id: { notIn: invalidHolds } } },
+    };
     if (status === 'PENDING_PAYMENT') {
-        where.status = 'PENDING_PAYMENT';
-        where.booths_held_by_application_id_back = {
-            is: { hold_expires_at: { gt: now } },
-        };
+        Object.assign(where, { status: 'PENDING_PAYMENT', ...liveHold });
     } else if (status === 'PAYMENT_EXPIRED') {
         where.OR = [
             { status: 'PAYMENT_EXPIRED' },
-            {
-                status: 'PENDING_PAYMENT',
-                OR: [
-                    { booths_held_by_application_id_back: { is: null } },
-                    {
-                        booths_held_by_application_id_back: {
-                            is: { OR: [{ hold_expires_at: { lte: now } }, { hold_expires_at: null }] },
-                        },
-                    },
-                ],
-            },
+            { status: 'PENDING_PAYMENT', NOT: liveHold },
         ];
     } else if (status) {
         where.status = status;
@@ -211,6 +212,9 @@ export function createVendorApplicationsService({ prisma }) {
                 },
                 select: {
                     id: true,
+                    amount_snapshot: true,
+                    reservation_expires_at: true,
+                    booths_held_by_application_id_back: { select: holdSelect },
                     event_id: true,
                     vendor_profile_id: true,
                     booth_id: true,
@@ -224,20 +228,7 @@ export function createVendorApplicationsService({ prisma }) {
                     rejected_at: true,
                     cancelled_at: true,
                     updated_at: true,
-                    event_relation: {
-                        select: {
-                            id: true,
-                            title: true,
-                            slug: true,
-                            short_description: true,
-                            cover_image_url: true,
-                            floor_plan_image_url: true,
-                            venue_name: true,
-                            province: true,
-                            start_at: true,
-                            end_at: true,
-                        },
-                    },
+                    event_relation: { select: eventSelect },
                     booth_relation: {
                         select: {
                             id: true,
@@ -251,7 +242,6 @@ export function createVendorApplicationsService({ prisma }) {
                                 select: {
                                     width_m: true,
                                     depth_m: true,
-                                    price: true,
                                 },
                             },
                         },
@@ -287,12 +277,14 @@ export function createVendorApplicationsService({ prisma }) {
                 ],
             });
 
+        const now = new Date();
         return applications.map((application) => ({
             id: application.id.toString(),
             eventId: application.event_id.toString(),
             vendorProfileId: application.vendor_profile_id.toString(),
             boothId: application.booth_id.toString(),
-            status: application.status,
+            ...effectiveApplication(application, now),
+            amount: application.amount_snapshot == null ? null : Number(application.amount_snapshot),
             applicationMessage: application.application_message,
             rejectionReason: application.rejection_reason,
             createdAt: application.created_at.toISOString(),
@@ -311,26 +303,15 @@ export function createVendorApplicationsService({ prisma }) {
                 zone: application.booth_relation.zone_relation?.name ?? null,
                 widthM: application.booth_relation.booth_type_relation.width_m?.toString() ?? null,
                 depthM: application.booth_relation.booth_type_relation.depth_m?.toString() ?? null,
-                price: application.booth_relation.booth_type_relation.price.toString(),
+                price: application.amount_snapshot?.toString() ?? null,
             },
-            event: {
-                id: application.event_relation.id.toString(),
-                title: application.event_relation.title,
-                slug: application.event_relation.slug,
-                shortDescription: application.event_relation.short_description,
-                coverImageUrl: application.event_relation.cover_image_url,
-                floorPlanImageUrl: application.event_relation.floor_plan_image_url,
-                venueName: application.event_relation.venue_name,
-                province: application.event_relation.province,
-                startAt: application.event_relation.start_at.toISOString(),
-                endAt: application.event_relation.end_at.toISOString(),
-            },
+            event: formatEvent(application.event_relation),
             payments: application.payments_vendor_application_id_back.map((payment) => ({
                 id: payment.id.toString(),
                 paymentNo: payment.payment_no,
                 amount: payment.amount.toString(),
                 method: payment.method,
-                status: payment.status,
+                status: paymentStatus(payment, now),
                 providerReference: payment.provider_reference,
                 qrExpiresAt: payment.qr_expires_at?.toISOString() ?? null,
                 paidAt: payment.paid_at?.toISOString() ?? null,
@@ -356,109 +337,94 @@ export function createVendorApplicationsService({ prisma }) {
             path: '/api/vendor-applications',
             key: idempotencyKey,
             body,
+            authorizeReplay: (tx, response) => verifyApplicationOwner(tx, userId, response.data.id),
             execute: async (tx) => {
                 const eventId = BigInt(body.eventId);
                 const boothId = BigInt(body.boothId);
+                const actorId = BigInt(userId);
 
+                await lockEvent(tx, eventId, { shared: true });
                 const event = await tx.events.findFirst({
                     where: { id: eventId, ...vendorVisibility },
                     select: { start_at: true, booth_booking_end_at: true },
                 });
                 if (!event) throw new AppError(404, 'EVENT_NOT_FOUND', 'Event not found');
 
-                const vendorProfile = await tx.vendor_profiles.findUnique({
-                    where: { user_id: BigInt(userId) },
+                const [vendor] = await tx.$queryRaw`
+                    SELECT vp.id FROM vendor_profiles vp JOIN users u ON u.id = vp.user_id
+                    WHERE u.id = ${actorId} AND u.role = 'VENDOR' AND u.account_status = 'ACTIVE'
+                    FOR SHARE OF vp
+                `;
+                if (!vendor) throw new AppError(403, 'FORBIDDEN', 'Vendor profile not found');
+
+                // Match exact active categories and lock both sides of the eligibility mapping.
+                const categories = await tx.$queryRaw`
+                    SELECT vc.id FROM vendor_categories vc
+                    JOIN vendor_profile_categories m ON m.vendor_category_id = vc.id
+                    JOIN event_allowed_vendor_categories a ON a.vendor_category_id = vc.id
+                    WHERE vc.is_active AND m.vendor_profile_id = ${vendor.id} AND a.event_id = ${eventId}
+                    ORDER BY vc.id FOR SHARE OF vc, m, a
+                `;
+
+                const booth = await lockBooth(tx, eventId, boothId);
+                if (!booth) throw new AppError(404, 'BOOTH_NOT_FOUND', 'Booth not found');
+
+                const [type] = await tx.$queryRaw`
+                    SELECT price FROM booth_types WHERE id = ${booth.booth_type_id} AND event_id = ${eventId}
+                    FOR SHARE
+                `;
+                const zone = booth.zone_id && await tx.booth_zones.findFirst({
+                    where: { id: booth.zone_id, event_id: eventId }, select: { id: true },
+                });
+
+                async function recheckBooking(now) {
+                    const decision = await vendorBookingDecision(tx, eventId, actorId, now);
+                    if (decision === 'BOOKING_NOT_OPEN') {
+                        throw new AppError(409, decision, 'Booth booking is not open for this event');
+                    }
+                    if (decision || categories.length === 0) {
+                        throw new AppError(403, 'VENDOR_CATEGORY_NOT_ALLOWED', 'Your shop category is not eligible for this event');
+                    }
+                }
+
+                let now = new Date();
+                await recheckBooking(now);
+                if (!type || !type.price.gt(0) || (booth.zone_id && !zone)) throw unavailableBooth();
+
+                const bookable = await tx.booths.findFirst({
+                    where: { id: boothId, ...vendorBookableBooth(now) },
                     select: { id: true },
                 });
-                if (!vendorProfile) throw new AppError(403, 'FORBIDDEN', 'Vendor profile not found');
+                if (!bookable) throw unavailableBooth();
 
-                const [lockedBooth] = await tx.$queryRaw`
-                    SELECT id FROM booths WHERE id = ${boothId} AND event_id = ${eventId}
-                    FOR UPDATE
-                `;
-                if (!lockedBooth) throw new AppError(404, 'BOOTH_NOT_FOUND', 'Booth not found');
-
-                // Evaluate the cutoff after any wait for the physical booth.
-                const now = new Date();
-                const decision = await vendorBookingDecision(tx, eventId, userId, now);
-                if (decision === 'BOOKING_NOT_OPEN') {
-                    throw new AppError(409, decision, 'Booth booking is not open for this event');
-                }
-                if (decision) throw new AppError(403, decision, 'Your shop category is not eligible for this event');
-
-                const booth = await tx.booths.findFirst({
-                    where: { id: boothId, ...vendorBookableBooth(now) },
-                    select: {
-                        id: true, status: true, held_by_application_id: true,
-                        held_by_application_relation: { select: { event_id: true, booth_id: true } },
-                        booth_type_relation: { select: { event_id: true } },
-                        zone_relation: { select: { event_id: true } },
-                    },
-                });
-                const held = booth?.held_by_application_relation;
-                if (!booth || booth.booth_type_relation.event_id !== eventId
-                    || (booth.zone_relation && booth.zone_relation.event_id !== eventId)
-                    || (held && (held.event_id !== eventId || held.booth_id !== boothId))) {
-                    throw new AppError(409, 'BOOTH_UNAVAILABLE', 'Booth is no longer available');
+                if (booth.status === 'PAYMENT_HOLD') {
+                    const previous = await lockApplication(tx, booth.held_by_application_id);
+                    if (!previous || (await finishVendorHold(tx, previous, booth)).outcome !== 'EXPIRED') {
+                        throw unavailableBooth();
+                    }
+                    now = new Date();
+                    await recheckBooking(now);
                 }
 
-                // Release expired hold if there was one
-                if (
-                    booth.status === 'PAYMENT_HOLD' &&
-                    booth.held_by_application_id
-                ) {
-                    await tx.vendor_applications.updateMany({
-                        where: {
-                            id: booth.held_by_application_id,
-                            status: 'PENDING_PAYMENT',
-                        },
-                        data: {
-                            status: 'PAYMENT_EXPIRED',
-                            updated_at: now,
-                        },
-                    });
-
-                    await tx.payments.updateMany({
-                        where: {
-                            vendor_application_id: booth.held_by_application_id,
-                            status: 'PENDING',
-                        },
-                        data: {
-                            status: 'EXPIRED',
-                            updated_at: now,
-                        },
-                    });
-
-                    await tx.booths.update({
-                        where: { id: booth.id },
-                        data: {
-                            held_by_application_id: null,
-                            hold_expires_at: null,
-                        },
-                    });
-                }
-
-                const holdExpiresAt = calculateHoldExpiresAt(now, event);
-                if (holdExpiresAt <= now) {
-                    throw new AppError(
-                        409,
-                        'BOOKING_NOT_OPEN',
-                        'Booth booking window has ended',
-                    );
-                }
+                const holdExpiresAt = reservationDeadline(now, event.booth_booking_end_at, event.start_at);
+                if (holdExpiresAt <= now) throw new AppError(409, 'BOOKING_NOT_OPEN', 'Booth booking window has ended');
 
                 const created = await tx.vendor_applications.create({
                     data: {
                         event_id: eventId,
-                        vendor_profile_id: vendorProfile.id,
+                        vendor_profile_id: vendor.id,
                         booth_id: boothId,
                         status: 'PENDING_PAYMENT',
+                        amount_snapshot: type.price,
+                        reservation_expires_at: holdExpiresAt,
+                        created_at: now,
+                        updated_at: now,
                         application_message: body.applicationMessage ?? null,
                     },
                 });
 
-                await tx.booths.update({
-                    where: { id: boothId },
+                const held = await tx.booths.updateMany({
+                    where: { id: boothId, event_id: eventId, status: 'AVAILABLE', held_by_application_id: null },
                     data: {
                         status: 'PAYMENT_HOLD',
                         held_by_application_id: created.id,
@@ -466,6 +432,7 @@ export function createVendorApplicationsService({ prisma }) {
                         updated_at: now,
                     },
                 });
+                if (held.count !== 1) throw unavailableBooth();
 
                 const fullApp = await tx.vendor_applications.findUnique({
                     where: { id: created.id },
@@ -531,109 +498,27 @@ export function createVendorApplicationsService({ prisma }) {
             path: `/api/vendor-applications/${applicationId}/cancel`,
             key: idempotencyKey,
             body: {},
-            execute: async (tx) => {
-                const now = new Date();
-                const appId = BigInt(applicationId);
+            authorizeReplay: tx => verifyApplicationOwner(tx, userId, applicationId),
+            execute: async tx => {
+                const state = await lockVendorParent(tx, BigInt(applicationId), BigInt(userId));
+                if (!state) throw applicationNotFound();
+                const { app, booth } = state;
 
-                const [lockedApp] = await tx.$queryRaw`
-                    SELECT id
-                    FROM vendor_applications
-                    WHERE id = ${appId}
-                    FOR UPDATE
-                `;
-
-                if (!lockedApp) {
-                    throw new AppError(404, 'APPLICATION_NOT_FOUND', 'Application not found');
+                if (app.status === 'PAYMENT_EXPIRED') {
+                    throw new AppError(409, 'RESERVATION_EXPIRED', 'Reservation has already expired');
+                }
+                if (app.status !== 'CANCELLED') {
+                    const result = await finishVendorHold(tx, app, booth, { cancel: true });
+                    if (result.outcome === 'DEADLINE_PASSED') {
+                        throw new AppError(409, 'RESERVATION_EXPIRED', 'Reservation has already expired');
+                    }
+                    if (result.outcome !== 'CANCELLED') {
+                        throw new AppError(409, 'INVALID_STATE', 'Application cannot be safely cancelled');
+                    }
                 }
 
-                const app = await tx.vendor_applications.findUnique({
-                    where: { id: appId },
-                    select: applicationSelect,
-                });
-
-                if (app.vendor_profile_relation.user_id !== BigInt(userId)) {
-                    throw new AppError(404, 'APPLICATION_NOT_FOUND', 'Application not found');
-                }
-
-                if (app.status === 'CANCELLED') {
-                    return {
-                        status: 200,
-                        body: { data: formatApplicationDto(app, now) },
-                    };
-                }
-
-                if (app.status !== 'PENDING_PAYMENT') {
-                    throw new AppError(
-                        409,
-                        'INVALID_STATE',
-                        'Application cannot be cancelled in its current state',
-                    );
-                }
-
-                const paidPayment = await tx.payments.findFirst({
-                    where: { vendor_application_id: appId, status: 'PAID' },
-                    select: { id: true },
-                });
-
-                if (paidPayment) {
-                    throw new AppError(
-                        409,
-                        'INVALID_STATE',
-                        'Application has already been paid',
-                    );
-                }
-
-                const heldBooth = app.booths_held_by_application_id_back;
-                if (!heldBooth || !heldBooth.hold_expires_at || heldBooth.hold_expires_at <= now) {
-                    throw new AppError(
-                        409,
-                        'RESERVATION_EXPIRED',
-                        'Reservation has already expired',
-                    );
-                }
-
-                await tx.vendor_applications.update({
-                    where: { id: appId },
-                    data: {
-                        status: 'CANCELLED',
-                        cancelled_at: now,
-                        updated_at: now,
-                    },
-                });
-
-                await tx.payments.updateMany({
-                    where: {
-                        vendor_application_id: appId,
-                        status: 'PENDING',
-                    },
-                    data: {
-                        status: 'CANCELLED',
-                        updated_at: now,
-                    },
-                });
-
-                await tx.booths.updateMany({
-                    where: {
-                        id: app.booth_id,
-                        held_by_application_id: appId,
-                    },
-                    data: {
-                        status: 'AVAILABLE',
-                        held_by_application_id: null,
-                        hold_expires_at: null,
-                        updated_at: now,
-                    },
-                });
-
-                const updated = await tx.vendor_applications.findUnique({
-                    where: { id: appId },
-                    select: applicationSelect,
-                });
-
-                return {
-                    status: 200,
-                    body: { data: formatApplicationDto(updated, now) },
-                };
+                const result = await tx.vendor_applications.findUnique({ where: { id: app.id }, select: applicationSelect });
+                return { status: 200, body: { data: formatApplicationDto(result) } };
             },
         });
     }

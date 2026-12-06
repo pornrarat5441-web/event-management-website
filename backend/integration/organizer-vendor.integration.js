@@ -91,9 +91,9 @@ const publish = (event, token = ownerToken, key = randomUUID(), body = {}) => ap
 const allow = (event, entry = category) => prisma.event_allowed_vendor_categories.create({
     data: { event_id: event.id, vendor_category_id: entry.id },
 });
-const application = (event, booth, status = 'CONFIRMED') => prisma.vendor_applications.create({
-    data: { event_id: event.id, booth_id: booth.id, vendor_profile_id: vendor.id, status, organizer_note: 'private-note-fixture' },
-});
+const application = (event, booth, status = 'CONFIRMED') => fixtures.vendorApplication(
+    event, vendor, booth, { status, organizer_note: 'private-note-fixture' },
+);
 const apply = (event, booth, key = randomUUID()) => api('/api/vendor-applications', {
     method: 'POST', token: vendorToken, key, body: { eventId: String(event.id), boothId: String(booth.id) },
 });
@@ -524,8 +524,10 @@ it('projects expired holds without mutation and reuses only a correctly linked u
     const event = await fixtures.event(owner, { status: 'VENDOR_OPEN' });
     const booth = await fixtures.booth(event);
     await allow(event);
-    const old = await application(event, booth, 'PENDING_PAYMENT');
     const expiry = new Date(Date.now() - 5000);
+    const old = await fixtures.vendorApplication(event, vendor, booth, {
+        status: 'PENDING_PAYMENT', created_at: new Date(+expiry - 600_000), reservation_expires_at: expiry,
+    });
     await prisma.booths.update({
         where: { id: booth.id },
         data: { status: 'PAYMENT_HOLD', held_by_application_id: old.id, hold_expires_at: expiry },

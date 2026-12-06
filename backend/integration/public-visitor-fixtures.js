@@ -95,6 +95,16 @@ export function createPublicVisitorFixtures(prisma, passwordHash) {
         return row;
     }
 
+    function vendorApplication(event, profile, booth, values = {}) {
+        const createdAt = values.created_at ?? new Date();
+        return prisma.vendor_applications.create({ data: {
+            event_id: event.id, vendor_profile_id: profile.id, booth_id: booth.id,
+            created_at: createdAt, amount_snapshot: '100.00',
+            reservation_expires_at: new Date(+createdAt + 15 * 60_000),
+            ...values,
+        } });
+    }
+
     async function cleanup() {
         const users = { in: userIds };
         const events = { in: eventIds };
@@ -106,6 +116,15 @@ export function createPublicVisitorFixtures(prisma, passwordHash) {
             await tx.favorites.deleteMany({ where: { user_id: users } });
             await tx.tickets.deleteMany({ where: { event_id: events } });
             const eventPayment = { OR: [{ ticket_order_relation: { event_id: events } }, { vendor_application_relation: { event_id: events } }] };
+            const applications = await tx.vendor_applications.findMany({ where: { event_id: events }, select: { id: true } });
+            const orders = await tx.ticket_orders.findMany({ where: { event_id: events }, select: { id: true } });
+            const payments = await tx.payments.findMany({ where: eventPayment, select: { id: true } });
+            await tx.reservation_exceptions.deleteMany({ where: { OR: [
+                { resource_type: 'BOOTH', resource_id: { in: boothIds } },
+                { resource_type: 'VENDOR_APPLICATION', resource_id: { in: applications.map(row => row.id) } },
+                { resource_type: 'TICKET_ORDER', resource_id: { in: orders.map(row => row.id) } },
+                { resource_type: 'PAYMENT', resource_id: { in: payments.map(row => row.id) } },
+            ] } });
             await tx.refunds.deleteMany({ where: { payment_relation: eventPayment } });
             await tx.payments.deleteMany({ where: eventPayment });
             await tx.ticket_order_items.deleteMany({ where: { order_relation: { event_id: events } } });
@@ -130,5 +149,5 @@ export function createPublicVisitorFixtures(prisma, passwordHash) {
         });
     }
 
-    return { namespace, user, organizer, vendor, event, ticketType, category, vendorCategory, booth, cleanup };
+    return { namespace, user, organizer, vendor, event, ticketType, category, vendorCategory, booth, vendorApplication, cleanup };
 }

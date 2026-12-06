@@ -325,12 +325,8 @@ describe('Public discovery and favorites on PostgreSQL', () => {
         const pending = await fixtures.vendor(await fixtures.user('VENDOR'));
         for (const [index, profile] of [confirmed, pending].entries()) {
             const booth = await fixtures.booth(event, `B${index}`);
-            await prisma.vendor_applications.create({
-                data: {
-                    event_id: event.id, vendor_profile_id: profile.id, booth_id: booth.id,
-                    status: index === 0 ? 'CONFIRMED' : 'PENDING_PAYMENT',
-                    organizer_note: 'private-fixture',
-                },
+            await fixtures.vendorApplication(event, profile, booth, {
+                status: index === 0 ? 'CONFIRMED' : 'PENDING_PAYMENT', organizer_note: 'private-fixture',
             });
         }
         await prisma.vendor_products.createMany({
@@ -627,14 +623,11 @@ describe('Visitor booking transactions on PostgreSQL', () => {
             },
         });
         let competing;
-        await whileRowLocked(
-            tx => tx.$queryRaw`SELECT id FROM ticket_orders WHERE id = ${orderId} FOR UPDATE`,
-            async () => {
-                competing = Promise.allSettled([cancel(orderId, first, key), cancel(orderId)]);
-                await waitForRowLocks('ticket_orders', 2);
-                await expect(cancel(orderId, first, key)).rejects.toMatchObject({ code: 'REQUEST_IN_PROGRESS' });
-            },
-        );
+        await lockEvent(event, async () => {
+            competing = Promise.allSettled([cancel(orderId, first, key), cancel(orderId)]);
+            await waitForRowLocks('events', 2);
+            await expect(cancel(orderId, first, key)).rejects.toMatchObject({ code: 'REQUEST_IN_PROGRESS' });
+        });
         const results = await competing;
         expect(results.map(result => result.status)).toEqual(['fulfilled', 'fulfilled']);
         const [firstCancellation, secondCancellation] = results.map(result => result.value.body.data);

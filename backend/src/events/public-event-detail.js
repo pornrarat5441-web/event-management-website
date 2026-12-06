@@ -1,5 +1,5 @@
 import { AppError } from '../utils/app-error.js';
-import { findMalformedBoothIds, vendorBookableBooth, vendorBookingDecision } from './vendor-booking-eligibility.js';
+import { findMalformedBoothIds, findUnsafeHoldIds, vendorBookableBooth, vendorBookingDecision } from './vendor-booking-eligibility.js';
 //ไฟล์นี้เตรียมฟังก์ชันสำหรับ API สอง Endpoint
 // Method	Endpoint	                  หน้าที่
 // GET	    /api/events/:eventId	      ดึงรายละเอียดจาก Event ID
@@ -140,15 +140,9 @@ export function createDetailMethods({
 
     async function read(key, includeShops, user) {
         const now = new Date();
-        const available = user?.role === 'VENDOR' ? vendorBookableBooth(now, await findMalformedBoothIds(prisma, key)) : {
-            OR: [
-                { status: 'AVAILABLE' },
-                {
-                    status: 'PAYMENT_HOLD',
-                    hold_expires_at: { lte: now }
-                },
-            ]
-        };
+        const unusable = await findUnsafeHoldIds(prisma, key);
+        if (user?.role === 'VENDOR') unusable.push(...await findMalformedBoothIds(prisma, key));
+        const available = vendorBookableBooth(now, unusable, { paid: user?.role === 'VENDOR' });
 
         const e = await prisma.events.findFirst({
             where: {

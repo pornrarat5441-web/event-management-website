@@ -12,7 +12,7 @@ function generatePaymentNo(now) {
 }
 
 function buildPromptPayPayload(paymentNo, amount) {
-    return `PROMPTPAY|EVENTHUB|${paymentNo}|THB|${Number(amount).toFixed(2)}`;
+    return `PROMPTPAY|EVENTHUB|${paymentNo}|THB|${amount.toFixed(2)}`;
 }
 
 function formatRefundDto(refund) {
@@ -33,6 +33,7 @@ function formatRefundDto(refund) {
 export function formatPaymentDto(payment, now = new Date(), { hideQr = false } = {}) {
     const isExpired =
         payment.status === 'PENDING' &&
+        !payment.paid_at && payment.provider_reference == null &&
         payment.qr_expires_at &&
         payment.qr_expires_at <= now;
 
@@ -73,6 +74,7 @@ const paymentSelect = {
     payer_user_id: true,
     amount: true,
     method: true,
+    provider_reference: true,
     status: true,
     qr_payload: true,
     qr_expires_at: true,
@@ -133,12 +135,9 @@ export function createPaymentsService({ prisma }) {
                             id: true,
                             status: true,
                             paid_at: true,
+                            amount_snapshot: true,
+                            reservation_expires_at: true,
                             vendor_profile_relation: { select: { user_id: true } },
-                            booth_relation: {
-                                select: {
-                                    booth_type_relation: { select: { price: true } },
-                                },
-                            },
                             booths_held_by_application_id_back: {
                                 select: { hold_expires_at: true },
                             },
@@ -168,13 +167,13 @@ export function createPaymentsService({ prisma }) {
                     }
 
                     const deadline = app.booths_held_by_application_id_back?.hold_expires_at ?? null;
-                    if (!deadline || deadline <= now) {
+                    if (!deadline || deadline <= now || +deadline !== +app.reservation_expires_at) {
                         throw new AppError(409, 'RESERVATION_EXPIRED', 'Booth reservation has expired');
                     }
 
-                    const amount = Number(app.booth_relation.booth_type_relation.price);
-                    if (amount <= 0) {
-                        throw new AppError(409, 'PAYMENT_NOT_REQUIRED', 'No payment required');
+                    const amount = app.amount_snapshot;
+                    if (!amount?.gt(0)) {
+                        throw new AppError(409, 'INVALID_STATE', 'The authoritative reservation amount is unavailable');
                     }
 
                     // Reuse active PENDING payment if QR is still valid
@@ -252,8 +251,8 @@ export function createPaymentsService({ prisma }) {
                     throw new AppError(404, 'ORDER_NOT_FOUND', 'Ticket order not found');
                 }
 
-                const amount = Number(order.total_amount);
-                if (amount <= 0) {
+                const amount = order.total_amount;
+                if (!amount.gt(0)) {
                     throw new AppError(409, 'PAYMENT_NOT_REQUIRED', 'Free ticket does not require payment');
                 }
 

@@ -416,6 +416,7 @@ model booths {
   @@index([event_id])
   @@index([status])
   @@index([held_by_application_id])
+  @@index([status, hold_expires_at, id])
 }
 
 model vendor_products {
@@ -447,6 +448,8 @@ model vendor_applications {
   approved_at         DateTime?                 @db.Timestamp(6)
   rejected_at         DateTime?                 @db.Timestamp(6)
   cancelled_at        DateTime?                 @db.Timestamp(6)
+  amount_snapshot       Decimal?                 @db.Decimal(12, 2)
+  reservation_expires_at DateTime?                @db.Timestamp(6)
   updated_at          DateTime                  @default(now()) @db.Timestamp(6)
 
   booths_held_by_application_id_back               booths?         @relation("booths_held_by_application_id")
@@ -461,6 +464,7 @@ model vendor_applications {
   @@index([booth_id])
   @@index([status])
   @@index([event_id, vendor_profile_id])
+  @@index([status, reservation_expires_at, id])
 }
 
 model ticket_types {
@@ -504,6 +508,7 @@ model ticket_orders {
   @@index([user_id])
   @@index([event_id])
   @@index([status])
+  @@index([status, payment_due_at, id])
 }
 
 model ticket_order_items {
@@ -572,6 +577,7 @@ model payments {
   @@index([ticket_order_id])
   @@index([payer_user_id])
   @@index([status])
+  @@index([status, qr_expires_at, id])
 }
 
 model refunds {
@@ -694,4 +700,15 @@ model idempotency_keys {
 
   @@unique([user_id, http_method, request_path, idempotency_key])
   @@index([expires_at])
+}
+model reservation_exceptions {
+  resource_type    String    @db.VarChar(24)
+  resource_id      BigInt
+  reason           String    @db.VarChar(48)
+  detected_at      DateTime  @default(now()) @db.Timestamp(6)
+  last_detected_at DateTime  @default(now()) @db.Timestamp(6)
+  resolved_at      DateTime? @db.Timestamp(6)
+  details          Json
+
+  @@id([resource_type, resource_id, reason])
 }

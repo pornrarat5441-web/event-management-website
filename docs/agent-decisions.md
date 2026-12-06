@@ -34,10 +34,24 @@
 | C18 | Organizer อ่านโปรไฟล์และข้อมูลของงานที่ได้รับมอบหมาย รวม booths, categories, tickets, applications และ floor plan. การเปลี่ยนสถานะที่อนุมัติใน M3 คือ publish จาก DRAFT/VENDOR_OPEN เท่านั้น ผ่าน dedicated owner-scoped idempotent action; repeat รักษา `publishedAt` | T11/T28–31/T49. ข้อกำหนด Event/Inventory CRUD และ open/unpublish/cancel แบบทั่วไปเดิมเป็น Out of scope. Review/financial actions ไป M6 และ check-in/analytics ไป M7 |
 | C11 | Vendor จองได้หลายบูธในงานเดียว แอปพลิเคชันหนึ่งรายการอ้างถึงบูธเดียว และแต่ละบูธมี reservation ที่มีผลได้หนึ่งรายการ. จองใหม่ได้เมื่อ hold ที่ไม่ชำระสิ้นสุดและบูธพร้อม หรือ refund เสร็จพร้อมปล่อยบูธ; เก็บ record เดิม | T32–35 เฉพาะ behavior ที่ตรวจใน M3. Persisted expiry, matching release, price snapshot และ cross-domain locking อยู่ใน M4–M5 |
 
+## มติที่เจ้าของอนุมัติสำหรับ M4
+
+อนุมัติ 6 ธันวาคม 2026 (Asia/Bangkok) จาก M3 checkpoint `542f80e9015d877cd03f9865a67b0de3bfddcd5d`.
+
+| ID | ข้อกำหนด |
+| --- | --- |
+| D01 | คำนวณเวลาด้วย server clock หลังได้ locks. Paid ticket ใช้ค่าต่ำสุดของเวลาเริ่มถือสิทธิ์ +15 นาที เวลาปิดขายงาน/ประเภท และเวลาเริ่มงาน. Vendor ใช้ +15 นาที เวลาปิดจองบูธ และเวลาเริ่มงาน. ขอบปิดเป็น exclusive และคำขอซ้ำไม่ต่อเวลา. Free ticket ออกในธุรกรรมเดิม |
+| D02 | Persist EXPIRED สำหรับ order และ payment attempts ที่ยังไม่ชำระ และ PAYMENT_EXPIRED สำหรับใบสมัครที่ hold หมดเวลา พร้อมคืนบูธที่ตรงเงื่อนไข. เมื่อ deadline ของ payment attempt ถึงก่อน reservation ให้ปรับเฉพาะ attempt. GET ยังคง read-only และแสดง effective expiry แม้ worker ยังไม่ทำงาน |
+| D03 | คืนบูธจาก PAYMENT_HOLD ต่อเมื่อ event, booth, application และ deadline ตรงกัน รวมทั้งตรวจหลักฐานการชำระก่อนเขียน. ตรวจจำนวนแถวที่ update และถ้า release ไม่สำเร็จให้ rollback. Stale retry ต้องรักษา hold ใหม่ |
+| D04 | เก็บราคา Decimal ของบูธเป็น immutable snapshot จากแถวราคาที่ล็อกภายในธุรกรรม. JSON ยังใช้ number สำหรับราคาที่รู้จริง และทุก historical read ใช้ snapshot. Ticket snapshots เดิมคงเป็นแหล่งข้อมูลหลัก |
+| D05 | ข้อมูลเก่าที่ไม่มี snapshot คืน null โดยไม่ใช้ราคาปัจจุบันแทน. Order ไม่มี deadline ถือว่าใช้สิทธิ์ไม่ได้และ persist expiry ได้เมื่อพิสูจน์ว่า unpaid และยังไม่ได้ออกตั๋ว. กรณีหลักฐานขัดแย้งต้องเก็บ reconciliation exception แบบ deduplicated และรักษาทรัพยากรที่ยังพิสูจน์ไม่ได้ |
+| C19 | ย้าย Vendor runtime consumers ไปยัง canonical owner-scoped list/detail/cancel, ใช้ server pagination/filters และคง compatibility route พร้อมแจ้ง deprecation. การถอด route ต้องได้รับอนุมัติแยก |
+| D06 | ใช้ canonical lock order และ shared idempotency พร้อม recheck หลังล็อก. การเริ่มและยืนยันการชำระยัง 503 และ payment read คืน `qrPayload: null`. C09/C13 และการใช้ trusted provider เป็น scope ของ M5/M6 |
+
 ## กติกาธุรกิจที่รอยืนยัน
 
 | ID | นโยบายที่รอเจ้าของ | ช่วงที่ต้องตัดสิน |
 | --- | --- | --- |
 | C09 / C13 | Trusted sandbox model, currency/exact amount, late captures, refund/release/payout/cancellation/fees | M4–M6 (T35–45) |
 | C12 | QR validity window, check-in states, scan method/attendee fields | M7 (T46–47) |
-| C07 / C14 / C16 / C19 | Pagination และ legacy Vendor list migration, analytics/contact scope, deployment/SMTP | ดูข้อเสนอและ affected test IDs ใน M0 audit |
+| C07 / C14 / C16 | Endpoint-specific pagination, analytics/contact scope และ deployment/SMTP | ดูข้อเสนอและ affected test IDs ใน M0 audit |

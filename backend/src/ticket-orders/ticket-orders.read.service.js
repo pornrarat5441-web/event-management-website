@@ -72,6 +72,8 @@ const orderSelect = {
         select: {
             id: true,
             status: true,
+            paid_at: true,
+            provider_reference: true,
             qr_expires_at: true,
         },
     },
@@ -123,7 +125,7 @@ function toOrderResponse(order, now) {
         );
     const status = getOrderStatus(order, now);
     const payment = getPayment(order.payments_ticket_order_id_back);
-    const paymentExpired = payment?.status === 'PENDING' && (
+    const paymentExpired = payment?.status === 'PENDING' && !payment.paid_at && payment.provider_reference == null && (
         status === 'EXPIRED' || (payment.qr_expires_at && payment.qr_expires_at <= now)
     );
 

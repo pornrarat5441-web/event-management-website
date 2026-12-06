@@ -1,4 +1,5 @@
 import { AppError } from '../utils/app-error.js';
+import { orderEvidence, pendingTicketCapacity } from '../reservations/reservation-state.js';
 
 import {
     publicVisibility,
@@ -110,14 +111,7 @@ async function checkBooking(
 
             OR: [
                 { status: { in: ['CONFIRMED', 'REFUNDED'] } },
-                { paid_at: { not: null } },
-                {
-                    payments_ticket_order_id_back: {
-                        some: {
-                            OR: [{ status: 'PAID' }, { paid_at: { not: null } }],
-                        },
-                    },
-                },
+                ...orderEvidence.OR,
             ],
         },
 
@@ -191,7 +185,7 @@ async function checkBooking(
                         status: 'CONFIRMED',
                     },
 
-                    pending,
+                    pendingTicketCapacity(now),
                 ],
             },
         },

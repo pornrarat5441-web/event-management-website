@@ -1,5 +1,32 @@
 # EventHub Agent Progress
 
+## M4 — Reservation & Expiration
+
+เริ่มต่อบน `feat/agent-final-integration` ที่ M3 checkpoint `542f80e9015d877cd03f9865a67b0de3bfddcd5d`. ตอนกู้สถานะมี 9 tracked changes, 7 untracked files และ index ว่าง. GitHub heads ทั้ง 10 ตรงกับ cached refs, `main` อยู่ที่ `8835884`. เก็บ partial changes ทั้งหมดไว้และตรวจ call sites ของ cancellation/expiry ก่อนแก้.
+
+### สถานะตอนรับช่วง M4
+
+| Slice | สถานะที่พบ | หลักฐานหรือขั้นต่อ |
+| --- | --- | --- |
+| M4.0 มติเจ้าของ | Complete and verified | D01–D06 และ C19 อยู่ใน agent-decisions.md แล้ว |
+| M4.1 Lock graph | Implemented but not verified | มี architecture audit และ lock helpers ต้องรัน overlap จริง |
+| M4.2 Schema/snapshot | Implemented but not verified | มี migration ใหม่, trigger และ exception model ต้องทดสอบ fresh/upgrade |
+| M4.3–M4.4 Vendor reservation/cancel | Partially implemented | ใช้ transition ร่วมแล้ว ต้องตรวจ advisory/hold, price, rollback และ concurrency |
+| M4.5 Ticket expiry | Partially implemented | transition และ capacity read มีแล้ว ต้องตรวจ cancellation regression และ worker |
+| M4.6 Vendor/payment expiry | Partially implemented | transaction service มีแล้ว ต้องตรวจ linkage, unsafe evidence และ expired attempts |
+| M4.7 Worker/reconciliation | Partially implemented | มี scheduling และ candidate service ที่ยังไม่ผูก server lifecycle |
+| M4.8 Canonical migration | Partially implemented | DTO/legacy headers มีแล้ว หน้า Vendor ทั้งสามยังเรียก legacy client |
+| M4.9–M4.11 Verification/checkpoint | Missing implementation | ต้องปรับ fixtures ให้เข้ากับ snapshot trigger แล้วรัน PostgreSQL, Chrome และ lint/build |
+
+ไฟล์ใหม่ที่กู้ได้คือ migration `20261206021500_reservation_integrity`, `backend/src/reservations/{reservation-locks,reservation-state,reservation-transitions,reservation-expiration.service,reservation-worker}.js` และ [reservation-architecture.md](reservation-architecture.md). เริ่มจากตรวจ migration/ordinary regression และรวม worker เข้ากับ lifecycle ก่อนทดสอบชุด M4.
+
+### Checkpoint การกู้และ migration
+
+- `npm_config_cache=/private/tmp/eventhub-m0.5bmL8y/npm-cache bash backend/integration/run-local-m2.sh integration` รอบกู้ครั้งแรก validate/generate/deploy/status/diff ผ่านกับ migrations ทั้ง 4 รายการ. Ordinary tests ออก 1 เพราะ doubles ของ cancellation ยังสะท้อน lock graph เดิม (290 ผ่าน, 8 failed). ปรับ mock ให้ตรวจ Event → Order → Payment และเพิ่มการตรวจ issued ticket ใน transaction.
+- `NODE_OPTIONS=--trace-deprecation npm_config_cache=/private/tmp/eventhub-m0.5bmL8y/npm-cache bash backend/integration/run-local-m2.sh integration` ต่อมาผ่าน 298 ordinary tests และ 61 PostgreSQL tests. เก็บ migration กับ Backend ที่เขียน snapshot ใน commit เดียวกันเพื่อให้ trigger และ application ใช้งานคู่กันได้ทุก checkpoint.
+- `EVENTHUB_M2_PG_PORT=55567 npm_config_cache=/private/tmp/eventhub-m0.5bmL8y/npm-cache bash backend/integration/run-local-m2.sh upgrade` ออก 0. Deploy สาม migrations ของ M3, ใส่ synthetic legacy application/payment, deploy migration M4 แล้วตรวจ IDs, FKs, historical amount, legacy null, indexes, trigger และการปฏิเสธ snapshot ที่ผิด. Prisma diff ว่างทั้ง fresh และหลังอัปเกรด.
+- Backend slice ผ่าน ordinary tests 298 และ PostgreSQL 68 (M4 ใหม่ 19) พร้อม backend lint. เก็บข้อจำกัด rollout, lock graph, worker config, reconciliation และ `pg` warning ใน [reservation-architecture.md](reservation-architecture.md). Checkpoint ถัดไปทบทวน canonical Vendor pages, Chrome evidence และเอกสารทั้งหมด.
+
 ## M3 — Organizer Setup & Vendor Features
 
 วันที่ 6 ธันวาคม 2026 (Asia/Bangkok). M3 ผ่าน exit gate ในขอบเขต Organizer Setup & Vendor Features และหยุดที่ checkpoint. เริ่มจาก M2 documentation checkpoint `f4189367245750a5cbf3ff47b2398d5d357c7c37` ซึ่งมี implementation `85184f80657546600f1e4739dfbc1eafac796980`. Branch `feat/agent-final-integration` สะอาดก่อนเริ่ม. GitHub heads ทั้ง 10 รายการตรงกับ cached refs ทั้งก่อนเริ่มและก่อนปิด checkpoint โดย `main` ยังอยู่ที่ `8835884a5fbd0f9f8f0be8e21f0135825c4faab6`. ไม่มี ref ใหม่จาก Developer B หรือ Gemini ให้ integrate. Implementation commits คือ Backend `9b67fcf5fc18d8690911a5d1e676c40c7885d830` และ UI/Chrome `a4756343779b832b0fcf13b42980609e1599a8a5`. ใช้ `git log -1 -- docs/agent-progress.md` ดู SHA ของ documentation checkpoint.

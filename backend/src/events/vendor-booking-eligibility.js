@@ -1,4 +1,5 @@
 import { Prisma } from '../generated/prisma/index.js';
+import { paymentEvidence } from '../reservations/reservation-state.js';
 
 export async function findMalformedBoothIds(db, event = {}) {
     const eventFilter = event.id !== undefined ? Prisma.sql`AND b.event_id = ${event.id}`
@@ -11,6 +12,26 @@ export async function findMalformedBoothIds(db, event = {}) {
         LEFT JOIN vendor_applications a ON a.id = b.held_by_application_id
         WHERE (t.event_id <> b.event_id OR z.event_id <> b.event_id
                OR a.event_id <> b.event_id OR a.booth_id <> b.id)
+        ${eventFilter}
+    `;
+    return rows.map(row => row.id);
+}
+
+export async function findUnsafeHoldIds(db, { id, slug } = {}) {
+    const eventFilter = id !== undefined ? Prisma.sql`AND b.event_id = ${id}`
+        : slug !== undefined ? Prisma.sql`AND e.slug = ${slug}` : Prisma.empty;
+    const rows = await db.$queryRaw`
+        SELECT b.id FROM booths b JOIN events e ON e.id = b.event_id
+        LEFT JOIN vendor_applications a ON a.id = b.held_by_application_id
+        LEFT JOIN vendor_profiles v ON v.id = a.vendor_profile_id
+        WHERE b.status = 'PAYMENT_HOLD' AND (
+            a.id IS NULL OR b.hold_expires_at IS NULL OR b.hold_expires_at <= a.created_at
+            OR b.hold_expires_at > a.created_at + INTERVAL '15 minutes'
+            OR (a.reservation_expires_at IS NOT NULL AND b.hold_expires_at <> a.reservation_expires_at)
+            OR EXISTS (SELECT 1 FROM payments p WHERE p.vendor_application_id = a.id AND (
+                p.ticket_order_id IS NOT NULL OR p.payer_user_id <> v.user_id
+                OR (a.amount_snapshot IS NOT NULL AND p.amount <> a.amount_snapshot)))
+        )
         ${eventFilter}
     `;
     return rows.map(row => row.id);
@@ -42,12 +63,10 @@ export function vendorCategoryMatch(userId) {
     };
 }
 
-const paidAttempt = { OR: [{ status: 'PAID' }, { paid_at: { not: null } }] };
-
-export function vendorBookableBooth(now, invalidIds = []) {
+export function vendorBookableBooth(now, invalidIds = [], { paid = true } = {}) {
     return {
         ...(invalidIds.length && { id: { notIn: invalidIds } }),
-        booth_type_relation: { price: { gt: 0 } },
+        ...(paid && { booth_type_relation: { price: { gt: 0 } } }),
         OR: [
             { status: 'AVAILABLE', held_by_application_id: null },
             {
@@ -56,7 +75,10 @@ export function vendorBookableBooth(now, invalidIds = []) {
                 held_by_application_relation: {
                     status: 'PENDING_PAYMENT',
                     paid_at: null,
-                    payments_vendor_application_id_back: { none: paidAttempt },
+                    reviewed_at: null,
+                    approved_at: null,
+                    rejected_at: null,
+                    payments_vendor_application_id_back: { none: paymentEvidence },
                 },
             },
         ],
@@ -68,14 +90,15 @@ export function vendorBookableBooth(now, invalidIds = []) {
                         status: 'PENDING_PAYMENT',
                         OR: [
                             { paid_at: { not: null } },
-                            { payments_vendor_application_id_back: { some: paidAttempt } },
+                            { payments_vendor_application_id_back: { some: paymentEvidence } },
+                            { reservation_expires_at: { gt: now } },
                             { booths_held_by_application_id_back: { hold_expires_at: { gt: now } } },
                         ],
                     },
                     {
                         status: 'REJECTED',
                         payments_vendor_application_id_back: {
-                            some: { AND: [paidAttempt, { refunds_payment_id_back: { none: { status: 'COMPLETED' } } }] },
+                            some: { AND: [paymentEvidence, { refunds_payment_id_back: { none: { status: 'COMPLETED' } } }] },
                         },
                     },
                 ],

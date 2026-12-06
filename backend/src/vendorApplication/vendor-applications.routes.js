@@ -39,6 +39,8 @@ export function createVendorApplicationsRouter({
         requireVendor,
         async (req, res) => {
             res.setHeader('Cache-Control', 'no-store');
+            res.setHeader('Deprecation', '@1796518800');
+            res.setHeader('Link', '</api/me/vendor-applications>; rel="successor-version"');
             const applications = await vendorApplicationsService.listMyApplications(
                 req.auth.user.id,
             );

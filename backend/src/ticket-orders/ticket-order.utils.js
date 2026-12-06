@@ -3,9 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { AppError } from '../utils/app-error.js';
 
 
-// ระยะเวลาสูงสุดสำหรับชำระเงิน 15 นาที
-const PAYMENT_WINDOW_MS = 15 * 60 * 1000;
-
+import { reservationDeadline } from '../reservations/reservation-state.js';
 
 // สร้างเลขอ้างอิงคำสั่งซื้อ
 export function generateOrderNo() {
@@ -21,30 +19,7 @@ export function calculatePaymentDueAt(
     ticketType,
 ) {
 
-    const deadlines = [
-
-        new Date(
-            now.getTime() + PAYMENT_WINDOW_MS,
-        ),
-
-        event.start_at,
-
-        event.ticket_sale_end_at,
-
-        ticketType.sale_end_at,
-
-    ].filter(Boolean);
-
-
-    // ใช้เวลาที่มาถึงก่อนที่สุด
-    const dueAt = new Date(
-        Math.min(
-            ...deadlines.map(
-                (date) => date.getTime(),
-            ),
-        ),
-    );
-
+    const dueAt = reservationDeadline(now, event.start_at, event.ticket_sale_end_at, ticketType.sale_end_at);
 
     if (
         !Number.isFinite(dueAt.getTime()) ||

@@ -50,12 +50,9 @@ export async function createOrganizerVendorBrowserScenario(prisma) {
         const zone = await prisma.booth_zones.create({ data: { event_id: toPublish.id, name: 'โซนงานฝีมือ' } });
         await prisma.booths.update({ where: { id: booth.id }, data: { zone_id: zone.id } });
         await fixtures.ticketType(toPublish, { name: 'บัตรทดสอบสำหรับผู้จัดงาน', status: 'DRAFT' });
-        const application = await prisma.vendor_applications.create({
-            data: {
-                event_id: toPublish.id, vendor_profile_id: vendor.id, booth_id: occupied.id,
-                status: 'PAID_PENDING_REVIEW', application_message: 'ใบสมัครเก่าก่อนเปลี่ยนหมวดร้าน',
-                organizer_note: 'fixture note for owner only',
-            },
+        const application = await fixtures.vendorApplication(toPublish, vendor, occupied, {
+            status: 'PAID_PENDING_REVIEW', application_message: 'ใบสมัครเก่าก่อนเปลี่ยนหมวดร้าน',
+            organizer_note: 'fixture note for owner only',
         });
         await prisma.booths.update({
             where: { id: occupied.id },

@@ -139,7 +139,7 @@ export async function runIdempotent({
                 );
             }
 
-            await authorizeReplay?.(tx);
+            await authorizeReplay?.(tx, existing.response_body);
 
             // คืนผลลัพธ์เดิมโดยไม่สร้างรายการใหม่
             return {

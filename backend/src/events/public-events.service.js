@@ -3,7 +3,7 @@
 import { createDetailMethods } from './public-event-detail.js';
 import { listTicketTypes } from './public-ticket-types.js';
 import { listEventBooths } from './public-booths.js';
-import { findMalformedBoothIds, vendorBookableBooth, vendorBookingWindow, vendorCategoryMatch } from './vendor-booking-eligibility.js';
+import { findMalformedBoothIds, findUnsafeHoldIds, vendorBookableBooth, vendorBookingWindow, vendorCategoryMatch } from './vendor-booking-eligibility.js';
 const publicVisibility = {
     OR: [
         {
@@ -211,26 +211,13 @@ export function createPublicEventsService({ prisma }) {
 
         // นับบูธ AVAILABLE และบูธที่หมดเวลาถือไว้เพื่อชำระเงิน
         // ตอนจองจริงต้องตรวจสอบสถานะอีกครั้งใน Transaction
-        const publicAvailableBooth = {
-            OR: [
-                {
-                    status: 'AVAILABLE',
-                },
-                {
-                    status: 'PAYMENT_HOLD',
-                    hold_expires_at: {
-                        lte: now,
-                    },
-                },
-            ],
-        };
-
         const skip = (page - 1) * pageSize;
 
         // อ่านจำนวนทั้งหมดและรายการใน Transaction เดียวกัน
         return prisma.$transaction(async (tx) => {
-            const availableBooth = user?.role === 'VENDOR'
-                ? vendorBookableBooth(now, await findMalformedBoothIds(tx)) : publicAvailableBooth;
+            const unusable = await findUnsafeHoldIds(tx);
+            if (user?.role === 'VENDOR') unusable.push(...await findMalformedBoothIds(tx));
+            const availableBooth = vendorBookableBooth(now, unusable, { paid: user?.role === 'VENDOR' });
             const where = buildWhere(query, user, now, availableBooth);
             const totalItems = await tx.events.count({
                 where,

@@ -24,6 +24,8 @@ import { createVendorProfilesService } from './vendor-profiles/vendor-profiles.s
 import { createVendorProductsService } from './vendor-products/vendor-products.service.js';
 import { createVendorApplicationsService } from './vendorApplication/vendor-applications.service.js';
 import { createPaymentsService } from './payments/payments.service.js';
+import { createReservationExpirationService } from './reservations/reservation-expiration.service.js';
+import { createReservationWorker, reservationWorkerConfig } from './reservations/reservation-worker.js';
 
 
 const port = Number(process.env.PORT || 3000);
@@ -122,13 +124,43 @@ const app = createApp({
     paymentsService,
 });
 
-app.listen(port, 'localhost', (error) => {
+const workerConfig = reservationWorkerConfig();
+const expiration = createReservationExpirationService({ prisma, batchSize: workerConfig.batchSize });
+const worker = createReservationWorker({ sweep: expiration.sweep, intervalMs: workerConfig.intervalMs });
+let stopping = false;
+
+const server = app.listen(port, 'localhost', async error => {
     if (error) {
         console.error('Failed to start EventHub API:', error);
         process.exit(1);
     }
 
-    console.log(
-        `EventHub API: http://localhost:${port}`,
-    );
+    try {
+        await prisma.$queryRaw`SELECT 1`;
+        if (stopping) return;
+        if (workerConfig.enabled) worker.start();
+        console.log(`EventHub API: http://localhost:${port}`);
+    } catch {
+        console.error('EventHub database readiness check failed');
+        process.exitCode = 1;
+        await shutdown();
+    }
 });
+
+async function shutdown() {
+    if (stopping) return;
+    stopping = true;
+    const closed = new Promise(resolve => server.close(resolve));
+    await worker.stop();
+    await closed;
+    await prisma.$disconnect();
+}
+
+for (const signal of ['SIGINT', 'SIGTERM']) {
+    process.once(signal, () => {
+        shutdown().catch(() => {
+            console.error('EventHub shutdown failed');
+            process.exitCode = 1;
+        });
+    });
+}
