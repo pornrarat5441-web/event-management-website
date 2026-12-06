@@ -4,8 +4,8 @@ set -euo pipefail
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 mode=${1:-all}
 case "$mode" in
-    integration|browser|m3-browser|m4-browser|upgrade|all) ;;
-    *) printf 'Usage: %s [integration|browser|m3-browser|m4-browser|upgrade|all]\n' "$0" >&2; exit 2 ;;
+    integration|m4-integration|browser|m3-browser|m4-browser|upgrade|all) ;;
+    *) printf 'Usage: %s [integration|m4-integration|browser|m3-browser|m4-browser|upgrade|all]\n' "$0" >&2; exit 2 ;;
 esac
 
 run_dir=$(mktemp -d /tmp/eventhub-m2.XXXXXX)
@@ -80,7 +80,11 @@ if [ "$mode" = integration ] || [ "$mode" = all ]; then
     npx --no-install vitest run --config vitest.integration.config.js
 fi
 
-if [ "$mode" != integration ] && [ "$mode" != upgrade ]; then
+if [ "$mode" = m4-integration ]; then
+    npx --no-install vitest run --config vitest.integration.config.js integration/reservation-expiration.integration.js
+fi
+
+if [ "$mode" != integration ] && [ "$mode" != m4-integration ] && [ "$mode" != upgrade ]; then
     worker=false
     if [ "$mode" = m4-browser ]; then worker=true; fi
     NODE_ENV=test RESERVATION_WORKER_ENABLED="$worker" RESERVATION_SWEEP_INTERVAL_MS=300 PORT="$api_port" FRONTEND_URL="http://127.0.0.1:$browser_port" DATABASE_URL="$test_url" \

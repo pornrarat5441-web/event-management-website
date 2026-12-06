@@ -1,7 +1,7 @@
 import { AppError } from '../utils/app-error.js';
 import { runIdempotent } from '../services/idempotency.service.js';
 import { vendorVisibility } from '../events/public-events.service.js';
-import { findMalformedBoothIds, findUnsafeHoldIds, vendorBookableBooth, vendorBookingDecision } from '../events/vendor-booking-eligibility.js';
+import { findUnsafeHoldIds, vendorBookableBooth, vendorBookingDecision } from '../events/vendor-booking-eligibility.js';
 
 import { lockApplication, lockBooth, lockEvent, lockVendorParent } from '../reservations/reservation-locks.js';
 import { matchingDeadline, reservationDeadline } from '../reservations/reservation-state.js';
@@ -58,12 +58,15 @@ function paymentStatus(payment, now) {
 
 export function formatApplicationDto(app, now = new Date(), { includeOrganizerNote = false } = {}) {
     const attempts = app.payments_vendor_application_id_back;
-    const payment = attempts.find(row => row.status === 'PAID') ?? attempts.find(row => row.status === 'PENDING') ?? attempts[0];
+    const owned = attempts.filter(row => row.payer_user_id === app.vendor_profile_relation.user_id && row.ticket_order_id === null);
+    const payment = owned.find(row => row.status === 'PAID') ?? owned.find(row => row.status === 'PENDING') ?? owned[0];
     const refund = payment?.refunds_payment_id_back[0];
     const hasBooth = app.booth_relation.event_id === app.event_id;
     const effective = effectiveApplication(app, now);
-    const paymentEvidence = attempts.some(row => row.status === 'PAID' || row.paid_at
-        || row.provider_reference != null || row.refunds_payment_id_back.length > 0);
+    const unsafePayment = owned.length !== attempts.length || owned.some(row => row.status === 'PAID' || row.paid_at
+        || row.provider_reference != null || row.refunds_payment_id_back.length > 0 || row.payout_items_payment_id_back
+        || (app.amount_snapshot && !app.amount_snapshot.equals(row.amount)))
+        || (app.amount_snapshot === null && new Set(owned.map(row => row.amount.toString())).size > 1);
 
     return {
         id: String(app.id), eventId: String(app.event_id), vendorProfileId: String(app.vendor_profile_id),
@@ -73,7 +76,7 @@ export function formatApplicationDto(app, now = new Date(), { includeOrganizerNo
         event: formatEvent(app.event_relation),
         amount: app.amount_snapshot == null ? null : Number(app.amount_snapshot),
         ...effective,
-        canCancel: Boolean(effective.paymentDueAt && !app.paid_at && !app.reviewed_at && !paymentEvidence),
+        canCancel: Boolean(effective.paymentDueAt && !app.paid_at && !app.reviewed_at && !app.approved_at && !app.rejected_at && !unsafePayment),
         applicationMessage: app.application_message ?? null,
         rejectionReason: app.rejection_reason ?? null,
         paymentId: payment ? String(payment.id) : null,
@@ -129,9 +132,13 @@ const applicationSelect = {
         select: {
             id: true,
             status: true,
+            amount: true,
+            payer_user_id: true,
+            ticket_order_id: true,
             qr_expires_at: true,
             paid_at: true,
             provider_reference: true,
+            payout_items_payment_id_back: { select: { id: true } },
             refunds_payment_id_back: {
                 orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
                 take: 1,
@@ -143,7 +150,7 @@ const applicationSelect = {
 
 async function listApplications(prisma, where, { page, pageSize, status }, now, includeOrganizerNote = false) {
     const invalidHolds = ['PENDING_PAYMENT', 'PAYMENT_EXPIRED'].includes(status)
-        ? [...await findMalformedBoothIds(prisma, { id: where.event_id }), ...await findUnsafeHoldIds(prisma, { id: where.event_id })]
+        ? await findUnsafeHoldIds(prisma, { id: where.event_id, checkPayment: false })
         : [];
     const liveHold = {
         OR: [{ reservation_expires_at: null }, { reservation_expires_at: { gt: now } }],
@@ -247,6 +254,7 @@ export function createVendorApplicationsService({ prisma }) {
                         },
                     },
                     payments_vendor_application_id_back: {
+                        where: { payer_user_id: BigInt(vendorUserId), ticket_order_id: null },
                         select: {
                             id: true,
                             payment_no: true,

@@ -17,20 +17,26 @@ export async function findMalformedBoothIds(db, event = {}) {
     return rows.map(row => row.id);
 }
 
-export async function findUnsafeHoldIds(db, { id, slug } = {}) {
+export async function findUnsafeHoldIds(db, { id, slug, checkPayment = true } = {}) {
     const eventFilter = id !== undefined ? Prisma.sql`AND b.event_id = ${id}`
         : slug !== undefined ? Prisma.sql`AND e.slug = ${slug}` : Prisma.empty;
+    const paymentConflicts = checkPayment ? Prisma.sql`
+        OR EXISTS (SELECT 1 FROM payments p WHERE p.vendor_application_id = a.id AND (
+            p.ticket_order_id IS NOT NULL OR p.payer_user_id <> v.user_id
+            OR (a.amount_snapshot IS NOT NULL AND p.amount <> a.amount_snapshot)))
+        OR (a.amount_snapshot IS NULL AND (
+            SELECT COUNT(DISTINCT p.amount) FROM payments p WHERE p.vendor_application_id = a.id
+        ) > 1)` : Prisma.empty;
     const rows = await db.$queryRaw`
         SELECT b.id FROM booths b JOIN events e ON e.id = b.event_id
         LEFT JOIN vendor_applications a ON a.id = b.held_by_application_id
         LEFT JOIN vendor_profiles v ON v.id = a.vendor_profile_id
         WHERE b.status = 'PAYMENT_HOLD' AND (
-            a.id IS NULL OR b.hold_expires_at IS NULL OR b.hold_expires_at <= a.created_at
+            a.id IS NULL OR a.event_id <> b.event_id OR a.booth_id <> b.id
+            OR b.hold_expires_at IS NULL OR b.hold_expires_at <= a.created_at
             OR b.hold_expires_at > a.created_at + INTERVAL '15 minutes'
             OR (a.reservation_expires_at IS NOT NULL AND b.hold_expires_at <> a.reservation_expires_at)
-            OR EXISTS (SELECT 1 FROM payments p WHERE p.vendor_application_id = a.id AND (
-                p.ticket_order_id IS NOT NULL OR p.payer_user_id <> v.user_id
-                OR (a.amount_snapshot IS NOT NULL AND p.amount <> a.amount_snapshot)))
+            ${paymentConflicts}
         )
         ${eventFilter}
     `;

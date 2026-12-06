@@ -388,6 +388,24 @@ it('quarantines cross-event and wrong-status holds without changing either appli
     expect(await applicationState(different.id)).toEqual(different);
 });
 
+it('keeps filtered application status consistent and hides a mismatched payer attempt', async () => {
+    const event = await vendingEvent();
+    const booth = await fixtures.booth(event);
+    const id = applicationId(await reserve(event, booth));
+    const payment = await attempt({ vendor_application_id: id }, other.user_id, '100.00');
+    const list = status => vendors.listMyApplicationsContract({
+        userId: vendor.user_id, query: { page: 1, pageSize: 10, eventId: String(event.id), status },
+    });
+    const [row] = (await list('PENDING_PAYMENT')).data;
+    expect(row).toMatchObject({ id: String(id), status: 'PENDING_PAYMENT', canCancel: false, paymentId: null });
+    expect((await list('PAYMENT_EXPIRED')).meta.totalItems).toBe(0);
+    expect((await vendors.getApplicationById({ userId: vendor.user_id, role: 'VENDOR', applicationId: id })).data).toEqual(row);
+    expect((await vendors.listMyApplications(vendor.user_id))[0].payments).toEqual([]);
+    await expect(cancel(id)).rejects.toMatchObject({ code: 'INVALID_STATE' });
+    expect((await paymentState(payment.id)).status).toBe('PENDING');
+    expect((await boothState(booth)).held_by_application_id).toBe(id);
+});
+
 it('restarts a stopped worker from persisted deadlines and serializes two instances', async () => {
     const event = await vendingEvent();
     const booth = await fixtures.booth(event);
