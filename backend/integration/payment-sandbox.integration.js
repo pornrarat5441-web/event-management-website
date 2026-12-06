@@ -3,7 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { createPaymentsService } from '../src/payments/payments.service.js';
 import { createPaymentEventsService } from '../src/payments/payment-events.service.js';
-import { createSandboxSimulator } from '../src/payments/sandbox-provider.js';
+import { createSandboxSimulator, sandboxReference } from '../src/payments/sandbox-provider.js';
 import { signSandboxEvent } from '../src/payments/sandbox-protocol.js';
 import { createReservationExpirationService } from '../src/reservations/reservation-expiration.service.js';
 import { createTicketOrdersService } from '../src/ticket-orders/ticket-orders.service.js';
@@ -292,4 +292,134 @@ it('compensates a second capture from a different attempt and keeps the fulfille
     expect((await refundFor(first.id)).reason).toBe('DUPLICATE_CAPTURE');
     expect(await db.refunds.count({ where: { payment_id: second.id } })).toBe(0);
     expect(await ticketCount(id)).toBe(1);
+});
+
+it('rejects invalid initiation scope, inactive payers, unavailable parents and a mismatched live booth', async () => {
+    const id = await order();
+    await expect(begin(id, other)).rejects.toMatchObject({ code: 'ORDER_NOT_FOUND' });
+    await expect(begin(9999999n)).rejects.toMatchObject({ code: 'ORDER_NOT_FOUND' });
+    await expect(payments.createPayment({ userId: account.id, role: 'VENDOR', idempotencyKey: randomUUID(), body: { ticketOrderId: String(id) } }))
+        .rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await db.users.update({ where: { id: account.id }, data: { account_status: 'SUSPENDED' } });
+    await expect(begin(id)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await db.users.update({ where: { id: account.id }, data: { account_status: 'ACTIVE' } });
+    await orders.cancelTicketOrder({ userId: account.id, orderId: String(id), idempotencyKey: randomUUID() });
+    await expect(begin(id)).rejects.toMatchObject({ code: 'INVALID_STATE' });
+    const expired = await order();
+    await db.ticket_orders.update({ where: { id: expired }, data: { payment_due_at: new Date(Date.now() - 1000) } });
+    await expect(begin(expired)).rejects.toMatchObject({ code: 'RESERVATION_EXPIRED' });
+    const booth = await fixtures.booth(event);
+    const { seller, id: applicationId } = await vendorHold(booth);
+    await db.booths.update({ where: { id: booth.id }, data: { status: 'UNAVAILABLE' } });
+    await expect(begin(applicationId, vendorActor(seller))).rejects.toMatchObject({ code: 'INVALID_HOLD' });
+    expect(await db.payments.count({ where: { OR: [{ ticket_order_id: { in: [id, expired] } }, { vendor_application_id: applicationId }] } })).toBe(0);
+});
+
+it('compensates a capture exactly at the parent deadline without issuing a ticket', async () => {
+    const id = await order('120.00');
+    const payment = await getAttempt(await begin(id));
+    vi.setSystemTime((await readOrder(id)).payment_due_at);
+    await simulator.recordPayment(payment.provider_reference, 'CAPTURED');
+    await events.sweep();
+    const capture = await db.payment_captures.findFirstOrThrow({ where: { payment_id: payment.id } });
+    expect(capture.occurred_at).toEqual((await readOrder(id)).payment_due_at);
+    expect(capture.outcome).toBe('COMPENSATE');
+    expect((await refundFor(payment.id)).amount.toFixed(2)).toBe('120.00');
+    expect(await ticketCount(id)).toBe(0);
+});
+
+it('rolls back Vendor fulfillment when notification fails and keeps another booth independently payable', async () => {
+    const first = await fixtures.booth(event, 'M5-1');
+    const second = await fixtures.booth(event, 'M5-2');
+    const { id, seller } = await vendorHold(first);
+    const actor = vendorActor(seller);
+    const result = await vendors.createApplication({ userId: actor.id, idempotencyKey: randomUUID(),
+        body: { eventId: String(event.id), boothId: String(second.id) } });
+    const secondId = BigInt(result.body.data.id);
+    const payment = await getAttempt(await begin(id, actor));
+    const secondPayment = await getAttempt(await begin(secondId, actor));
+    const originalSecond = await readBooth(second);
+    await simulator.recordPayment(payment.provider_reference, 'CAPTURED');
+    const injected = db.$extends({ query: { notifications: { async create({ args, query }) {
+        await query(args);
+        throw new Error('fixture failure after Vendor fulfillment writes');
+    } } } });
+    expect((await createPaymentEventsService({ prisma: injected, config }).sweep()).failed).toBe(1);
+    expect((await readApp(id)).status).toBe('PENDING_PAYMENT');
+    expect((await readBooth(first)).status).toBe('PAYMENT_HOLD');
+    expect(await readBooth(second)).toEqual(originalSecond);
+    const work = await db.sandbox_payment_events.findFirstOrThrow({ where: { payment_id: payment.id } });
+    vi.setSystemTime(work.retry_at);
+    await simulator.recordPayment(secondPayment.provider_reference, 'CAPTURED');
+    await events.sweep();
+    await simulator.recordPayment(secondPayment.provider_reference, 'CAPTURED', { additional: true });
+    await events.sweep();
+    expect((await readApp(id)).status).toBe('PAID_PENDING_REVIEW');
+    expect((await readApp(secondId)).status).toBe('PAID_PENDING_REVIEW');
+    expect(await readBooth(first)).toMatchObject({ status: 'RESERVED_PENDING_REVIEW', held_by_application_id: id });
+    expect(await readBooth(second)).toMatchObject({ status: 'RESERVED_PENDING_REVIEW', held_by_application_id: secondId });
+    expect((await refundFor(secondPayment.id)).reason).toBe('DUPLICATE_CAPTURE');
+});
+
+it('recovers one refund operation after a provisional provider write rolls back and workers retry together', async () => {
+    const id = await order();
+    const payment = await getAttempt(await begin(id));
+    await simulator.recordPayment(payment.provider_reference, 'CAPTURED');
+    await simulator.recordPayment(payment.provider_reference, 'CAPTURED', { additional: true });
+    const injected = db.$extends({ query: { sandbox_refund_intents: { async upsert({ args, query }) {
+        await query(args);
+        throw new Error('fixture failure after provider refund submission');
+    } } } });
+    expect((await createPaymentEventsService({ prisma: injected, config }).sweep()).failed).toBe(1);
+    const refund = await refundFor(payment.id);
+    expect(refund.status).toBe('PENDING');
+    expect(await db.sandbox_refund_intents.count({ where: { refund_id: refund.id } })).toBe(0);
+    const retry = await db.reservation_exceptions.findFirstOrThrow({ where: { resource_type: 'SANDBOX_REFUND', resource_id: refund.id } });
+    vi.setSystemTime(new Date(+retry.last_detected_at + 5001));
+    await Promise.all([events.sweep(), createPaymentEventsService({ prisma: db, config }).sweep()]);
+    expect(await db.sandbox_refund_intents.count({ where: { refund_id: refund.id } })).toBe(1);
+    const processing = await refundFor(payment.id);
+    expect(processing).toMatchObject({ status: 'PROCESSING', provider_reference: refund.refund_no });
+    const completed = await simulator.recordRefund(processing.provider_reference, true);
+    await Promise.all([events.receive(...signed(completed)), events.receive(...signed(completed))]);
+    await Promise.all([events.sweep(), createPaymentEventsService({ prisma: db, config }).sweep()]);
+    expect((await refundFor(payment.id)).status).toBe('COMPLETED');
+    expect(await db.notifications.count({ where: { related_refund_id: refund.id, type: 'REFUND' } })).toBe(1);
+    expect(await ticketCount(id)).toBe(1);
+});
+
+it('quarantines contradictory capture identity and ignores an out-of-order failure after paid fulfillment', async () => {
+    const id = await order();
+    const payment = await getAttempt(await begin(id));
+    const earlyFailure = await simulator.recordPayment(payment.provider_reference, 'PAYMENT_FAILED', { manual: true });
+    const capture = await simulator.recordPayment(payment.provider_reference, 'CAPTURED');
+    await events.sweep();
+    await events.receive(...signed(earlyFailure));
+    const facts = { ...capture.facts, eventId: sandboxReference('evt'), amountSatang: '1235' };
+    const conflict = await db.sandbox_payment_events.create({ data: { event_key: facts.eventId, payment_id: payment.id, kind: facts.type, facts } });
+    await events.receive(...signed(conflict));
+    await events.sweep();
+    expect((await db.payments.findUniqueOrThrow({ where: { id: payment.id } })).status).toBe('PAID');
+    expect(await db.payment_captures.count({ where: { payment_id: payment.id } })).toBe(1);
+    expect(await db.reservation_exceptions.count({ where: { resource_type: 'PAYMENT_EVENT', resource_id: conflict.id, reason: 'CAPTURE_REFERENCE_CONFLICT' } })).toBe(1);
+    expect(await db.refunds.count({ where: { payment_id: payment.id } })).toBe(0);
+    expect(await ticketCount(id)).toBe(1);
+});
+
+it('rolls back tentative Payment and provider creation together and safely retries the original key', async () => {
+    const id = await order();
+    const key = randomUUID();
+    const injected = db.$extends({ query: { sandbox_payment_intents: { async create({ args, query }) {
+        await query(args);
+        throw new Error('fixture interruption after intent creation');
+    } } } });
+    const service = createPaymentsService({ prisma: injected, config });
+    await expect(service.createPayment({ userId: account.id, role: 'VISITOR', idempotencyKey: key, body: { ticketOrderId: String(id) } }))
+        .rejects.toThrow('fixture interruption');
+    expect(await db.payments.count({ where: { ticket_order_id: id } })).toBe(0);
+    expect(await db.sandbox_payment_intents.count({ where: { payment: { ticket_order_id: id } } })).toBe(0);
+    expect(await db.idempotency_keys.count({ where: { user_id: account.id, idempotency_key: key } })).toBe(0);
+    const attempt = await begin(id, account, key);
+    expect(attempt.status).toBe(201);
+    expect(await db.sandbox_payment_intents.count({ where: { payment: { ticket_order_id: id } } })).toBe(1);
 });

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useAuth } from "../../api/AuthProvider.jsx";
-import { cancelVendorApplication, getMyVendorApplications, getPaymentStatus, getVendorApplication } from "../../api/vendorBoothApi.js";
+import { cancelVendorApplication, getMyVendorApplications, getVendorApplication } from "../../api/vendorBoothApi.js";
 import StatusBadge from "../../components/badges/vendorApplicationBadge.jsx";
+import SandboxPayment from "../../components/SandboxPayment.jsx";
 import SidebarLayout from "../../components/sidebarLayout";
 import { readReservationRequest, saveReservationRequest } from "./vendorReservationStorage.js";
 
@@ -25,30 +26,9 @@ function Failure({ notice, retry }) {
   </div>;
 }
 
-function PaymentRecord({ id }) {
-  const { authenticatedFetch } = useAuth();
-  const [attempt, setAttempt] = useState(0);
-  const [result, setResult] = useState(null);
-  useEffect(() => {
-    const controller = new AbortController();
-    getPaymentStatus(authenticatedFetch, id, controller.signal).then(
-      data => { if (!controller.signal.aborted) setResult({ data }); },
-      error => { if (!controller.signal.aborted) setResult({ error: error.message }); },
-    );
-    return () => controller.abort();
-  }, [authenticatedFetch, id, attempt]);
-  if (!result) return <p role="status">กำลังโหลดรายการชำระ…</p>;
-  if (result.error) return <Failure notice={result.error} retry={() => setAttempt(value => value + 1)} />;
-  const { data } = result;
-  return <section className="space-y-2 rounded-lg bg-slate-50 p-4">
-    <h3 className="font-semibold">รายการชำระ {data.paymentNo}</h3>
-    <p>{amountLabel(data.amount)} · {paymentLabels[data.status]}</p>
-    {data.refunds?.map(refund => <p key={refund.id}>{refund.refundNo} · {amountLabel(refund.amount)} · {paymentLabels[refund.status]}</p>)}
-  </section>;
-}
-
 function ApplicationDetail({ id, mode }) {
   const { user, authenticatedFetch } = useAuth();
+  const { id: profileId } = useParams();
   const [result, setResult] = useState(null);
   const [attempt, setAttempt] = useState(0);
   const [now, setNow] = useState(() => Date.now());
@@ -135,8 +115,18 @@ function ApplicationDetail({ id, mode }) {
       {deadline != null && seconds > 0 && <p className="tabular-nums font-bold" aria-label="เวลาถือบูธที่เหลือ">{countdown}</p>}
       {status === "PAYMENT_EXPIRED" && <p role="status">เวลาถือบูธหมดแล้ว</p>}
       {app.rejectionReason && <p className="break-words">{app.rejectionReason}</p>}
-      <p className="rounded-lg bg-amber-50 p-3 text-amber-900">การชำระเงินค่าบูธปิดชั่วคราว</p>
-      {mode === "payment" && app.paymentId && <PaymentRecord key={app.paymentId} id={app.paymentId} />}
+      {!app.paymentSandboxEnabled && <p className="rounded-lg bg-amber-50 p-3 text-amber-900">การชำระเงินค่าบูธปิดชั่วคราว</p>}
+      {status === "PAID_PENDING_REVIEW" && app.paymentSandboxEnabled && (
+        <p role="status">ชำระค่าบูธผ่านระบบ Sandbox สำเร็จแล้ว กรุณารอ Organizer ตรวจสอบใบสมัคร</p>
+      )}
+      {mode === "payment" ? <>
+        <SandboxPayment kind="vendorApplicationId" parentId={id} paymentId={app.paymentId} enabled={app.paymentSandboxEnabled}
+          live={status === "PENDING_PAYMENT" && seconds > 0} refreshParent={setAttempt} />
+        {app.compensationPaymentIds?.map(paymentId => <SandboxPayment key={paymentId} kind="vendorApplicationId" parentId={id}
+          paymentId={paymentId} enabled={app.paymentSandboxEnabled} readOnly />)}
+      </> : app.paymentSandboxEnabled && (status === "PENDING_PAYMENT" || app.paymentId) && (
+        <Link className="eh-primary inline-block" to={`/vendors/${profileId}/payment?applicationId=${id}`}>ดูการชำระเงินค่าบูธ</Link>
+      )}
       <div className="flex flex-wrap gap-4">
         {app.event.slug && <Link className="text-indigo-800 underline" to={`/vendor/events/${encodeURIComponent(app.event.slug)}`}>กลับไปดูบูธในอีเวนต์</Link>}
         <button type="button" className="text-indigo-800 underline" onClick={() => setAttempt(value => value + 1)}>ตรวจสอบสถานะล่าสุด</button>
@@ -186,7 +176,9 @@ function VendorApplicationPage({ mode }) {
     <SidebarLayout>
       <div className="mx-auto max-w-6xl space-y-6 px-5 py-8">
         <h1 className="text-3xl font-bold text-slate-900">{titles[mode]}</h1>
-        {mode === "payment" && <p className="rounded-xl bg-amber-50 p-4 text-amber-900">การชำระเงินค่าบูธปิดชั่วคราว</p>}
+        {mode === "payment" && !applicationId && current?.data && !current.data.meta.paymentSandboxEnabled && (
+          <p className="rounded-xl bg-amber-50 p-4 text-amber-900">การชำระเงินค่าบูธปิดชั่วคราว</p>
+        )}
         {applicationId ? (
           <>
             <button type="button" className="text-indigo-800 underline" onClick={() => update({ applicationId: null })}>กลับไปยังรายการใบสมัคร</button>

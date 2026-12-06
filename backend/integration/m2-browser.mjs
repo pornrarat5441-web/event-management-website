@@ -10,11 +10,14 @@ import { createOrganizerVendorBrowserScenario } from './seed-m3-browser.mjs';
 import { runOrganizerVendorBrowser } from './m3-organizer-vendor-browser.mjs';
 import { createReservationBrowserScenario } from './seed-m4-browser.mjs';
 import { runReservationBrowser } from './m4-reservation-browser.mjs';
+import { createPaymentBrowserScenario } from './seed-m5-browser.mjs';
+import { runPaymentBrowser } from './m5-payment-browser.mjs';
 
 const [runDirectory, apiPort, vitePort, browserPort, suite = 'm2'] = process.argv.slice(2);
 const prisma = await connectLocalTestDatabase();
 const seed = {
-    m2: createBrowserScenario, m3: createOrganizerVendorBrowserScenario, m4: createReservationBrowserScenario,
+    m2: createBrowserScenario, m3: createOrganizerVendorBrowserScenario,
+    m4: createReservationBrowserScenario, m5: createPaymentBrowserScenario,
 }[suite];
 const { fixture, cleanup } = await seed(prisma).catch(async error => {
     await prisma.$disconnect();
@@ -30,6 +33,7 @@ const eventReads = new Map();
 const browserControls = {
     failPath: null, losePublicationResponse: false, publicationKeys: [], reads: new Map(),
     loseVendorReservation: false, vendorReservationKeys: [], paymentWrites: 0, deferredRead: null,
+    losePaymentResponse: false, paymentKeys: [], browserWebhookWrites: 0,
 };
 let loseBookingResponse = false;
 let failDiscovery = false;
@@ -83,7 +87,12 @@ const gateway = createServer(async (incoming, response) => {
     const isPublication = /^\/api\/organizer\/events\/\d+\/publish$/.test(path) && incoming.method === 'POST';
     const isVendorBooking = path === '/api/vendor-applications' && incoming.method === 'POST';
     if (isVendorBooking) browserControls.vendorReservationKeys.push(incoming.headers['idempotency-key']);
-    if (path === '/api/payments' && incoming.method === 'POST') browserControls.paymentWrites++;
+    const isPayment = path === '/api/payments' && incoming.method === 'POST';
+    if (isPayment) {
+        browserControls.paymentWrites++;
+        browserControls.paymentKeys.push(incoming.headers['idempotency-key']);
+    }
+    if (path === '/api/payments/webhook' && incoming.method === 'POST') browserControls.browserWebhookWrites++;
     if (isPublication) browserControls.publicationKeys.push(incoming.headers['idempotency-key']);
     const isTicketDetail = /^\/api\/tickets\/\d+$/.test(path);
     const headers = { ...incoming.headers };
@@ -95,6 +104,12 @@ const gateway = createServer(async (incoming, response) => {
         method: incoming.method, path, headers,
     }, upstream => {
         if (suite !== 'm2' && api) browserControls.reads.set(path, upstream.statusCode);
+        if (isPayment && browserControls.losePaymentResponse && upstream.statusCode === 201) {
+            browserControls.losePaymentResponse = false;
+            upstream.resume();
+            upstream.once('end', () => response.writeHead(502, { 'Content-Type': 'application/json' }).end('{}'));
+            return;
+        }
         if (isVendorBooking && browserControls.loseVendorReservation && upstream.statusCode === 201) {
             browserControls.loseVendorReservation = false;
             upstream.resume();
@@ -268,9 +283,10 @@ async function runBrowser() {
     }
 
     if (suite !== 'm2') {
-        const runSuite = suite === 'm3' ? runOrganizerVendorBrowser : runReservationBrowser;
+        const runSuite = { m3: runOrganizerVendorBrowser, m4: runReservationBrowser, m5: runPaymentBrowser }[suite];
         await runSuite({
             chrome, fixture, prisma, browserControls, go, text, route, click, button, field, login, logout, openWithinApp,
+            pickTicket, runDirectory, apiPort,
         });
         return;
     }

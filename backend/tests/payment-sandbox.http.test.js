@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
@@ -13,10 +13,10 @@ afterEach(async () => {
     if (server?.listening) await new Promise(resolve => server.close(resolve));
 });
 
-async function requestApp(app) {
+async function requestApp(app, path = '/api/payments/webhook') {
     server = app.listen(0, '127.0.0.1');
     await once(server, 'listening');
-    return options => fetch(`http://127.0.0.1:${server.address().port}/api/payments/webhook`, { method: 'POST', ...options });
+    return options => fetch(`http://127.0.0.1:${server.address().port}${path}`, { method: 'POST', ...options });
 }
 
 it('accepts only the exact signed provider payload over the raw webhook route', async () => {
@@ -35,13 +35,43 @@ it('accepts only the exact signed provider payload over the raw webhook route', 
     expect((await request({ body: signed.body, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer fixture' } })).status).toBe(401);
     expect((await request(signSandboxEvent(secret, { ...event, captureReference: undefined }))).status).toBe(422);
     expect((await request(signSandboxEvent(secret, { ...event, provider: 'unknown' }))).status).toBe(422);
-    expect((await request(signSandboxEvent(secret, { ...event, amountSatang: '11.01' }))).status).toBe(422);
+    for (const amountSatang of ['11.01', '0', '-1', '1000000000000', undefined]) {
+        expect((await request(signSandboxEvent(secret, { ...event, amountSatang }))).status).toBe(422);
+    }
+    expect((await request(signSandboxEvent(secret, { ...event, type: 'PAID' }))).status).toBe(422);
+    expect((await request(signSandboxEvent(randomBytes(32), event))).status).toBe(401);
+    const broken = Buffer.from('{');
+    const at = signed.headers['X-EventHub-Timestamp'];
+    const signature = createHmac('sha256', secret).update(`${at}.`).update(broken).digest('hex');
+    expect((await request({ ...signed, body: broken, headers: { ...signed.headers, 'X-EventHub-Signature': signature } })).status).toBe(400);
     expect((await request(signSandboxEvent(secret, event, Date.now() - 301_000))).status).toBe(401);
     expect(updateMany).not.toHaveBeenCalled();
     const result = await request(signed);
     expect(result.status).toBe(202);
     expect(result.headers.get('Cache-Control')).toBe('no-store');
     expect(updateMany).toHaveBeenCalledOnce();
+});
+
+it('validates initiation headers, role and strict XOR payload before the payment service', async () => {
+    const createPayment = vi.fn().mockResolvedValue({ status: 201, location: '/api/payments/1', body: { data: { id: '1' } } });
+    const request = await requestApp(createApp({ authConfig: {}, paymentsService: { sandboxEnabled: true, createPayment },
+        authService: { authenticateAccessToken: token => ({ user: { id: '1', role: token === 'organizer' ? 'ORGANIZER' : 'VISITOR' } }) },
+    }), '/api/payments');
+    const authorization = 'Bearer fixture';
+    const key = randomUUID();
+    const post = (payload, headers = {}) => request({ body: JSON.stringify(payload), headers: { 'Content-Type': 'application/json', ...headers } });
+    expect((await post({ ticketOrderId: '10' })).status).toBe(401);
+    expect((await post({ ticketOrderId: '10' }, { Authorization: 'Bearer organizer', 'Idempotency-Key': key })).status).toBe(403);
+    expect((await post({ ticketOrderId: '10' }, { Authorization: authorization, 'Idempotency-Key': 'invalid' })).status).toBe(422);
+    for (const payload of [{}, { ticketOrderId: '10', vendorApplicationId: '20' }, { ticketOrderId: '-10' },
+        { ticketOrderId: '10', amount: 1 }, { ticketOrderId: '10', status: 'PAID' }, { ticketOrderId: '10', qrExpiresAt: '2099-01-01' }]) {
+        expect((await post(payload, { Authorization: authorization, 'Idempotency-Key': key })).status).toBe(422);
+    }
+    expect(createPayment).not.toHaveBeenCalled();
+    const response = await post({ ticketOrderId: '10' }, { Authorization: authorization, 'Idempotency-Key': key });
+    expect(response.status).toBe(201);
+    expect(response.headers.get('Location')).toBe('/api/payments/1');
+    expect(createPayment).toHaveBeenCalledWith({ userId: '1', role: 'VISITOR', body: { ticketOrderId: '10' }, idempotencyKey: key });
 });
 
 it('disables provider injection in production at the Express boundary', async () => {

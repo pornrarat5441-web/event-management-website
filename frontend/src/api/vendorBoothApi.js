@@ -105,7 +105,6 @@ export async function createVendorApplication(
     }
     return result.data;
 }
-
 export async function getVendorApplication(authenticatedFetch, applicationId, signal) {
     const response = await authenticatedFetch(
         `/api/vendor-applications/${encodeURIComponent(applicationId)}`,
@@ -137,18 +136,6 @@ export async function cancelVendorApplication(
     const result = await response.json().catch(() => null);
     if (!response.ok || !result?.data?.id) {
         throw buildApiError(response, result, 'ยกเลิกการจองไม่สำเร็จ');
-    }
-    return result.data;
-}
-
-export async function getPaymentStatus(authenticatedFetch, paymentId, signal) {
-    const response = await authenticatedFetch(
-        `/api/payments/${encodeURIComponent(paymentId)}`,
-        { signal },
-    );
-    const result = await response.json().catch(() => null);
-    if (!response.ok || !result?.data?.id) {
-        throw buildApiError(response, result, 'ตรวจสอบสถานะการชำระเงินไม่สำเร็จ');
     }
     return result.data;
 }

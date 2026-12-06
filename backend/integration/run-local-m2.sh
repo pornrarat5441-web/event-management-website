@@ -4,8 +4,8 @@ set -euo pipefail
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 mode=${1:-all}
 case "$mode" in
-    integration|m4-integration|browser|m3-browser|m4-browser|upgrade|all) ;;
-    *) printf 'Usage: %s [integration|m4-integration|browser|m3-browser|m4-browser|upgrade|all]\n' "$0" >&2; exit 2 ;;
+    integration|m4-integration|m5-integration|browser|m3-browser|m4-browser|m5-browser|m5-demo|upgrade|m5-upgrade|all) ;;
+    *) printf 'Usage: %s [integration|m4-integration|m5-integration|browser|m3-browser|m4-browser|m5-browser|m5-demo|upgrade|m5-upgrade|all]\n' "$0" >&2; exit 2 ;;
 esac
 
 run_dir=$(mktemp -d /tmp/eventhub-m2.XXXXXX)
@@ -33,6 +33,10 @@ cleanup() {
     if [ -n "$vite_pid" ]; then kill "$vite_pid" 2>/dev/null || true; wait "$vite_pid" 2>/dev/null || true; fi
     if [ -n "$api_pid" ]; then kill "$api_pid" 2>/dev/null || true; wait "$api_pid" 2>/dev/null || true; fi
     if [ -n "$pg_started" ]; then pg_ctl -D "$run_dir/pgdata" -m fast -w stop; fi
+    if [ "$mode" = m5-demo ]; then
+        : > "$run_dir/operator.env"
+        : > "$run_dir/demo.json"
+    fi
 }
 trap cleanup EXIT
 trap 'exit 130' INT
@@ -56,12 +60,22 @@ test_url="postgresql://eventhub_fixture@127.0.0.1:$pg_port/eventhub_test"
 umask 077
 printf 'TEST_DATABASE_URL=%s\n' "$test_url" > .env.test
 
-if [ "$mode" = upgrade ]; then
+if [ "$mode" = upgrade ] || [ "$mode" = m5-upgrade ]; then
     migration=20261206021500_reservation_integrity
+    m5_migration=20261206030000_internal_payment_sandbox
+    m5_guard=20261206034500_sandbox_compensation_guard
     mv "prisma/migrations/$migration" "$run_dir/$migration"
+    mv "prisma/migrations/$m5_migration" "$run_dir/$m5_migration"
+    mv "prisma/migrations/$m5_guard" "$run_dir/$m5_guard"
     npx --no-install prisma migrate deploy --config prisma.test.config.ts
     psql -X -v ON_ERROR_STOP=1 -h "$run_dir/socket" -p "$pg_port" -U eventhub_fixture -d eventhub_test -f integration/seed-m4-upgrade.sql
     mv "$run_dir/$migration" "prisma/migrations/$migration"
+    npx --no-install prisma migrate deploy --config prisma.test.config.ts
+    if [ "$mode" = m5-upgrade ]; then
+        psql -X -v ON_ERROR_STOP=1 -h "$run_dir/socket" -p "$pg_port" -U eventhub_fixture -d eventhub_test -f integration/seed-m5-upgrade.sql
+    fi
+    mv "$run_dir/$m5_migration" "prisma/migrations/$m5_migration"
+    mv "$run_dir/$m5_guard" "prisma/migrations/$m5_guard"
 fi
 
 npx --no-install prisma validate --config prisma.test.config.ts
@@ -70,8 +84,11 @@ npx --no-install prisma migrate deploy --config prisma.test.config.ts
 npx --no-install prisma migrate status --config prisma.test.config.ts
 npx --no-install prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code --config prisma.test.config.ts
 
-if [ "$mode" = upgrade ]; then
+if [ "$mode" = upgrade ] || [ "$mode" = m5-upgrade ]; then
     psql -X -v ON_ERROR_STOP=1 -h "$run_dir/socket" -p "$pg_port" -U eventhub_fixture -d eventhub_test -f integration/assert-m4-upgrade.sql
+fi
+if [ "$mode" = m5-upgrade ]; then
+    psql -X -v ON_ERROR_STOP=1 -h "$run_dir/socket" -p "$pg_port" -U eventhub_fixture -d eventhub_test -f integration/assert-m5-upgrade.sql
 fi
 
 if [ "$mode" = integration ] || [ "$mode" = all ]; then
@@ -83,19 +100,35 @@ fi
 if [ "$mode" = m4-integration ]; then
     npx --no-install vitest run --config vitest.integration.config.js integration/reservation-expiration.integration.js
 fi
+if [ "$mode" = m5-integration ]; then
+    npx --no-install vitest run --config vitest.integration.config.js integration/payment-sandbox.integration.js
+fi
 
-if [ "$mode" != integration ] && [ "$mode" != m4-integration ] && [ "$mode" != upgrade ]; then
+if [[ "$mode" = *browser || "$mode" = all || "$mode" = m5-demo ]]; then
     worker=false
+    frontend_origin="http://127.0.0.1:$browser_port"
+    api_origin="$frontend_origin"
     if [ "$mode" = m4-browser ]; then worker=true; fi
-    NODE_ENV=test RESERVATION_WORKER_ENABLED="$worker" RESERVATION_SWEEP_INTERVAL_MS=300 PORT="$api_port" FRONTEND_URL="http://127.0.0.1:$browser_port" DATABASE_URL="$test_url" \
+    export PAYMENT_SANDBOX_ENABLED=false PAYMENT_PROVIDER= PAYMENT_WEBHOOK_SECRET=
+    if [[ "$mode" = m5-browser || "$mode" = m5-demo ]]; then
+        worker=true
+        export PAYMENT_SANDBOX_ENABLED=true PAYMENT_PROVIDER=internal_sandbox PAYMENT_WEBHOOK_SECRET="$(openssl rand -hex 32)"
+        export PAYMENT_SANDBOX_RECOVERY_MS=250
+        if [ "$mode" = m5-browser ]; then export PAYMENT_SANDBOX_QR_LIFETIME_MS=9000; fi
+    fi
+    if [ "$mode" = m5-demo ]; then
+        frontend_origin="http://localhost:$vite_port"
+        api_origin="http://localhost:$api_port"
+    fi
+    NODE_ENV=test RESERVATION_WORKER_ENABLED="$worker" RESERVATION_SWEEP_INTERVAL_MS=300 PORT="$api_port" FRONTEND_URL="$frontend_origin" DATABASE_URL="$test_url" \
         JWT_ACCESS_SECRET="$(openssl rand -hex 32)" JWT_ISSUER=eventhub-m2 JWT_AUDIENCE=eventhub-m2 \
         SMTP_HOST=127.0.0.1 SMTP_PORT=1 SMTP_SECURE=false SMTP_USER=fixture SMTP_PASS=fixture \
         MAIL_FROM=fixture@example.invalid PASSWORD_RESET_URL="http://127.0.0.1:$browser_port/reset-password" \
-        PAYMENT_WEBHOOK_SECRET= node src/server.js > "$run_dir/api.log" 2>&1 &
+        node src/server.js > "$run_dir/api.log" 2>&1 &
     api_pid=$!
 
     cd "$repo/frontend"
-    VITE_API_URL="http://127.0.0.1:$browser_port" node node_modules/vite/bin/vite.js --mode audit --host 127.0.0.1 --port "$vite_port" --strictPort > "$run_dir/vite.log" 2>&1 &
+    VITE_API_URL="$api_origin" node node_modules/vite/bin/vite.js --mode audit --host 127.0.0.1 --port "$vite_port" --strictPort > "$run_dir/vite.log" 2>&1 &
     vite_pid=$!
     for endpoint in "http://localhost:$api_port/api/health" "http://127.0.0.1:$vite_port/"; do
         for attempt in $(seq 1 60); do
@@ -108,5 +141,16 @@ if [ "$mode" != integration ] && [ "$mode" != m4-integration ] && [ "$mode" != u
     suite=m2
     if [ "$mode" = m3-browser ]; then suite=m3; fi
     if [ "$mode" = m4-browser ]; then suite=m4; fi
-    node "$run_dir/backend/integration/m2-browser.mjs" "$run_dir" "$api_port" "$vite_port" "$browser_port" "$suite"
+    if [ "$mode" = m5-browser ]; then suite=m5; fi
+    if [ "$mode" = m5-demo ]; then
+        cd "$run_dir/backend"
+        # The operator-only environment and demo credentials are written with umask 077.
+        printf 'NODE_ENV=development\nDATABASE_URL=%s\nEVENTHUB_TEST_DATA_DIRECTORY=%s\nPAYMENT_SANDBOX_ENABLED=true\nPAYMENT_PROVIDER=internal_sandbox\nPAYMENT_WEBHOOK_SECRET=%s\nEVENTHUB_SANDBOX_API_ORIGIN=http://localhost:%s\n' \
+            "$test_url" "$run_dir/pgdata" "$PAYMENT_WEBHOOK_SECRET" "$api_port" > "$run_dir/operator.env"
+        node integration/seed-m5-browser.mjs "$run_dir/demo.json"
+        printf 'Demo frontend: %s/\nPrivate demo accounts: %s/demo.json\nOperator environment: %s/operator.env\n' "$frontend_origin" "$run_dir" "$run_dir"
+        wait "$api_pid"
+    else
+        node "$run_dir/backend/integration/m2-browser.mjs" "$run_dir" "$api_port" "$vite_port" "$browser_port" "$suite"
+    fi
 fi

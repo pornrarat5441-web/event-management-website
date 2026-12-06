@@ -11,6 +11,7 @@ import {
 } from 'react-router-dom';
 
 import { useAuth } from '../api/AuthProvider.jsx';
+import SandboxPayment from '../components/SandboxPayment.jsx';
 
 import {
     getMyOrders,
@@ -598,7 +599,7 @@ function OrderDetailContent({
 
     const canCancel =
 
-        !order?.paidAt && order?.paymentStatus !== 'PAID' && order?.status === 'PENDING_PAYMENT' &&
+        order?.canCancel !== false && !order?.paidAt && order?.status === 'PENDING_PAYMENT' &&
 
         remainingSeconds > 0;
 
@@ -669,7 +670,7 @@ function OrderDetailContent({
     }
 
 
-    if (loading) {
+    if (loading && !order) {
 
         return (
 
@@ -850,10 +851,10 @@ function OrderDetailContent({
 
                     </p>
 
-                    <p className="mt-4 text-center text-sm text-gray-600">
+                    {!order.paymentSandboxEnabled && <p className="mt-4 text-center text-sm text-gray-600">
 
                         การชำระเงินค่าตั๋วปิดอยู่จนกว่าระบบ Sandbox จะพร้อมใช้งาน
-                    </p>
+                    </p>}
 
 
                     {canCancel && (
@@ -889,6 +890,15 @@ function OrderDetailContent({
                     )}
 
                 </section>
+            )}
+
+            {(order.paymentId || (order.paymentSandboxEnabled && order.totalAmount > 0 && displayStatus === 'PENDING_PAYMENT')) && (
+                <div className="mt-6 space-y-3">
+                    <SandboxPayment kind="ticketOrderId" parentId={orderId} paymentId={order.paymentId} enabled={order.paymentSandboxEnabled}
+                        live={displayStatus === 'PENDING_PAYMENT'} refreshParent={setAttempt} />
+                    {order.compensationPaymentIds?.map(paymentId => <SandboxPayment key={paymentId} kind="ticketOrderId" parentId={orderId}
+                        paymentId={paymentId} enabled={order.paymentSandboxEnabled} readOnly />)}
+                </div>
             )}
 
 
