@@ -1,3 +1,4 @@
+import { writeNotification } from '../notifications/notifications.service.js';
 import { AppError } from '../utils/app-error.js';
 import { runIdempotent } from '../services/idempotency.service.js';
 import { vendorVisibility } from '../events/public-events.service.js';
@@ -8,7 +9,7 @@ import { matchingDeadline, reservationDeadline } from '../reservations/reservati
 import { finishVendorHold } from '../reservations/reservation-transitions.js';
 import { lockOwnedEvent } from '../events/organizer-ownership.js';
 import { lockPaymentParent, satang } from '../payments/payment-parent.js';
-import { createEntitlementRefund, financialNotification, findFulfillmentCapture, hasEntitlementConflict } from '../payments/entitlement-refunds.service.js';
+import { createEntitlementRefund, findFulfillmentCapture, hasEntitlementConflict } from '../payments/entitlement-refunds.service.js';
 import { formatRefundDto } from '../payments/payments.service.js';
 import { readSandboxEvidence, sandboxEvidence, summarizePayments } from '../payments/payment-summary.js';
 
@@ -580,7 +581,7 @@ export function createVendorApplicationsService({ prisma }) {
                 }, data: { status: reject ? 'REFUND_HOLD' : 'RESERVED', updated_at: now } });
                 if (booth.count !== 1) throw new AppError(409, 'INVALID_STATE', 'Application booth has changed');
                 const refund = reject ? await createEntitlementRefund(tx, parent, capture, 'ORGANIZER_REJECTION') : null;
-                await financialNotification(tx, `application:${id}:review`, {
+                await writeNotification(tx, `application:${id}:review`, {
                     user_id: parent.payer, type: 'VENDOR_APPLICATION', related_event_id: event.id,
                     related_vendor_application_id: id, related_payment_id: capture.payment_id,
                     title: reject ? 'ใบสมัครไม่ได้รับอนุมัติ' : 'ใบสมัครได้รับอนุมัติ',

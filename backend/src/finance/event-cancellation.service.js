@@ -1,3 +1,4 @@
+import { writeNotification } from '../notifications/notifications.service.js';
 import { invalidatePreparedPayout } from './settlement.service.js';
 import { randomUUID } from 'node:crypto';
 import { AppError } from '../utils/app-error.js';
@@ -5,7 +6,7 @@ import { lockEvent } from '../reservations/reservation-locks.js';
 import { recordReservationException } from '../reservations/reservation-expiration.service.js';
 import { finishTicketOrder, finishVendorHold } from '../reservations/reservation-transitions.js';
 import { lockPaymentParent } from '../payments/payment-parent.js';
-import { createEntitlementRefund, financialNotification, findFulfillmentCapture, hasEntitlementConflict } from '../payments/entitlement-refunds.service.js';
+import { createEntitlementRefund, findFulfillmentCapture, hasEntitlementConflict } from '../payments/entitlement-refunds.service.js';
 import { refundTicketEntitlement } from '../ticket-orders/ticket-refunds.service.js';
 
 export function cancelEvent(prisma, eventId, reason) {
@@ -87,7 +88,7 @@ async function processResource(prisma, { event_id: eventId, kind, id }) {
         if (!['CANCELLED', 'EXPIRED', 'PAYMENT_EXPIRED', 'REFUND'].includes(outcome)) {
             await recordReservationException(tx, kind, id, outcome);
         }
-        await financialNotification(tx, `event:${eventId}:cancelled:${parent.payer}`, {
+        await writeNotification(tx, `event:${eventId}:cancelled:${parent.payer}`, {
             user_id: parent.payer, type: 'EVENT', related_event_id: eventId,
             title: 'อีเวนต์ถูกยกเลิก', message: operation.reason,
         });

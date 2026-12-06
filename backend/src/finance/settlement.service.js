@@ -26,7 +26,7 @@ function isRightfulCapture(capture, payment) {
                     && app.booths_held_by_application_id_back.status === 'RESERVED'));
 }
 
-export async function inspectSettlement(tx, event, { revalidating } = {}) {
+export async function inspectSettlement(tx, event, { revalidating, includeTimeline = false } = {}) {
     const id = event.id;
     const blockers = new Set();
     if (event.status !== 'COMPLETED') blockers.add('EVENT_NOT_COMPLETED');
@@ -105,6 +105,7 @@ export async function inspectSettlement(tx, event, { revalidating } = {}) {
     let gross = 0n;
     let batchRefunds = 0n;
     const allocations = [];
+    const timeline = [];
     for (const attempt of attempts) {
         if (attempt.sandbox_events.length || (attempt.sandbox_intent?.status === 'CAPTURED' && !attempt.captures.length)) {
             blockers.add('UNPROCESSED_PROVIDER_EVENT');
@@ -128,6 +129,9 @@ export async function inspectSettlement(tx, event, { revalidating } = {}) {
                 blockers.add('CAPTURE_PROVENANCE_UNVERIFIED');
                 continue;
             }
+            if (includeTimeline) timeline.push({
+                receivedAt: capture.occurred_at, receipt: amount, refundedAt: refund?.completed_at, refund: refunded ?? 0n,
+            });
             receipts += amount;
             refunds += refunded ?? 0n;
             if (refund && refund.status !== 'COMPLETED') {
@@ -160,7 +164,7 @@ export async function inspectSettlement(tx, event, { revalidating } = {}) {
 
     return {
         organizer, allocations, gross, batchRefunds, net: gross - batchRefunds, lastPayouts,
-        receipts, refunds, outstanding, exceptions: exceptions.count + adjustments, blockers: [...blockers],
+        receipts, refunds, outstanding, timeline, exceptions: exceptions.count + adjustments, blockers: [...blockers],
     };
 }
 

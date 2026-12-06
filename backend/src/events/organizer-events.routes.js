@@ -8,6 +8,7 @@ import { validateBody } from '../middleware/validate-body.js';
 import { requireIdempotencyKey } from '../middleware/require-idempotency-key.js';
 import { parseBoothRequest } from './public-booths.js';
 import { parseTicketRequest } from './public-ticket-types.js';
+import { admissionStates } from '../tickets/attendees.service.js';
 import { listMyApplicationsQuerySchema } from '../vendorApplication/vendor-applications.schemas.js';
 
 const positiveIntegerQuery = z.string()
@@ -143,6 +144,27 @@ export function createOrganizerEventsRouter({
         const query = z.strictObject(financePagination).safeParse(req.query);
         if (!query.success) throw new AppError(422, 'VALIDATION_ERROR', 'Invalid allocation pagination');
         res.json(await organizerEventsService.finance.detail(req.auth.user.id, parseEventId(req.params.eventId), payoutId.data, query.data));
+    });
+
+    const attendeeQuery = z.strictObject({
+        ...financePagination,
+        q: z.string().trim().min(1).max(100).optional(),
+        status: z.enum(['ACTIVE', 'USED', 'CANCELLED', 'EXPIRED', 'REFUNDED']).optional(),
+        admissionStatus: z.enum(admissionStates).optional(),
+    });
+    router.get('/events/:eventId/attendees', async (req, res) => {
+        const query = attendeeQuery.safeParse(req.query);
+        if (!query.success) throw new AppError(422, 'VALIDATION_ERROR', 'Invalid attendee filters');
+        res.json(await organizerEventsService.listAttendees(req.auth.user.id, parseEventId(req.params.eventId), query.data));
+    });
+    router.post('/events/:eventId/check-ins',
+        validateBody(z.strictObject({ qrToken: z.string().trim().regex(/^[0-9a-f]{64}$/) })),
+        async (req, res) => {
+            res.json(await organizerEventsService.checkIn(req.auth.user.id, parseEventId(req.params.eventId), req.body.qrToken));
+        });
+    router.get('/events/:eventId/analytics', async (req, res) => {
+        if (Object.keys(req.query).length) throw new AppError(422, 'VALIDATION_ERROR', 'Unexpected analytics filters');
+        res.json(await organizerEventsService.analytics(req.auth.user.id, parseEventId(req.params.eventId)));
     });
 
     router.post('/events/:eventId/publish', requireIdempotencyKey, validateBody(z.strictObject({})), async (req, res) => {

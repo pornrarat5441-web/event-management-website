@@ -1,3 +1,6 @@
+import { checkInTicket } from '../tickets/check-ins.service.js';
+import { listAttendees } from '../tickets/attendees.service.js';
+import { readOrganizerAnalytics } from './organizer-analytics.service.js';
 import { createOrganizerFinanceService } from '../finance/organizer-finance.service.js';
 import { lockOwnedEvent } from './organizer-ownership.js';
 import { AppError } from '../utils/app-error.js';
@@ -230,6 +233,9 @@ export function createOrganizerEventsService({ prisma }) {
 
     return {
         finance: createOrganizerFinanceService(prisma),
+        checkIn: (userId, eventId, token) => checkInTicket(prisma, userId, eventId, token),
+        listAttendees: (userId, eventId, query) => listAttendees(prisma, userId, eventId, query),
+        analytics: (userId, eventId) => readOrganizerAnalytics(prisma, userId, eventId),
         listMyEvents,
         getMyEvent,
         getMyProfile,

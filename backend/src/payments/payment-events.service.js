@@ -1,3 +1,4 @@
+import { writeNotification } from '../notifications/notifications.service.js';
 import { processPayoutEvent, sweepPayouts } from '../finance/payout-recovery.service.js';
 import { sweepEventCancellations } from '../finance/event-cancellation.service.js';
 import { isDeepStrictEqual } from 'node:util';
@@ -8,7 +9,7 @@ import { recordReservationException } from '../reservations/reservation-expirati
 import { paymentEvidence } from '../reservations/reservation-state.js';
 import { checkParentEntitlement, decimalFromSatang, lockPaymentParent, satang } from './payment-parent.js';
 import { createRefundIntent, sandboxReference } from './sandbox-provider.js';
-import { applyRefundEffect, financialNotification } from './entitlement-refunds.service.js';
+import { applyRefundEffect } from './entitlement-refunds.service.js';
 import { parseSandboxEvent, verifySandboxEvent } from './sandbox-protocol.js';
 
 async function lockEventWork(tx, id) {
@@ -155,7 +156,7 @@ async function processRefund(tx, eventRow, state) {
     if (updated.count) {
         if (completed) await applyRefundEffect(tx, state.parent, row, now);
         const parent = state.parent;
-        await financialNotification(tx, `refund:${row.id}:${completed ? 'completed' : 'failed'}`, {
+        await writeNotification(tx, `refund:${row.id}:${completed ? 'completed' : 'failed'}`, {
             user_id: state.payment.payer_user_id, related_event_id: parent.row.event_id,
             related_payment_id: state.payment.id, related_refund_id: row.id, type: 'REFUND',
             ...(parent.ticket ? { related_ticket_order_id: parent.row.id } : { related_vendor_application_id: parent.row.id }),

@@ -1,7 +1,7 @@
+import { writeNotification } from '../notifications/notifications.service.js';
 import { AppError } from '../utils/app-error.js';
 import { lockEvent } from '../reservations/reservation-locks.js';
 import { recordReservationException } from '../reservations/reservation-expiration.service.js';
-import { financialNotification } from '../payments/entitlement-refunds.service.js';
 import { formatPayout, inspectSettlement, invalidatePreparedPayout } from './settlement.service.js';
 
 async function lockPayoutEvent(tx, id) {
@@ -92,7 +92,7 @@ export async function processPayoutEvent(tx, eventRow) {
         status: success ? 'PAID' : 'FAILED', updated_at: new Date(), ...(success && { paid_at: new Date(facts.occurredAt) }),
     } });
     if (success) {
-        await financialNotification(tx, `payout:${payout.id}:paid`, {
+        await writeNotification(tx, `payout:${payout.id}:paid`, {
             user_id: payout.organizer_profile_relation.user_id, related_event_id: payout.event_id, related_payout_id: payout.id,
             type: 'PAYOUT', title: 'ยืนยันยอดจ่าย Sandbox', message: 'ระบบยืนยันการจ่ายเงินจำลองสำหรับอีเวนต์แล้ว',
         });

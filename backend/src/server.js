@@ -1,3 +1,4 @@
+import { createNotificationsService } from './notifications/notifications.service.js';
 import 'dotenv/config';
 
 import { randomBytes } from 'node:crypto';
@@ -127,6 +128,7 @@ const app = createApp({
     ticketsService,
     paymentsService,
     paymentEvents,
+    notificationsService: createNotificationsService(prisma),
 });
 
 const workerConfig = reservationWorkerConfig();

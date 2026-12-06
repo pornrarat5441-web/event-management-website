@@ -1,3 +1,4 @@
+import { createNotificationsRouter } from './notifications/notifications.routes.js';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -40,6 +41,7 @@ export function createApp({
     ticketsService,
     paymentsService,
     paymentEvents,
+    notificationsService,
 }) {
 
     const app = express();
@@ -264,6 +266,8 @@ export function createApp({
             }),
         );
     }
+
+    if (notificationsService) app.use('/api/me/notifications', createNotificationsRouter(authService, notificationsService));
 
     if (authService) {
         app.use('/api/auth', createAuthRouter({

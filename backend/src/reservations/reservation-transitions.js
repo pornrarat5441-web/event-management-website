@@ -1,3 +1,4 @@
+import { writeNotification } from '../notifications/notifications.service.js';
 import { AppError } from '../utils/app-error.js';
 import { lockReservationPayments, lockTicketOrder, lockVendorParent } from './reservation-locks.js';
 import { matchingDeadline, paymentEvidence } from './reservation-state.js';
@@ -72,6 +73,10 @@ export async function finishTicketOrder(tx, order, { cancel = false, at } = {}) 
         data: { status, ...(cancel && { cancelled_at: now }) },
     });
     if (saved.count !== 1) throw transitionRace();
+    if (status === 'EXPIRED') await writeNotification(tx, `order:${order.id}:expired`, {
+        user_id: order.user_id, type: 'TICKET', related_event_id: order.event_id, related_ticket_order_id: order.id,
+        title: 'หมดเวลาชำระค่าตั๋ว', message: 'คำสั่งซื้อหมดเวลาชำระเงินแล้ว',
+    });
     return { outcome: status };
 }
 
@@ -134,6 +139,11 @@ export async function finishVendorHold(tx, app, booth, { cancel = false, at } = 
     if (saved.count !== 1) throw transitionRace();
     const status = cancel ? 'CANCELLED' : 'EXPIRED';
     await updatePendingPayments(tx, parent, status, now);
+    if (status === 'EXPIRED') await writeNotification(tx, `application:${app.id}:expired`, {
+        user_id: app.vendor_profile_relation.user_id, type: 'VENDOR_APPLICATION',
+        related_event_id: app.event_id, related_vendor_application_id: app.id,
+        title: 'หมดเวลาชำระค่าบูธ', message: 'ระบบปล่อยบูธที่ถือไว้สำหรับใบสมัครนี้แล้ว',
+    });
     return { outcome: status };
 }
 

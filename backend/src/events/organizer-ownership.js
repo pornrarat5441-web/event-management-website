@@ -17,3 +17,12 @@ export async function lockOwnedEvent(tx, eventId, userId, notFound = eventNotFou
     if (!event) throw notFound();
     return event;
 }
+
+export async function readOwnedEvent(tx, eventId, userId) {
+    const event = await tx.events.findFirst({ where: {
+        id: BigInt(eventId), organizer_profile_relation: { user_id: BigInt(userId),
+            user_relation: { role: 'ORGANIZER', account_status: 'ACTIVE' } },
+    } });
+    if (!event) throw eventNotFound();
+    return event;
+}

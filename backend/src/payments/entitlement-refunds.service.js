@@ -1,3 +1,4 @@
+import { writeNotification } from '../notifications/notifications.service.js';
 import { protectRefundFromPayout } from '../finance/settlement.service.js';
 import { AppError } from '../utils/app-error.js';
 import { recordReservationException } from '../reservations/reservation-expiration.service.js';
@@ -55,12 +56,6 @@ export async function hasEntitlementConflict(db, parent) {
     return eventConflict.length > 0;
 }
 
-export function financialNotification(tx, key, data) {
-    return tx.notifications.upsert({
-        where: { deduplication_key: key }, update: {}, create: { ...data, deduplication_key: key },
-    });
-}
-
 export async function createEntitlementRefund(tx, parent, capture, reason) {
     const effect = parent.ticket ? 'REVOKE_TICKET' : 'RELEASE_BOOTH';
     if (capture.refund) {
@@ -80,7 +75,7 @@ export async function createEntitlementRefund(tx, parent, capture, reason) {
             amount_satang: capture.amount_satang, reason,
         } });
     }
-    await financialNotification(tx, `refund:${refund.id}:requested`, {
+    await writeNotification(tx, `refund:${refund.id}:requested`, {
         user_id: parent.payer, related_event_id: parent.row.event_id, related_payment_id: capture.payment_id,
         related_refund_id: refund.id, type: 'REFUND', title: 'รับคำขอคืนเงิน Sandbox',
         message: 'ระบบกำลังดำเนินการคืนเงินจำลอง',
