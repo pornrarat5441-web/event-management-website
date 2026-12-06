@@ -30,3 +30,7 @@ node --env-file "$EVENTHUB_DEMO_DIR/operator.env" "$EVENTHUB_DEMO_DIR/backend/sc
 ```
 
 เมื่อไม่ใช้ `--hold` provider records ที่ยังไม่ได้รับ acknowledgement จะถูก recovery worker ค้นจากฐานข้อมูล. `deliver-pending` ส่ง event ที่พร้อมส่งแบบ batch และ `replay` ใช้กับรายการที่พักไว้โดยตั้งใจ. ตรวจ operation ในหน้าและ CLI ตาม actual state. หยุด demo ด้วย `Ctrl+C`; runner หยุด frontend/backend และ PostgreSQL ชั่วคราว. คำสั่งทดสอบแยกอยู่ใน [local-integration-testing.md](local-integration-testing.md).
+
+## M6 general refunds and payout
+
+Organizer approval and rejection now use verified entitlement captures. Operators can inspect refunds, cancel an event, suspend and refund a paid unused ticket, preview settlement and submit a simulated payout with the same isolated demo runner. Payout completion uses the original provider reference and signed event. [Back-office financial runbook](backoffice-financial-runbook.md)

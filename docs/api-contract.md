@@ -659,7 +659,7 @@ Authentication: ORGANIZER เจ้าของงาน; ส่ง Idempotency-
   "rejectionReason": "ประเภทสินค้าที่นำมาไม่ตรงกับรายละเอียดที่งานรับ"
 }
 - rejectionReason ต้องมีข้อความ 1–1,000 ตัวอักษร
-- ทำได้เมื่อ application เป็น PAID_PENDING_REVIEW และมี payment PAID ที่ตรวจแล้ว
+- ทำได้เมื่อ application เป็น PAID_PENDING_REVIEW มีหลักฐาน THB capture ที่ให้สิทธิ์จริง, payment/payer/ใบสมัครตรงกัน และบูธ RESERVED_PENDING_REVIEW ยังผูก exact application
 - Backend เปลี่ยน application เป็น REJECTED บันทึก rejectionReason/reviewedAt/rejectedAt และเปลี่ยนบูธเป็น REFUND_HOLD ใน transaction เดียวกัน
 2. แจ้งเตือนการ reject ที่ notifications
    - Backend สร้างแจ้งเตือนให้ Vendor พร้อมเหตุผล ไม่ต้องให้หน้าเว็บ POST notifications
@@ -679,7 +679,7 @@ POST /api/vendor-applications/{applicationId}/approve
 Authentication: ORGANIZER เจ้าของงาน; ส่ง Idempotency-Key
 Body: {}
 2. Backend อัปเดตใบสมัครและเจ้าของบูธ
-   - ทำได้เมื่อ application เป็น PAID_PENDING_REVIEW และมี payment PAID ที่ตรวจแล้ว
+   - ทำได้เมื่อ application เป็น PAID_PENDING_REVIEW มีหลักฐาน THB capture ที่ให้สิทธิ์จริง, payment/payer/ใบสมัครตรงกัน และบูธ RESERVED_PENDING_REVIEW ยังผูก exact application
    - เปลี่ยน application เป็น CONFIRMED บันทึก reviewedAt/approvedAt และบูธเป็น RESERVED ใน transaction เดียวกัน
    - เจ้าของบูธอ้างจาก application ที่ CONFIRMED ไม่ให้หน้าเว็บ PATCH booths เอง
 3. Backend สร้างแจ้งเตือนว่า approve ให้ Vendor
@@ -1019,23 +1019,25 @@ GET /api/refunds/{refundId}
 - Authentication: เจ้าของ Payment/parent หรือ ORGANIZER เจ้าของอีเวนต์. Success 200 data: Refund. 404 REFUND_NOT_FOUND. Cache-Control: no-store
 - Fields: id, paymentId, captureId (nullable), refundNo, mode, amount, currency, reason, status, requestedAt, processingAt, completedAt, failedAt
 - สถานะ PENDING, PROCESSING, COMPLETED, FAILED, CANCELLED. Sandbox refund ผูก capture ที่เข้าเกณฑ์อย่างมาก 1 รายการและคืนเท่ากับยอด capture. COMPLETED ต้องมี accepted provider evidence
-- General refund, review, release after rejection, event cancellation และ payouts อยู่ใน M6
+- M6 เพิ่ม effect NONE, RELEASE_BOOTH, REVOKE_TICKET และ effectAppliedAt. การคืนเงินค่าตั๋วที่ยืนยันแล้วและการยกเลิกอีเวนต์ใช้ protected back-office tooling.
 
 M6 owner amendment (6 December 2026, Asia/Bangkok). F01–F08 require the verified entitlement-granting THB capture for Organizer review and entitlement refunds. Capture-specific compensation remains separate. Refund initiation durably suspends admission where applicable. EventHub back-office cancellation immediately closes booking, payment initiation, fulfillment, review, admission and ordinary settlement, with a recoverable cascade and C02 visibility. Settlement uses full verified capture allocations with exact amounts, zero platform fee, and trusted sandbox confirmation. Organizer finance access is read-only. C13 exceptional or contradictory evidence and later adjustment execution require reconciliation.
 
 # Organizer view payments / refunds / payouts
 Authentication ทุก endpoint ด้านล่าง: ORGANIZER เจ้าของอีเวนต์
 GET /api/organizer/events/{eventId}/payments
-- Query optional: status ตาม payment enum
-- Success 200: data: Payment[] พร้อม meta; qrPayload=null
+- Query optional: status ตาม stored payment enum; effectiveStatus แสดงสถานะที่อ่านตามเวลา
+- Success 200: data: Payment[] พร้อม meta และ summary; qrPayload=null. captures มี id, amount, currency, outcome, reason, occurredAt.
 GET /api/organizer/events/{eventId}/refunds
 - Query optional: status ตาม refund enum
-- Success 200: data: Refund[] พร้อม meta
+- Success 200: data: Refund[] พร้อม meta และ summary
 GET /api/organizer/events/{eventId}/payouts
 - Query optional: status ตาม payout enum
-- Success 200: data: Payout[] พร้อม meta
+- Success 200: data: Payout[] พร้อม meta และ summary
 GET /api/organizer/events/{eventId}/payouts/{payoutId}
-- Success 200: data: Payout
+- Success 200: data: Payout พร้อม allocationCount, allocations และ allocationMeta
+- List และ allocations รับ page (default 1, max 10000) และ pageSize (default 20, max 100). ใช้การเรียงที่คงที่และ Cache-Control: no-store.
+- summary มี verifiedGrossReceipts, completedRefunds, outstandingRefundObligations, netVerifiedReceipts, settlementEligibleAmount, previouslySettledAmount, currentPayoutStatus, blockers และ unresolvedExceptions จากขอบเขตทั้งอีเวนต์.
 Payout:
 {
   "id": "1001",
@@ -1055,11 +1057,11 @@ Payout:
 }
 - scheduledAt, processingAt, paidAt nullable; สถานะ PENDING, READY, PROCESSING, PAID, FAILED
 - netAmount = grossAmount − refundAmount − platformFeeAmount; MVP platformFeeAmount=0
-- grossAmount ของ payout นับเฉพาะ payments ที่ถูกนำเข้า payout รอบนี้ ไม่ใช่ยอดสะสมทั้งงาน
-- ทีม EventHub ทำ settlement หลังจบงานและจัดการใบสมัคร/การคืนเงินที่ค้างให้เสร็จก่อน; payment เดียวลง payout_items ได้ครั้งเดียว
-- payout_items.amount เก็บยอดรับเงินของ payment นั้น ส่วนยอดคืนที่เสร็จแล้วรวมใน payout.refundAmount
-- ไม่เอา payment ที่กำลังคืนเงินหรือคืนเงิน FAILED ที่ยังแก้ไม่จบไปจ่ายให้ Organizer
-- ห้ามแก้ payout ที่ PAID แล้ว หากมีคืนเงินภายหลังต้องให้ทีมจัดการยอดปรับปรุงแยกก่อน เพราะ v1.0 ยังไม่มี public API สำหรับการปรับยอดย้อนหลัง
+- grossAmount และ refundAmount ของ batch ใช้ verified captures ชุดเดียวกัน. หนึ่ง active allocation ต่อ capture. Refund ที่เสร็จแล้วของ capture นั้นหักหนึ่งครั้ง. Capture ชดเชยให้ผลสุทธิศูนย์.
+- ทีม EventHub เตรียม settlement หลังงาน COMPLETED และถึง endAt โดยที่ไม่มี reservation, review, refund หรือหลักฐานการเงินที่ยังค้าง. Organizer อ่านข้อมูลที่เป็นเจ้าของเท่านั้น.
+- outcome NO_TRANSFER ใช้กับศูนย์สุทธิที่บันทึกแล้ว. INVALIDATED ใช้กับยอดเตรียมที่ยกเลิกก่อนส่ง. Sandbox payout PAID ต้องมีหลักฐานจาก signed provider event หรือ trusted provider recovery. รายการ PAID และ allocations เปลี่ยนย้อนหลังไม่ได้.
+- OrganizerApplication เพิ่ม canReview, verifiedFulfillmentAmount และ entitlementState. Vendor เพิ่ม entitlementRefundId/Status คนละความหมายกับ compensation.
+- Ticket และ Order เพิ่ม eventStatus, admissionSuspended และ refundStatus. Admission QR คืนเฉพาะ Ticket detail ที่ผ่าน admission predicate. Ticket Order เดิมคง C10 หลังคืนเงิน.
 - Errors ของ endpoint กลุ่มนี้: 404 EVENT_NOT_FOUND, 404 PAYOUT_NOT_FOUND สำหรับ payout detail
 
 ## Favorites

@@ -406,3 +406,22 @@ Checkpoint เริ่ม `f5f8807` หลัง M1. หลักฐานใ�
 | M5-UPGRADE / M5-DRIVER | Fresh/populated migration verified, catalog checks และ reproducible Prisma adapter trace. pg 9 compatibility ยังไม่ตรวจ |
 
 Payment status reads และ QR privacy ตามที่ M5 authorization เพิ่มเป็นหลักฐานประกอบ T36, T39, T47 และ M5-ATTEMPT. ใช้ความหมาย T37 เรื่อง trusted event ตาม Master Specification. [คำสั่งและผล](agent-progress.md#m5--shared-payment-sandbox)
+
+## M6 — Approval, refund and payout
+
+M6 started at the accepted M5 checkpoint `f23d8acc79331f2ae85d53741e379ed11683d217`. The approved F01–F08 specification supersedes the historical C13 proposals for the approved scope. The participation, capacity, role, publication and M5 security rules remain applicable.
+
+| Requirement and evidence | Classification and result | Boundary |
+| --- | --- | --- |
+| F01–F02 / T11, T41, T42, M6-APPROVE, M6-REJECT, M6-REVIEW-RACE | Complete and verified for M6. Real PostgreSQL and Chrome cover ACTIVE ownership, exact capture and hold, one effective review, rollback, authoritative time after lock wait and request replay. | Rejection requires enabled sandbox. Rejected paid Vendor stays assigned until trusted matching release. |
+| F03–F04 / T43–T44, M6-REFUND, M6-MATCHING-RELEASE, M6-ROLLBACK | Complete and verified for M6. Real PostgreSQL and Chrome cover original capture and exact amount, refund failure, rollback after provider completion, recovery, stale-assignment protection and rebooking. | Unsupported, contradictory or permanently stale effects remain reconciliation. |
+| F05 / T47 and T51, M6-ADMISSION-BLOCK, M6-TICKET-REFUND | Complete and verified for M6. PostgreSQL and Chrome demonstrate QR redaction and retained ticket history. PostgreSQL covers failure, C10, free and used cases. | T46 implementation and its C12 check-in window are M7. |
+| F06 / T13, M6-EVENT-CANCEL, M6-CANCEL-RECOVERY | Complete and verified for M6. PostgreSQL and Chrome exercise committed cancelled gate, published visibility, resumed cascade and refunds. PostgreSQL covers capture versus cancellation, free/used history and matching paid/unpaid Vendor treatment. | Claimed/final settlements and contradictory cases require reconciliation. |
+| F07–F08 / T45, M6-SAME-PAYMENT-CAPTURES, M6-CAPTURE-ACCOUNTING, M6-SETTLEMENT-RACE, M6-PAYOUT, M6-PAYOUT-RECOVERY, M6-PAYOUT-IMMUTABLE, M6-ADJUSTMENT | Complete and verified for M6. PostgreSQL and Chrome verify exact batch amounts, compensation, unique capture allocations, failure and restart recovery, zero net and immutable payout. The HTTP suite covers the HMAC payout envelope. | Capture fixture interpretation, test-only provider and open adjustment policy are explicit. |
+| T49, T52, T53, M6-FINANCIAL-OWNERSHIP | Complete and verified for M6. Organizer review, Vendor/account histories and Organizer financial pages use real private APIs. Chrome tests approval/rejection, account switch, payout detail and pagination. | General analytics and attendee UI remain outside M6. |
+| T48 | Partially implemented. Financial notification writes and deduplication exercised in PostgreSQL. | Notification center/list/read counts and release behavior remain M7. |
+| T50, T55–56, M6-UPGRADE, M6-DRIVER, M6-ENVIRONMENT | Complete and verified for M6. Applicable regression, fresh and populated upgrade, PostgreSQL lock waits, sandbox guard and Chrome evidence are recorded in progress. | Chrome is the browser verified here. The pg adapter warning reproduces. |
+
+Six new mounted method/path entries bring the count to 60 including GET /. Read and write scopes use the existing auth middleware. Router additions are approve/reject, Organizer payments/refunds/payouts lists and payout detail. Organizer financial APIs redact payer-only QR. Back-office CLI is the only new cancellation/ticket-refund/payout execution entry point outside the trusted webhook/recovery lane. Frontend React routes remain 40; payout detail is a reloadable query on the existing payouts route. Prisma has 39 models and eight migrations.
+
+[Checkpoint and actual test results](agent-progress.md#m6--approval-refund--payout) · [Migration, lock graph and handoff](financial-settlement-architecture.md)

@@ -95,3 +95,15 @@ bash backend/integration/run-local-m2.sh m5-upgrade
 ```
 
 `all` รัน ordinary HTTP/service tests, PostgreSQL และ Chrome M2. โหมด browser M2–M4 ใช้ disabled payment config. `m5-browser` เปิด internal sandbox และสอง workers บน loopback พร้อม QR ที่มีอายุสั้นสำหรับทดสอบ replacement. Browser ใช้ Visitor/Vendor/Organizer จริง และ operator tool ส่ง signed event ไปยัง API เดียวกับที่ใช้ใน demo. `m5-upgrade` ลง migrations ถึง M4, เติมข้อมูลจำลอง, ลง M5 แล้วตรวจ legacy provenance, Refund และข้อบังคับใหม่. [วิธีสาธิต Sandbox](payment-sandbox-runbook.md)
+
+## M6 การตรวจธุรกรรมการเงิน
+
+```bash
+NODE_OPTIONS=--trace-deprecation bash backend/integration/run-local-m2.sh all
+bash backend/integration/run-local-m2.sh m6-integration
+bash backend/integration/run-local-m2.sh m6-browser
+bash backend/integration/run-local-m2.sh m6-disabled-browser
+bash backend/integration/run-local-m2.sh m6-upgrade
+```
+
+ใช้ DB loopback disposable และ fixture ที่สร้างใหม่เท่านั้น. โหมด populated M5 upgrade เก็บ migration M6 ไว้ใน scratch copy ระหว่างลงหก migrations เดิม ตรวจ guard เดิม แล้วเติม synthetic M5 capture, refund และ legacy payout ก่อนลง M6. ทดสอบทั้ง private browser journey และ persisted financial state. การตรวจ pg ใช้ independent PostgreSQL connections กับ `pg_stat_activity` สำหรับจุดที่ต้องพิสูจน์ lock wait. [Back-office runbook](backoffice-financial-runbook.md)

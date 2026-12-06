@@ -347,3 +347,45 @@ Frontend lint errors: `frontend/index.js` 1 (unused SiteNavbar), `src/components
 - Entitlement foundations and capture-level settlement evolved on disposable PostgreSQL. Both additive migrations applied and Prisma validate, generate, status and schema diff passed. The populated M5 upgrade retained IDs for a legitimate capture, compensated capture and its refund, and an older payout and Payment-level item. Catalog and invalid-write assertions passed.
 - Isolated M6 PostgreSQL runs established exact 124.68 THB gross, 12.34 THB completed excess refund and 112.34 THB net across three allocations for a single ticket Payment with two captures plus a separate approved Vendor capture. Verified payout kept the original 112.34 THB snapshot while a later authorized 12.34 THB ticket refund created one open adjustment. Review and refund tests demonstrated transaction rollback, matching assignment and admission suspension. The first targeted run rejected a test assumption that two overlapping same-key calls must both return success. Existing shared idempotency permits the concurrent request to return `REQUEST_IN_PROGRESS`; a post-commit retry replays the saved result.
 - M3, M4 and M5 Chrome regressions passed with 9, 8 and 8 groups. An intermediate M6 browser round passed 10 groups after correcting a Thai approval-label assertion and adding missing event fields to the browser fixture. An intermediate full run passed 102 PostgreSQL tests and exposed a runner fixture collision in Chrome M2 because immutable M6 events stayed in the same disposable cluster. The final runner places the public browser checks before backend integration.
+
+### M8 operational backlog
+
+- Review expiration, retention and cleanup of temporary `eventhub-m5-review`. The owner's remaining Neon Review Branch checks are Reservation Worker behavior and broader API verification.
+- Plan original Neon database migration rollout and permanent database selection after explicit approval. Decide final demonstration and deployment environment, trusted event and sandbox isolation strategy, deployment configuration, and the owner's remaining manual Visitor/Vendor sandbox checks.
+- Complete release-wide cross-browser and real SMTP checks and investigate the pg adapter warning before a driver-major upgrade.
+
+### M6 final verification — 6 December 2026
+
+Implementation checkpoint `7f76f03`, including backend checkpoint `ed0fb43`. Branch `feat/agent-final-integration`. Scope is the approved simulated financial workflow on isolated PostgreSQL. Tools used Node 26.9.0, npm 11.19.1, PostgreSQL 18.6, Chrome 158.0.8127.108, Prisma and adapter-pg 7.10.1, and pg 8.23.1.
+
+| Command | Exit and executed result |
+| --- | --- |
+| `npm --prefix frontend ci --prefer-offline --no-audit --no-fund --fetch-retries=0` | 0. Installed from the existing lockfile. npm reported the optional macOS fsevents install-script warning. |
+| `NODE_OPTIONS=--trace-deprecation bash backend/integration/run-local-m2.sh all` | 0. Chrome M2 14 groups, ordinary backend 305/305 in 27 files, backend lint success, real PostgreSQL 105/105 in six files. Fresh deploy of all eight migrations, Prisma validate/generate/status and no schema diff. |
+| `NODE_OPTIONS=--trace-deprecation bash backend/integration/run-local-m2.sh m6-integration` | 0. 18/18 real M6 PostgreSQL cases. This is the M6 subset of 105 rather than an additional unique test count. |
+| `bash backend/integration/run-local-m2.sh m3-browser`, `m4-browser`, `m5-browser` | All 0. 9, 8 and 8 Chrome groups with separate loopback clusters. |
+| `bash backend/integration/run-local-m2.sh m6-browser`, `m6-disabled-browser` | Both 0. 13 enabled Chrome groups and one disabled group. Actual React, Express, Prisma, loopback PostgreSQL and sandbox. |
+| `bash backend/integration/run-local-m2.sh m6-upgrade`, `m5-upgrade` | Both 0. Populated M5 and legacy upgrade assertions passed. All eight migrations are current, zero Prisma drift. |
+| `npm --prefix frontend run lint` | 0. |
+| `VITE_API_URL=http://127.0.0.1:3000 npm --prefix frontend run build -- --mode audit` | 0. 104 modules, 504.82 kB JavaScript (138.57 kB gzip). Vite reported its 500 kB chunk-size warning. |
+| `git -c core.whitespace=cr-at-eol diff --check` | 0. API Contract CRLF preserved. |
+
+Final executed suites reported zero failed and zero skipped. Historical M5 owner observations at the top of this section remain separate. Three intermediate harness issues were corrected and retested. Same-key overlap follows the existing `REQUEST_IN_PROGRESS` behavior with a replay after commit. Chrome assertions were corrected for the Vendor approval label, the required fixture event fields, and the dedicated Organizer logout button. Moving M2 Chrome before backend integration avoided the catalog-count collision with retained M6 fixture ledger entries.
+
+The pg warning is still reproducible. `DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0.` The trace begins at `pg/lib/client.js:780:7 → PgTransaction.performIO → PgTransaction.queryRaw → Prisma generated runtime`. The financial lock-wait cases used independent PostgreSQL connections. The tested rollback and recovery cases preserved state integrity. Adapter compatibility with the future driver remains open.
+
+### Sanitized persisted evidence
+
+| Evidence | Persisted assertions |
+| --- | --- |
+| Review | APPROVE moved paid Application to CONFIRMED, Booth to RESERVED with the same Application, one reviewer and one review notification. REJECT moved the exact Booth to REFUND_HOLD with a distinct full entitlement refund. Approval/rejection do not both commit. |
+| Refund | A 100.00 THB booth refund kept the booth through PENDING, PROCESSING and FAILED. Trusted COMPLETED and `effect_applied_at` were required for release. A stale assignment remained held by the newer Application. Provider intent count was one per refund. |
+| Admission | A 12.34 THB ticket refund persisted suspension immediately, left the ACTIVE ticket while failed and redacted QR. Trusted repayment set Order and Ticket to REFUNDED, preserved the issued identity and denied C10 rebooking. |
+| Cancellation | Event gate committed before the cascade. Paid Visitor and Vendor rows produced exact refund obligations, unpaid rows closed, unused free ticket was invalidated, used history was retained in reconciliation, and a trusted post-cancellation capture produced compensation without a new ticket. |
+| Same-Payment capture accounting | Expected amount 12.34 stayed fixed with two distinct 1,234-satang captures. One fulfilled the ticket. Only the excess capture received the first 1,234-satang refund. With a 10,000-satang approved booth, settlement held three distinct capture allocations, 12,468 gross, 1,234 refunds, zero fee and 11,234 net. |
+| Payout and adjustment | READY amounts were revalidated before one provider intent was claimed. Test evidence covered definitive failure and original-reference retry, provider-success persistence across local rollback, one trusted PAID confirmation and immutable capture allocations. A later 1,234-satang authorized refund created one open adjustment while the paid net stayed 11,234 satang. Zero net recorded NO_TRANSFER with zero provider intents. |
+| Concurrency and rollback | PostgreSQL lock monitoring observed review crossing the event start, cancellation versus capture and review, claim versus refund and booth completion versus rebooking. Injected notification and effect failures rolled back local effects, retained provider evidence and recovered without a second financial operation. |
+
+New endpoints are the two Vendor Application review mutations and four Organizer financial reads documented in the API Contract. Changed implementation is in `backend/src/finance/`, `backend/src/payments/`, `backend/src/vendorApplication/`, `backend/src/ticket-orders/`, `backend/src/tickets/`, back-office scripts and the existing frontend Organizer, Vendor and Visitor routes. Models total 39 and mounted method/path entries total 60, including GET /. React routes total 40. The six M5-and-earlier migrations were preserved. No application execution contacted or mutated either Neon database or changed the owner's environment. No real financial provider was contacted. The commands with database access all used the isolated runner and loopback identity guards.
+
+M7 next work is approval of C12/C14 and the supporting workflows in the [M7 resume boundary](financial-settlement-architecture.md#m7-resume-boundary). The final demonstration and deployment decisions remain in the M8 backlog above. M6 acceptance applies to the documented Chrome and isolated PostgreSQL scope.

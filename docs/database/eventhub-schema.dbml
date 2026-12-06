@@ -586,6 +586,7 @@ Table vendor_applications {
 
   paid_at timestamp
 
+  reviewed_by_user_id bigint [ref: > users.id]
   reviewed_at timestamp
   approved_at timestamp
   rejected_at timestamp
@@ -769,6 +770,7 @@ Table tickets {
 
   issued_at timestamp [not null, default: `now()`]
 
+  admission_suspended_at timestamp
   checked_in_at timestamp
 
   Indexes {
@@ -866,6 +868,8 @@ Table refunds {
   payment_id bigint [not null]
   capture_id bigint [unique, note: 'Required for sandbox compensation. Historical refunds can keep null.']
 
+  effect varchar(24) [not null, default: 'NONE']
+  effect_applied_at timestamp
   amount decimal(12,2) [not null]
 
   reason text [not null]
@@ -933,6 +937,10 @@ Table payouts {
 
   net_amount decimal(14,2) [not null]
 
+  sandbox boolean [not null, default: false]
+  provider_reference varchar(80) [unique]
+  no_transfer_at timestamp
+  invalidated_at timestamp
   status payout_status [
     not null,
     default: 'PENDING'
@@ -1030,6 +1038,7 @@ Table notifications {
   related_refund_id bigint
   related_payout_id bigint
 
+  deduplication_key varchar(120) [unique]
   is_read boolean [not null, default: false]
   read_at timestamp
 
@@ -1254,7 +1263,8 @@ Table sandbox_payment_intents {
 Table sandbox_payment_events {
   id bigint [pk, increment]
   event_key varchar(80) [not null, unique]
-  payment_id bigint [not null, ref: > payments.id]
+  payment_id bigint [ref: > payments.id]
+  payout_id bigint [ref: > payouts.id]
   kind varchar(24) [not null]
   facts jsonb [not null]
   recorded_at timestamp [not null, default: `now()`]
@@ -1267,6 +1277,7 @@ Table sandbox_payment_events {
   Indexes {
     (processed_at, accepted_at, deliver_at, id)
     (payment_id, kind, processed_at)
+    (payout_id, kind, processed_at)
   }
 }
 
@@ -1297,3 +1308,47 @@ Table sandbox_refund_intents {
 }
 
 Ref: refunds.capture_id > payment_captures.id
+
+// M6 DDL adds a partial unique active allocation per capture, immutable paid snapshots,
+// deferred totals validation, trusted confirmation guards and matching entitlement effects.
+// Legacy Payment-level payout_items are retained with no synthetic capture backfill.
+Table event_cancellations {
+  event_id bigint [pk, ref: > events.id]
+  operation_key uuid [not null, unique]
+  reason text [not null]
+  requested_at timestamp [not null, default: `now()`]
+}
+
+Table payout_capture_allocations {
+  id bigint [pk, increment]
+  payout_id bigint [not null, ref: > payouts.id]
+  capture_id bigint [not null, ref: > payment_captures.id]
+  gross_satang bigint [not null]
+  refund_satang bigint [not null]
+  released_at timestamp
+  indexes {
+    (payout_id, capture_id) [unique]
+    capture_id
+  }
+}
+
+Table sandbox_payout_intents {
+  payout_id bigint [pk, ref: > payouts.id]
+  amount_satang bigint [not null]
+  status payout_status [not null, default: 'PROCESSING']
+  attempt int [not null, default: 1]
+  created_at timestamp [not null, default: `now()`]
+}
+
+Table financial_adjustments {
+  refund_id bigint [pk, ref: > refunds.id]
+  payout_id bigint [not null, ref: > payouts.id]
+  capture_id bigint [not null, ref: > payment_captures.id]
+  amount_satang bigint [not null]
+  reason text [not null]
+  detected_at timestamp [not null, default: `now()`]
+  resolved_at timestamp
+  indexes {
+    payout_id
+  }
+}

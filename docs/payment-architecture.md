@@ -39,8 +39,17 @@
 
 `PAYMENT_SANDBOX_ENABLED=true`, `PAYMENT_PROVIDER=internal_sandbox`, and `PAYMENT_WEBHOOK_SECRET` of 32–64 random hex-encoded bytes are all required. NODE_ENV must be `test` or `development`. The runtime also verifies the database name, loopback host and exact data directory. The API also enforces production containment independently of service configuration. Payment status is private and the QR is returned only to the payer with a live parent and eligible attempt. The frontend uses the same status read for both roles and stores neither QR nor authentication credentials. [Sandbox runbook](payment-sandbox-runbook.md)
 
-## M6 resume boundary
+## M6 resume boundary at the accepted M5 checkpoint
 
 Use the parent-linked `payment_captures` row with outcome `FULFILLED` to identify the legitimate receipt. For Vendor review, start from Application `PAID_PENDING_REVIEW` and the matching Booth `RESERVED_PENDING_REVIEW` under the documented Event → Booth → Application → Payment → Capture → Refund sequence. Preserve reviewer ownership, the original entitlement and each excess or late capture. `createRefundIntent`, verified event processing and owner-scoped Refund reads are available for reuse. The current Compensation guard accepts only `COMPENSATE` captures in the M5 scope. Extending to Organizer rejection needs an explicitly designed and approved transition for the original fulfilled capture before enabling its Refund or booth release.
 
 T41–T42 review, T43–T44 general refund/release and T45 fee, payout and settlement remain pending. C13 still requires policies for Organizer rejection and general refunds, event cancellation, fee, bank details, payout timing and reconciliation/settlement. Organizer list finance APIs, payout reads/mutations and general notification center keep their future milestones.
+
+
+## M6 extension
+
+F01–F08 complete the shared sandbox architecture for verified entitlement review, general refunds, matching release, immediate admission suspension, recoverable EventHub cancellation and capture-level settlement. The accepted M5 transport, idempotency and database isolation continue to apply. The provider-event table accepts exactly one Payment or Payout parent. Payout events carry exact satang, payout reference, payout/Organizer/Event identity and provider attempt. Trusted confirmation consumes the original durable operation.
+
+The payment recovery worker also runs bounded cancellation and payout claim lanes. An event can be in cancelled state while its cascade or refunds remain outstanding. An entitlement refund stays outstanding after provider failure. Provider-confirmed completion can be replayed for a rolled-back local effect, and permanent stale effects are reconciled without resubmitting money. Default and production sandbox protection stay enforced by the configuration and API boundary.
+
+[Financial settlement architecture and M7 handoff](financial-settlement-architecture.md) · [Protected operator procedures](backoffice-financial-runbook.md)
