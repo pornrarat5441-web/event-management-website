@@ -34,18 +34,18 @@ node --input-type=module -e 'import { databaseFingerprint } from "./src/config/r
 
 ### RC1 service creation approval
 
-The owner approved the pinned RC1 source and exact dedicated Neon rollout. The Render workspace ID, GitHub repository linkage, quota and authorization for the cloud creation still need confirmation. The E06 owner commands require the assigned service ID and origin, so reserve and verify the service identity before the guarded database rollout. [Exact Demo target](database-rollout-plan.md#exact-demo-execution-approval)
+The owner approved the pinned RC1 source and exact dedicated Neon rollout. Authenticated Render MCP inventory returned a single accessible workspace, `My Workspace` (`tea-dcas277lk1mc73bcdr6g`), with zero listed services. The workspace plan, billing method, quota remaining and Render's GitHub App access to the private repository still need confirmation. The E06 owner commands require the assigned service ID and origin before the guarded database rollout. [Exact Demo target](database-rollout-plan.md#exact-demo-execution-approval)
 
 | Item | Proposed creation and deployment scope |
 | --- | --- |
-| Workspace | Owner-selected Hobby workspace with sufficient free build and runtime quota, no payment method and no paid add-ons |
+| Workspace | Proposed `My Workspace` (`tea-dcas277lk1mc73bcdr6g`), subject to owner confirmation of Hobby, sufficient free build and runtime quota, and no payment method or paid add-ons |
 | Service | One `eventhub-zero-demo` Web Service, Node, Singapore, `plan: free`, `autoDeployTrigger: off` |
 | Source | Private GitHub repo `pornrarat5441-web/event-management-website`, branch `feat/agent-final-integration`, pinned RC1 `44e6d7b986ca5b9f6ae7e54d50bb084274df76d9` |
 | Build and runtime | Existing build and start commands from `render.yaml`, one instance, root directory empty, health check `/api/health/ready`, Render HTTPS subdomain |
 | Bootstrap | Creation can start the initial build from the verified branch tip. Keep runtime secrets unset and the financial and SMTP modes disabled. A bootstrap build does not establish application readiness. |
 | Configured deploy | After exact cloud identity, authorized DB rollout and protected configuration, manually deploy the same pinned commit and verify the deployed SHA. |
 
-The API has a paid default instance if the plan is omitted. Set the Free plan explicitly and verify it in the service record. If connector setup is unavailable, the owner can sign in to the selected Render workspace and authorize the existing GitHub repo. If service creation must use the Dashboard, use **New → Web Service**, select the pinned branch, choose Node, Singapore and Free, disable automatic deployment, and use the build/start/health settings above after confirming the initial deployment scope. Record the assigned `srv-…` identifier and HTTPS origin. [Render Free](https://render.com/docs/free) · [Create Service API](https://api-docs.render.com/reference/create-service) · [Render deploys](https://render.com/docs/deploys)
+The live MCP catalog can list workspaces and services. Its service creation tool has no health-check path field and its deploy trigger has no commit field. Use the Render API with a workspace-scoped credential or the Dashboard to set the complete specification and pin the configured deploy. The API has a paid default instance if the plan is omitted. Set Free explicitly and verify it in the service record. Verify **Billing** in `My Workspace` for Hobby, the month-to-date counters and payment-method status. The Git Provider repository picker can verify that Render's GitHub integration can see the intended private repo and branch. The repo owner's GitHub App authorization is required if it is missing. After exact approval, create the service with the settings above and record its assigned `srv-…` identifier and HTTPS origin. [Render Free](https://render.com/docs/free) · [GitHub App permissions](https://render.com/docs/git-provider#fixing-github-app-permissions) · [Create Service API](https://api-docs.render.com/reference/create-service) · [Render deploys](https://render.com/docs/deploys)
 
 ### Runtime rollout
 
