@@ -6,6 +6,8 @@
 
 M5.0 ตรวจ bare routes, legacy reads, M4 locks/expiry, issuer และ idempotency. M5.1 กำหนด durable provider state, trusted event inbox, capture และ compensation. HTTP สอง write paths ยังคืน 503 ระหว่างสร้างและยืนยัน pipeline. ผล M4 เป็น historical baseline สำหรับรัน regression ใหม่. [Payment architecture](payment-architecture.md)
 
+M5.2 migration `20261206030000_internal_payment_sandbox` เพิ่ม provenance, provider intents/events/captures/refund intents และ constraints เฉพาะ sandbox. รัน `npm_config_cache=/private/tmp/eventhub-m0.5bmL8y/npm-cache bash backend/integration/run-local-m2.sh integration` บน loopback ออก 0 สำหรับ schema slice (ordinary 298, PostgreSQL 69). รอบที่เพิ่ม sandbox fixtures ยืนยัน Prisma validate/generate/deploy/status/diff อีกครั้งผ่านครบ 5 migrations และไม่มี drift. รอบนั้นมี fixture fail 1 เนื่องจากจอง paid ด้วยบัญชีที่ออกตั๋วฟรีในงานเดียวกัน แยก actor เพื่อคง C10 แล้วรอรันซ้ำ. ยังต้องยืนยัน populated upgrade, full sandbox lifecycle และ browser journeys.
+
 ## M4 — Reservation & Expiration
 
 เริ่มต่อบน `feat/agent-final-integration` ที่ M3 checkpoint `542f80e9015d877cd03f9865a67b0de3bfddcd5d`. ตอนกู้สถานะมี 9 tracked changes, 7 untracked files และ index ว่าง. GitHub heads ทั้ง 10 ตรงกับ cached refs, `main` อยู่ที่ `8835884`. เก็บ partial changes ทั้งหมดไว้และตรวจ call sites ของ cancellation/expiry ก่อนแก้.
