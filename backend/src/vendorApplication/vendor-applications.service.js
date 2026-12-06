@@ -6,6 +6,7 @@ import { findUnsafeHoldIds, vendorBookableBooth, vendorBookingDecision } from '.
 import { lockApplication, lockBooth, lockEvent, lockVendorParent } from '../reservations/reservation-locks.js';
 import { matchingDeadline, reservationDeadline } from '../reservations/reservation-state.js';
 import { finishVendorHold } from '../reservations/reservation-transitions.js';
+import { readSandboxEvidence, sandboxEvidence, summarizePayments } from '../payments/payment-summary.js';
 
 function unavailableBooth() {
     return new AppError(409, 'BOOTH_UNAVAILABLE', 'Booth is no longer available');
@@ -59,12 +60,13 @@ function paymentStatus(payment, now) {
 export function formatApplicationDto(app, now = new Date(), { includeOrganizerNote = false } = {}) {
     const attempts = app.payments_vendor_application_id_back;
     const owned = attempts.filter(row => row.payer_user_id === app.vendor_profile_relation.user_id && row.ticket_order_id === null);
-    const payment = owned.find(row => row.status === 'PAID') ?? owned.find(row => row.status === 'PENDING') ?? owned[0];
+    const { payment, paymentId, paymentStatus, compensationPaymentIds } = summarizePayments(owned, now);
     const refund = payment?.refunds_payment_id_back[0];
     const hasBooth = app.booth_relation.event_id === app.event_id;
     const effective = effectiveApplication(app, now);
-    const unsafePayment = owned.length !== attempts.length || owned.some(row => row.status === 'PAID' || row.paid_at
-        || row.provider_reference != null || row.refunds_payment_id_back.length > 0 || row.payout_items_payment_id_back
+    const unsafePayment = owned.length !== attempts.length || owned.some(row => sandboxEvidence(row)
+        || (!row.sandbox && (row.status === 'PAID' || row.paid_at || row.provider_reference || row.refunds_payment_id_back.length))
+        || row.payout_items_payment_id_back
         || (app.amount_snapshot && !app.amount_snapshot.equals(row.amount)))
         || (app.amount_snapshot === null && new Set(owned.map(row => row.amount.toString())).size > 1);
 
@@ -79,8 +81,7 @@ export function formatApplicationDto(app, now = new Date(), { includeOrganizerNo
         canCancel: Boolean(effective.paymentDueAt && !app.paid_at && !app.reviewed_at && !app.approved_at && !app.rejected_at && !unsafePayment),
         applicationMessage: app.application_message ?? null,
         rejectionReason: app.rejection_reason ?? null,
-        paymentId: payment ? String(payment.id) : null,
-        paymentStatus: payment ? paymentStatus(payment, now) : null,
+        paymentId, paymentStatus, compensationPaymentIds,
         refundId: refund ? String(refund.id) : null,
         refundStatus: refund?.status ?? null,
         createdAt: app.created_at.toISOString(),
@@ -138,6 +139,7 @@ const applicationSelect = {
             qr_expires_at: true,
             paid_at: true,
             provider_reference: true,
+            ...readSandboxEvidence,
             payout_items_payment_id_back: { select: { id: true } },
             refunds_payment_id_back: {
                 orderBy: [{ created_at: 'desc' }, { id: 'desc' }],

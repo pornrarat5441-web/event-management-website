@@ -20,7 +20,7 @@ import {
     createContractVendorApplicationsRouter,
     createMyVendorApplicationsRouter,
 } from './vendorApplication/vendor-applications.routes.js';
-import { createPaymentsRouter } from './payments/payments.routes.js';
+import { createPaymentsRouter, createPaymentsWebhook, createRefundReadRouter } from './payments/payments.routes.js';
 
 export function createApp({
     checkDatabase,
@@ -39,9 +39,11 @@ export function createApp({
     ticketOrdersService,
     ticketsService,
     paymentsService,
+    paymentEvents,
 }) {
 
     const app = express();
+    const paymentSandboxEnabled = !isProduction && paymentsService?.sandboxEnabled === true;
 
     app.use((req, res, next) => {                 //แต่ละ request จะได้ ID ใหม่ และส่งกลับทั้งใน header และใน JSON เมื่อเกิด error
         req.requestId = randomUUID();
@@ -87,6 +89,7 @@ export function createApp({
         },
     }));
 
+    if (paymentsService) app.post('/api/payments/webhook', ...createPaymentsWebhook(paymentSandboxEnabled ? paymentEvents : null));
     app.use(express.json({ limit: 64 * 1024 }));         //65,536 bytes หรือ 64 KiB ส่วน JSON เสียรูปแบบและ body เกินขนาดจะถูกแปลงเป็น 400 และ 413 ใน error handler ที่เราเพิ่มไว้
     app.use(cookieParser());
 
@@ -162,6 +165,7 @@ export function createApp({
             createContractVendorApplicationsRouter({
                 authService,
                 vendorApplicationsService,
+                paymentSandboxEnabled,
             }),
         );
 
@@ -170,6 +174,7 @@ export function createApp({
             createMyVendorApplicationsRouter({
                 authService,
                 vendorApplicationsService,
+                paymentSandboxEnabled,
             }),
         );
     }
@@ -184,8 +189,10 @@ export function createApp({
             createPaymentsRouter({
                 authService,
                 paymentsService,
+                paymentSandboxEnabled,
             }),
         );
+        if (paymentsService.getRefundById) app.use('/api/refunds', createRefundReadRouter({ authService, paymentsService }));
     }
 
     if (vendorCategoriesService) {
@@ -244,6 +251,7 @@ export function createApp({
             createTicketOrdersRouter({
                 authService,
                 ticketOrdersService,
+                paymentSandboxEnabled,
             }),
         );
 

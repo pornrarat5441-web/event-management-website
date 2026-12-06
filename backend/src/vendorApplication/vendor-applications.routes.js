@@ -54,6 +54,7 @@ export function createVendorApplicationsRouter({
 export function createContractVendorApplicationsRouter({
     authService,
     vendorApplicationsService,
+    paymentSandboxEnabled,
 }) {
     const router = Router();
     const authenticate = requireAuth(authService);
@@ -96,7 +97,8 @@ export function createContractVendorApplicationsRouter({
                 role: req.auth.user.role,
                 applicationId,
             });
-            res.status(200).json(result);
+            res.status(200).json(paymentSandboxEnabled && req.auth.user.role === 'VENDOR'
+                ? { ...result, data: { ...result.data, paymentSandboxEnabled } } : result);
         },
     );
 
@@ -124,6 +126,7 @@ export function createContractVendorApplicationsRouter({
 export function createMyVendorApplicationsRouter({
     authService,
     vendorApplicationsService,
+    paymentSandboxEnabled,
 }) {
     const router = Router();
     const authenticate = requireAuth(authService);
@@ -140,7 +143,7 @@ export function createMyVendorApplicationsRouter({
                 userId: req.auth.user.id,
                 query,
             });
-            res.status(200).json(result);
+            res.status(200).json(paymentSandboxEnabled ? { ...result, meta: { ...result.meta, paymentSandboxEnabled } } : result);
         },
     );
 

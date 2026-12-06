@@ -24,6 +24,8 @@ import { createVendorProfilesService } from './vendor-profiles/vendor-profiles.s
 import { createVendorProductsService } from './vendor-products/vendor-products.service.js';
 import { createVendorApplicationsService } from './vendorApplication/vendor-applications.service.js';
 import { createPaymentsService } from './payments/payments.service.js';
+import { loadPaymentSandbox } from './payments/sandbox-config.js';
+import { createPaymentEventsService } from './payments/payment-events.service.js';
 import { createReservationExpirationService } from './reservations/reservation-expiration.service.js';
 import { createReservationWorker, reservationWorkerConfig } from './reservations/reservation-worker.js';
 
@@ -94,10 +96,12 @@ const ticketsService =
         prisma,
     });
 
-const paymentsService =
-    createPaymentsService({
-        prisma,
-    });
+const sandbox = await loadPaymentSandbox(prisma);
+const paymentsService = createPaymentsService({ prisma, config: sandbox });
+const paymentEvents = sandbox && createPaymentEventsService({ prisma, config: sandbox });
+const paymentWorker = paymentEvents && createReservationWorker({
+    sweep: paymentEvents.sweep, intervalMs: sandbox.recoveryMs, name: 'payment_recovery',
+});
 
 const app = createApp({
     checkDatabase: () =>
@@ -122,6 +126,7 @@ const app = createApp({
     ticketOrdersService,
     ticketsService,
     paymentsService,
+    paymentEvents,
 });
 
 const workerConfig = reservationWorkerConfig();
@@ -139,6 +144,7 @@ const server = app.listen(port, 'localhost', async error => {
         await prisma.$queryRaw`SELECT 1`;
         if (stopping) return;
         if (workerConfig.enabled) worker.start();
+        paymentWorker?.start();
         console.log(`EventHub API: http://localhost:${port}`);
     } catch {
         console.error('EventHub database readiness check failed');
@@ -151,7 +157,7 @@ async function shutdown() {
     if (stopping) return;
     stopping = true;
     const closed = new Promise(resolve => server.close(resolve));
-    await worker.stop();
+    await Promise.all([worker.stop(), paymentWorker?.stop()]);
     await closed;
     await prisma.$disconnect();
 }

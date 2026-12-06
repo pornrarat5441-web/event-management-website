@@ -119,13 +119,23 @@ export function createPublicVisitorFixtures(prisma, passwordHash) {
             const applications = await tx.vendor_applications.findMany({ where: { event_id: events }, select: { id: true } });
             const orders = await tx.ticket_orders.findMany({ where: { event_id: events }, select: { id: true } });
             const payments = await tx.payments.findMany({ where: eventPayment, select: { id: true } });
+            const eventRows = await tx.sandbox_payment_events.findMany({ where: { payment: eventPayment }, select: { id: true } });
+            const captures = await tx.payment_captures.findMany({ where: { payment: eventPayment }, select: { id: true } });
+            const refunds = await tx.refunds.findMany({ where: { payment_relation: eventPayment }, select: { id: true } });
             await tx.reservation_exceptions.deleteMany({ where: { OR: [
                 { resource_type: 'BOOTH', resource_id: { in: boothIds } },
                 { resource_type: 'VENDOR_APPLICATION', resource_id: { in: applications.map(row => row.id) } },
                 { resource_type: 'TICKET_ORDER', resource_id: { in: orders.map(row => row.id) } },
                 { resource_type: 'PAYMENT', resource_id: { in: payments.map(row => row.id) } },
+                { resource_type: 'PAYMENT_EVENT', resource_id: { in: eventRows.map(row => row.id) } },
+                { resource_type: 'PAYMENT_CAPTURE', resource_id: { in: captures.map(row => row.id) } },
+                { resource_type: 'SANDBOX_REFUND', resource_id: { in: refunds.map(row => row.id) } },
             ] } });
+            await tx.sandbox_refund_intents.deleteMany({ where: { refund: { payment_relation: eventPayment } } });
             await tx.refunds.deleteMany({ where: { payment_relation: eventPayment } });
+            await tx.payment_captures.deleteMany({ where: { payment: eventPayment } });
+            await tx.sandbox_payment_events.deleteMany({ where: { payment: eventPayment } });
+            await tx.sandbox_payment_intents.deleteMany({ where: { payment: eventPayment } });
             await tx.payments.deleteMany({ where: eventPayment });
             await tx.ticket_order_items.deleteMany({ where: { order_relation: { event_id: events } } });
             await tx.ticket_orders.deleteMany({ where: { event_id: events } });

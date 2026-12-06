@@ -8,6 +8,8 @@ M5.0 ตรวจ bare routes, legacy reads, M4 locks/expiry, issuer และ i
 
 M5.2 migration `20261206030000_internal_payment_sandbox` เพิ่ม provenance, provider intents/events/captures/refund intents และ constraints เฉพาะ sandbox. รัน `npm_config_cache=/private/tmp/eventhub-m0.5bmL8y/npm-cache bash backend/integration/run-local-m2.sh integration` บน loopback ออก 0 สำหรับ schema slice (ordinary 298, PostgreSQL 69). รอบที่เพิ่ม sandbox fixtures ยืนยัน Prisma validate/generate/deploy/status/diff อีกครั้งผ่านครบ 5 migrations และไม่มี drift. รอบนั้นมี fixture fail 1 เนื่องจากจอง paid ด้วยบัญชีที่ออกตั๋วฟรีในงานเดียวกัน แยก actor เพื่อคง C10 แล้วรอรันซ้ำ. ยังต้องยืนยัน populated upgrade, full sandbox lifecycle และ browser journeys.
 
+M5.3–M5.9 Backend ผ่าน `NODE_OPTIONS=--trace-deprecation npm_config_cache=/private/tmp/eventhub-m0.5bmL8y/npm-cache bash backend/integration/run-local-m2.sh all` ออก 0 (ordinary 301, PostgreSQL 81 รวม M5 ใหม่ 12, Chrome M2 14). เพิ่ม `20261206034500_sandbox_compensation_guard` สำหรับ capture link, exact amount และ accepted evidence ก่อน refund COMPLETED. Prisma validate/generate/deploy/status/diff ผ่าน 6 migrations, backend lint ผ่าน. Chrome M5 ระหว่างพัฒนาผ่าน Visitor checkout, duplicate/failed/expired attempts, late Visitor และ Vendor paid-pending-review. กรณี late Vendor ยังรอยืนยัน client refresh หลัง trusted completion ในรอบถัดไป.
+
 ## M4 — Reservation & Expiration
 
 เริ่มต่อบน `feat/agent-final-integration` ที่ M3 checkpoint `542f80e9015d877cd03f9865a67b0de3bfddcd5d`. ตอนกู้สถานะมี 9 tracked changes, 7 untracked files และ index ว่าง. GitHub heads ทั้ง 10 ตรงกับ cached refs, `main` อยู่ที่ `8835884`. เก็บ partial changes ทั้งหมดไว้และตรวจ call sites ของ cancellation/expiry ก่อนแก้.

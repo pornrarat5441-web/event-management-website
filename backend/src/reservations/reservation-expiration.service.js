@@ -155,7 +155,10 @@ export function createReservationExpirationService({ prisma, batchSize = 25 }) {
                     stats.failed++;
                     if (result.retryable) stats.retryable++;
                     deferred.set(`${type}:${id}`, { type, id, after: Date.now() + (result.retryable ? 60_000 : 300_000) });
-                } else stats.noops++;
+                } else {
+                    stats.noops++;
+                    if (result.outcome === 'WAITING_FOR_PAYMENT') deferred.set(`${type}:${id}`, { type, id, after: Date.now() + 1000 });
+                }
             }
         }
         return stats;

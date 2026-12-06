@@ -54,6 +54,7 @@ function parseRequest(schema, value) {
 export function createTicketOrdersRouter({
     authService,
     ticketOrdersService,
+    paymentSandboxEnabled,
 }) {
 
     const router = Router();
@@ -136,7 +137,7 @@ export function createTicketOrdersRouter({
                     orderId,
                 });
 
-            res.status(200).json(result);
+            res.status(200).json(paymentSandboxEnabled ? { ...result, data: { ...result.data, paymentSandboxEnabled } } : result);
         },
     );
 

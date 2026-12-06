@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { raw, Router } from 'express';
 import { requireAuth } from '../middleware/require-auth.js';
 import { requireRole } from '../middleware/require-role.js';
 import { validateBody } from '../middleware/validate-body.js';
@@ -7,7 +7,9 @@ import { AppError } from '../utils/app-error.js';
 import {
     createPaymentSchema,
     paymentParamsSchema,
+    refundParamsSchema,
 } from './payments.schemas.js';
+import { webhookBytes } from './sandbox-protocol.js';
 
 function parseRequest(schema, value) {
     const result = schema.safeParse(value);
@@ -25,6 +27,7 @@ function parseRequest(schema, value) {
 export function createPaymentsRouter({
     authService,
     paymentsService,
+    paymentSandboxEnabled,
 }) {
     const router = Router();
     const authenticate = requireAuth(authService);
@@ -34,15 +37,6 @@ export function createPaymentsRouter({
         next();
     });
 
-    // Confirmation stays disabled until the sandbox trust and transaction gates pass.
-    router.post('/webhook', () => {
-        throw new AppError(
-            503,
-            'PAYMENT_PROVIDER_UNAVAILABLE',
-            'Payment confirmation is temporarily disabled',
-        );
-    });
-
     // POST /api/payments
     router.post(
         '/',
@@ -50,8 +44,13 @@ export function createPaymentsRouter({
         requireRole('VENDOR', 'VISITOR'),
         requireIdempotencyKey,
         validateBody(createPaymentSchema),
-        () => {
-            throw new AppError(503, 'PAYMENT_PROVIDER_UNAVAILABLE', 'Payment initiation is temporarily disabled');
+        async (req, res) => {
+            if (!paymentSandboxEnabled) throw new AppError(503, 'PAYMENT_PROVIDER_UNAVAILABLE', 'Payment sandbox is unavailable');
+            const result = await paymentsService.createPayment({
+                userId: req.auth.user.id, role: req.auth.user.role, body: req.body, idempotencyKey: req.idempotencyKey,
+            });
+            if (result.location) res.location(result.location);
+            res.status(result.status).json(result.body);
         },
     );
 
@@ -66,10 +65,40 @@ export function createPaymentsRouter({
                 userId: req.auth.user.id,
                 role: req.auth.user.role,
                 paymentId,
+                allowQr: paymentSandboxEnabled,
             });
             res.status(200).json(result);
         },
     );
 
+    return router;
+}
+
+// Mounted before the general JSON parser so the signature covers the transmitted bytes.
+export function createPaymentsWebhook(paymentEvents) {
+    return [
+        (req, res, next) => {
+            res.set('Cache-Control', 'no-store');
+            if (!paymentEvents) throw new AppError(503, 'PAYMENT_PROVIDER_UNAVAILABLE', 'Payment sandbox is unavailable');
+            if (!/^application\/json(?:;\s*charset=utf-8)?$/i.test(req.get('Content-Type') ?? '')) {
+                throw new AppError(415, 'UNSUPPORTED_MEDIA_TYPE', 'Expected application/json');
+            }
+            next();
+        },
+        raw({ type: () => true, limit: webhookBytes, inflate: false }),
+        async (req, res) => {
+            const result = await paymentEvents.receive(req.body, req.get('X-EventHub-Timestamp'), req.get('X-EventHub-Signature'));
+            res.status(202).json(result);
+        },
+    ];
+}
+
+export function createRefundReadRouter({ authService, paymentsService }) {
+    const router = Router();
+    router.get('/:refundId', requireAuth(authService), requireRole('VISITOR', 'VENDOR', 'ORGANIZER'), async (req, res) => {
+        res.set('Cache-Control', 'no-store');
+        const { refundId } = parseRequest(refundParamsSchema, req.params);
+        res.json(await paymentsService.getRefundById({ userId: req.auth.user.id, role: req.auth.user.role, refundId }));
+    });
     return router;
 }

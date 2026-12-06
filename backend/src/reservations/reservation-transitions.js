@@ -23,6 +23,13 @@ function anomaly(reason) {
     return { outcome: 'EXCEPTION', reason };
 }
 
+async function blockedPayment(tx, where, reason, cancel = false) {
+    if (!cancel && await tx.sandbox_payment_events.findFirst({ where: {
+        payment: where, kind: 'CAPTURED', processed_at: null,
+    }, select: { id: true } })) return { outcome: 'WAITING_FOR_PAYMENT' };
+    return anomaly(reason);
+}
+
 function transitionRace() {
     return new AppError(409, 'INVALID_STATE', 'Reservation changed during the operation');
 }
@@ -52,7 +59,7 @@ export async function finishTicketOrder(tx, order, { cancel = false } = {}) {
     });
     if (issued) return anomaly('ISSUED_TICKET_ON_PENDING_ORDER');
     if (order.paid_at || order.confirmed_at || await hasUnsafePayment(tx, parent, order.user_id, order.total_amount)) {
-        return anomaly('ORDER_PAYMENT_EVIDENCE');
+        return blockedPayment(tx, parent, 'ORDER_PAYMENT_EVIDENCE', cancel);
     }
 
     const status = cancel ? 'CANCELLED' : 'EXPIRED';
@@ -80,7 +87,7 @@ export async function finishVendorHold(tx, app, booth, { cancel = false } = {}) 
     if (cancel && deadline <= now) return { outcome: 'DEADLINE_PASSED' };
     if (app.paid_at || app.reviewed_at || app.approved_at || app.rejected_at
         || await hasUnsafePayment(tx, parent, app.vendor_profile_relation.user_id, app.amount_snapshot)) {
-        return anomaly('VENDOR_PAYMENT_EVIDENCE');
+        return blockedPayment(tx, parent, 'VENDOR_PAYMENT_EVIDENCE', cancel);
     }
     if (!cancel && deadline > now) return { outcome: 'NOT_DUE' };
 
@@ -158,8 +165,14 @@ export async function expirePaymentAttempt(tx, paymentId) {
         where: { id: paymentId, OR: paymentParentConflict(parent, payer, amount) },
         select: { id: true },
     });
-    if (suspicious) return anomaly('PAYMENT_ATTEMPT_EVIDENCE');
+    if (suspicious) return blockedPayment(tx, { id: paymentId }, 'PAYMENT_ATTEMPT_EVIDENCE');
 
+    if (payment.sandbox) {
+        await tx.sandbox_payment_intents.updateMany({
+            where: { payment_id: payment.id, status: 'PENDING', expires_at: { lte: now } },
+            data: { status: 'EXPIRED' },
+        });
+    }
     const updated = await tx.payments.updateMany({
         where: { id: paymentId, ...parent, status: 'PENDING', paid_at: null, qr_expires_at: { lte: now } },
         data: { status: 'EXPIRED', updated_at: now },

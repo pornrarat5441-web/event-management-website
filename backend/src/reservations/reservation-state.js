@@ -6,10 +6,12 @@ export function reservationDeadline(now, ...cutoffs) {
 
 export const paymentEvidence = {
     OR: [
-        { status: 'PAID' },
-        { paid_at: { not: null } },
-        { provider_reference: { not: null } },
-        { refunds_payment_id_back: { some: {} } },
+        { sandbox: false, OR: [{ status: 'PAID' }, { paid_at: { not: null } }, { provider_reference: { not: null } }] },
+        { sandbox: true, sandbox_intent: { is: null } },
+        { sandbox_events: { some: { kind: 'CAPTURED', processed_at: null } } },
+        { captures: { some: { outcome: { not: 'COMPENSATE' } } } },
+        { sandbox_intent: { is: { status: 'CAPTURED' } }, captures: { none: {} } },
+        { refunds_payment_id_back: { some: { capture_id: null } } },
         { payout_items_payment_id_back: { isNot: null } },
     ],
 };

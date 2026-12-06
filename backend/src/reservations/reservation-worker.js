@@ -12,7 +12,7 @@ export function reservationWorkerConfig(env = process.env) {
     };
 }
 
-export function createReservationWorker({ sweep, intervalMs = 30_000, logger = console }) {
+export function createReservationWorker({ sweep, intervalMs = 30_000, logger = console, name = 'reservation' }) {
     let active;
     let timer;
     let running = false;
@@ -24,12 +24,12 @@ export function createReservationWorker({ sweep, intervalMs = 30_000, logger = c
         active = Promise.resolve().then(sweep).then(stats => {
             if (!stats.failed && !stats.discoveryFailures) lastSuccessAt = new Date().toISOString();
             logger.info(JSON.stringify({
-                event: 'reservation_sweep', outcome: 'complete', ...stats,
+                event: `${name}_sweep`, outcome: 'complete', ...stats,
                 durationMs: Date.now() - start, lastSuccessAt,
             }));
             return stats;
         }).catch(() => {
-            logger.error(JSON.stringify({ event: 'reservation_sweep', outcome: 'failed', durationMs: Date.now() - start }));
+            logger.error(JSON.stringify({ event: `${name}_sweep`, outcome: 'failed', durationMs: Date.now() - start }));
             return null;
         }).finally(() => { active = undefined; });
         return active;
@@ -43,7 +43,7 @@ export function createReservationWorker({ sweep, intervalMs = 30_000, logger = c
     function start() {
         if (running) return;
         running = true;
-        logger.info(JSON.stringify({ event: 'reservation_worker_start', intervalMs }));
+        logger.info(JSON.stringify({ event: `${name}_worker_start`, intervalMs }));
         void tick();
     }
 

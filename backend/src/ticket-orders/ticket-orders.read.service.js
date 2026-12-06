@@ -1,4 +1,5 @@
 import { AppError } from '../utils/app-error.js';
+import { readSandboxEvidence, sandboxEvidence, summarizePayments } from '../payments/payment-summary.js';
 
 
 // เลือกข้อมูลที่ใช้แสดงประวัติและรายละเอียดคำสั่งซื้อ
@@ -72,9 +73,12 @@ const orderSelect = {
         select: {
             id: true,
             status: true,
+            payer_user_id: true,
+            vendor_application_id: true,
             paid_at: true,
             provider_reference: true,
             qr_expires_at: true,
+            ...readSandboxEvidence,
         },
     },
 };
@@ -84,15 +88,6 @@ const orderSelect = {
 function toDate(value) {
 
     return value?.toISOString() ?? null;
-}
-
-
-// เลือก Payment ตาม API Contract
-// ให้ความสำคัญกับ PAID ตามด้วย PENDING และรายการล่าสุด
-function getPayment(payments) {
-    return payments.find((item) => item.status === 'PAID') ??
-        payments.find((item) => item.status === 'PENDING') ??
-        payments[0];
 }
 
 
@@ -124,10 +119,9 @@ function toOrderResponse(order, now) {
             (item) => item.owner_user_id === order.user_id,
         );
     const status = getOrderStatus(order, now);
-    const payment = getPayment(order.payments_ticket_order_id_back);
-    const paymentExpired = payment?.status === 'PENDING' && !payment.paid_at && payment.provider_reference == null && (
-        status === 'EXPIRED' || (payment.qr_expires_at && payment.qr_expires_at <= now)
-    );
+    const attempts = order.payments_ticket_order_id_back;
+    const owned = attempts.filter(row => row.payer_user_id === order.user_id && row.vendor_application_id === null);
+    const { paymentId, paymentStatus, compensationPaymentIds } = summarizePayments(owned, now, status === 'EXPIRED');
 
     return {
 
@@ -163,8 +157,9 @@ function toOrderResponse(order, now) {
 
         paymentDueAt: toDate(order.payment_due_at),
 
-        paymentId: payment ? String(payment.id) : null,
-        paymentStatus: paymentExpired ? 'EXPIRED' : payment?.status ?? null,
+        paymentId, paymentStatus, compensationPaymentIds,
+        canCancel: status === 'PENDING_PAYMENT' && !order.paid_at && !ticket && owned.length === attempts.length
+            && !owned.some(row => sandboxEvidence(row) || (!row.sandbox && (row.status === 'PAID' || row.paid_at || row.provider_reference))),
 
         ticketId: ticket
             ? String(ticket.id)
