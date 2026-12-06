@@ -355,6 +355,32 @@ async function runBrowser() {
             assert.ok(pinned.orderId);
             const firstSaved = await prisma.ticket_orders.findUniqueOrThrow({ where: { id: BigInt(pinned.orderId) } });
             browserControls.failBookingDetail = null;
+            const entered = Promise.withResolvers();
+            const release = Promise.withResolvers();
+            let detailEntered = false;
+            entered.promise.then(() => { detailEntered = true; });
+            browserControls.deferredRead = { path: `/api/ticket-orders/${pinned.orderId}`,
+                entered: entered.resolve, ready: release.promise };
+            try {
+                await button(buyer, 'ตรวจสอบผลการจองเดิม');
+                await waitFor(() => detailEntered, 'original scoped Order detail reached the gateway');
+                await logout(buyer);
+                await openWithinApp(buyer, '/login');
+                await login(buyer, 'other');
+                await route(buyer, '/');
+                await openWithinApp(buyer, bookingPath);
+                await pickTicket(buyer, type.name);
+                assert.ok(!await evaluate(buyer, "document.body.innerText.includes('มีคำขอจองค้างอยู่')"));
+            } finally {
+                release.resolve();
+                browserControls.deferredRead = null;
+            }
+            assert.equal((await readSaved()).idempotencyKey, original.idempotencyKey);
+            await route(buyer, bookingPath);
+            await logout(buyer);
+            await openWithinApp(buyer, '/login');
+            await login(buyer, 'visitor');
+            await route(buyer, '/');
             await openWithinApp(buyer, '/events');
             await openWithinApp(buyer, bookingPath);
             await button(buyer, 'ตรวจสอบผลการจองเดิม');
@@ -365,7 +391,7 @@ async function runBrowser() {
             assert.equal(await prisma.tickets.count({ where: { event_id: event.id } }), 0);
             assert.equal(firstSaved.total_amount.toFixed(2), '250.00');
             assert.deepEqual(await prisma.ticket_orders.findUniqueOrThrow({ where: { id: firstSaved.id } }), firstSaved);
-            console.log('PASS M7 paid booking preserves one key and deadline through HTTP 500, in-progress, reload and detail failure');
+            console.log('PASS M7 paid booking preserves one key and deadline through HTTP 500, in-progress, reload, detail failure and account switching');
             console.log('M7.0 booking browser checks: 1 passed');
         } finally {
             await test.cleanup();
