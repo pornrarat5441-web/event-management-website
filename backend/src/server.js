@@ -6,10 +6,13 @@ import { access } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
 import { createApp } from './app.js';
-import { prisma } from './prisma.js';
+import { hostedRuntime, prisma } from './prisma.js';
 
 import { loadAuthConfig } from './config/auth.js';
 import { loadRuntimeConfig } from './config/runtime.js';
+import { createHostedMailer } from './hosted-demo/mailer.js';
+import { createHostedRecovery } from './hosted-demo/inbox.js';
+import { hostedFinanceEnabled, requireHostedFinance } from './hosted-demo/config.js';
 import { checkReleaseSchema } from './operations/schema-readiness.js';
 
 import { createMailer } from './services/mailer.js';
@@ -54,7 +57,9 @@ const dummyPasswordHash = await hashPassword(
     randomBytes(32).toString('hex'),
 );
 
-const mailer = createMailer();
+const transport = createMailer();
+const hostedMailer = hostedRuntime || (process.env.RENDER === 'true' && process.env.RENDER_SERVICE_NAME === 'eventhub-zero-demo');
+const mailer = hostedMailer ? createHostedMailer(transport) : transport;
 
 const authService = createAuthService({
     prisma,
@@ -84,9 +89,14 @@ const vendorProductsService =
         prisma,
     });
 
+const hostedFinanceGuard = hostedRuntime ? db => requireHostedFinance(db, hostedRuntime) : undefined;
+const isHostedFinanceEnabled = hostedRuntime
+    ? () => hostedFinanceEnabled(prisma, hostedRuntime).catch(() => false)
+    : undefined;
+
 const vendorApplicationsService =
     createVendorApplicationsService({
-        prisma,
+        prisma, hostedFinanceGuard,
     });
 
     const publicEventsService =
@@ -113,16 +123,17 @@ let release;
 let sandbox = null;
 try {
     release = await checkReleaseSchema(prisma, runtime);
-    if (release.code === 'READY') sandbox = await loadPaymentSandbox(prisma);
+    if (release.code === 'READY') sandbox = hostedRuntime?.payment ?? await loadPaymentSandbox(prisma);
 } catch {
     release = { code: 'DATABASE_PREFLIGHT_FAILED' };
 }
 if (release.code !== 'READY') console.error(JSON.stringify({ event: 'release_preflight_blocked', ...release }));
 
-const paymentsService = createPaymentsService({ prisma, config: sandbox });
+const paymentsService = createPaymentsService({ prisma, config: sandbox, hostedFinanceGuard });
 const paymentEvents = sandbox && createPaymentEventsService({ prisma, config: sandbox });
 const paymentWorker = paymentEvents && createReservationWorker({
-    sweep: paymentEvents.sweep, intervalMs: sandbox.recoveryMs, name: 'payment_recovery',
+    sweep: hostedRuntime ? createHostedRecovery({ prisma, config: hostedRuntime, paymentEvents }) : paymentEvents.sweep,
+    intervalMs: sandbox.recoveryMs, name: 'payment_recovery',
 });
 
 const checkDatabase = () => prisma.$queryRaw`SELECT 1`;
@@ -153,12 +164,15 @@ const app = createApp({
         async status() {
             const connected = await (runtime.serveFrontend ? checkReadinessDatabase() : databaseConnected());
             const ready = acceptsBusinessTraffic() && connected;
+            const financeEnabled = ready && await isHostedFinanceEnabled?.();
             return {
                 status: ready ? 'ok' : 'error', database: connected ? 'connected' : 'unavailable',
                 schema: release.code === 'READY' ? 'ready' : 'unavailable', runtime: ready ? 'ready' : 'unavailable',
                 workers: {
                     reservation: acceptsBusinessTraffic() ? (workerConfig.enabled ? worker.status() : 'disabled') : 'blocked',
-                    paymentRecovery: acceptsBusinessTraffic() ? (paymentWorker?.status() ?? 'disabled') : 'blocked',
+                    paymentRecovery: acceptsBusinessTraffic()
+                        ? (hostedRuntime && !financeEnabled ? 'disabled' : paymentWorker?.status() ?? 'disabled') : 'blocked',
+                    ...(hostedRuntime && { hostedSandbox: financeEnabled ? 'enabled' : 'disabled' }),
                 },
             };
         },
@@ -181,6 +195,7 @@ const app = createApp({
     ticketsService,
     paymentsService,
     paymentEvents,
+    isHostedFinanceEnabled,
     notificationsService: createNotificationsService(prisma),
 });
 
@@ -194,6 +209,12 @@ const server = app.listen(port, host, error => {
     if (acceptsBusinessTraffic()) {
         if (workerConfig.enabled) worker.start();
         paymentWorker?.start();
+        if (hostedRuntime && mailer.verifyTransport) {
+            void mailer.verifyTransport().then(
+                () => console.log(JSON.stringify({ event: 'hosted_smtp_verify', outcome: 'connected' })),
+                () => console.error(JSON.stringify({ event: 'hosted_smtp_verify', outcome: 'failed' })),
+            );
+        }
     }
     console.log(`EventHub is listening on ${host}:${port}`);
 });

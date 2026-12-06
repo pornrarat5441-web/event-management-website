@@ -24,6 +24,20 @@ services:
         value: 'true'
       - key: PAYMENT_SANDBOX_ENABLED
         value: 'false'
+      - key: EVENTHUB_HOSTED_SANDBOX_ENABLED
+        value: 'false'
+      - key: EVENTHUB_HOSTED_SANDBOX_KILL_SWITCH
+        value: 'true'
+      - key: EVENTHUB_HOSTED_MANIFEST
+        sync: false
+      - key: EVENTHUB_HOSTED_OPERATOR_KEYS
+        sync: false
+      - key: PAYMENT_WEBHOOK_SECRET
+        sync: false
+      - key: EVENTHUB_HOSTED_SMTP_MODE
+        value: disabled
+      - key: EVENTHUB_HOSTED_SMTP_RECIPIENTS
+        sync: false
       - key: FRONTEND_URL
         sync: false
       - key: PASSWORD_RESET_URL

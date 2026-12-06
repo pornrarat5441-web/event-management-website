@@ -27,7 +27,7 @@ function parseRequest(schema, value) {
 export function createPaymentsRouter({
     authService,
     paymentsService,
-    paymentSandboxEnabled,
+    sandboxAvailable = () => false,
 }) {
     const router = Router();
     const authenticate = requireAuth(authService);
@@ -45,7 +45,7 @@ export function createPaymentsRouter({
         requireIdempotencyKey,
         validateBody(createPaymentSchema),
         async (req, res) => {
-            if (!paymentSandboxEnabled) throw new AppError(503, 'PAYMENT_PROVIDER_UNAVAILABLE', 'Payment sandbox is unavailable');
+            if (!await sandboxAvailable()) throw new AppError(503, 'PAYMENT_PROVIDER_UNAVAILABLE', 'Payment sandbox is unavailable');
             const result = await paymentsService.createPayment({
                 userId: req.auth.user.id, role: req.auth.user.role, body: req.body, idempotencyKey: req.idempotencyKey,
             });
@@ -65,7 +65,7 @@ export function createPaymentsRouter({
                 userId: req.auth.user.id,
                 role: req.auth.user.role,
                 paymentId,
-                allowQr: paymentSandboxEnabled,
+                allowQr: await sandboxAvailable(),
             });
             res.status(200).json(result);
         },

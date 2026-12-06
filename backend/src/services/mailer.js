@@ -130,6 +130,7 @@ export function createMailer(env = process.env) {       //ตรวจค่า 
     }
 
     return {
+        verifyTransport: () => transporter.verify(),
         sendVerificationOtp,
         sendPasswordReset,   //  ลิงก์ถูกสร้างจากค่า config ที่เรากำหนดเอง ไม่รับ URL ปลายทางจากผู้ขอ reset
     };

@@ -44,11 +44,15 @@ export function createApp({
     ticketsService,
     paymentsService,
     paymentEvents,
+    isHostedFinanceEnabled,
     notificationsService,
 }) {
 
     const app = express();
-    const paymentSandboxEnabled = !isProduction && paymentsService?.sandboxEnabled === true;
+    const paymentSandboxEnabled = paymentsService?.sandboxEnabled === true && (!isProduction || Boolean(isHostedFinanceEnabled));
+    async function sandboxAvailable() {
+        return paymentSandboxEnabled && (!isHostedFinanceEnabled || await isHostedFinanceEnabled());
+    }
 
     app.use((req, res, next) => {                 //แต่ละ request จะได้ ID ใหม่ และส่งกลับทั้งใน header และใน JSON เมื่อเกิด error
         req.requestId = randomUUID();
@@ -142,7 +146,7 @@ export function createApp({
         });
     }
 
-    if (paymentsService) app.post('/api/payments/webhook', ...createPaymentsWebhook(paymentSandboxEnabled ? paymentEvents : null));
+    if (paymentsService) app.post('/api/payments/webhook', ...createPaymentsWebhook(!isProduction && paymentSandboxEnabled ? paymentEvents : null));
     app.use(express.json({ limit: 64 * 1024 }));         //65,536 bytes หรือ 64 KiB ส่วน JSON เสียรูปแบบและ body เกินขนาดจะถูกแปลงเป็น 400 และ 413 ใน error handler ที่เราเพิ่มไว้
     app.use(cookieParser());
 
@@ -189,7 +193,7 @@ export function createApp({
             createContractVendorApplicationsRouter({
                 authService,
                 vendorApplicationsService,
-                paymentSandboxEnabled,
+                sandboxAvailable,
             }),
         );
 
@@ -198,7 +202,7 @@ export function createApp({
             createMyVendorApplicationsRouter({
                 authService,
                 vendorApplicationsService,
-                paymentSandboxEnabled,
+                sandboxAvailable,
             }),
         );
     }
@@ -213,7 +217,7 @@ export function createApp({
             createPaymentsRouter({
                 authService,
                 paymentsService,
-                paymentSandboxEnabled,
+                sandboxAvailable,
             }),
         );
         if (paymentsService.getRefundById) app.use('/api/refunds', createRefundReadRouter({ authService, paymentsService }));
@@ -275,7 +279,7 @@ export function createApp({
             createTicketOrdersRouter({
                 authService,
                 ticketOrdersService,
-                paymentSandboxEnabled,
+                sandboxAvailable,
             }),
         );
 

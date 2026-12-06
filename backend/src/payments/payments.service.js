@@ -89,7 +89,7 @@ export function formatPaymentDto(payment, scope, config, now) {
     };
 }
 
-export function createPaymentsService({ prisma, config = null }) {
+export function createPaymentsService({ prisma, config = null, hostedFinanceGuard }) {
     async function getPaymentById({ userId, role, paymentId, allowQr = true }) {
         const payment = await prisma.payments.findUnique({ where: { id: BigInt(paymentId) }, include: paymentIncludes });
         const scope = payment && readScope(payment, userId, role);
@@ -123,6 +123,7 @@ export function createPaymentsService({ prisma, config = null }) {
                 if (!payment || readScope(payment, actor, role) !== 'payer') throw notFound();
             },
             execute: async tx => {
+                await hostedFinanceGuard?.(tx);
                 const parent = await lockPaymentParent(tx, ids, actor);
                 if (!parent) throw new AppError(404, ticket ? 'ORDER_NOT_FOUND' : 'APPLICATION_NOT_FOUND', 'Reservation not found');
                 const account = await tx.users.findFirst({ where: { id: actor, role, account_status: 'ACTIVE' }, select: { id: true } });

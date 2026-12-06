@@ -255,7 +255,7 @@ export async function listOrganizerApplications(prisma, eventId, owner, query) {
     }, { isolationLevel: 'RepeatableRead' });
 }
 
-export function createVendorApplicationsService({ prisma }) {
+export function createVendorApplicationsService({ prisma, hostedFinanceGuard }) {
     async function listMyApplications(vendorUserId) {
         const applications =
             await prisma.vendor_applications.findMany({
@@ -559,6 +559,7 @@ export function createVendorApplicationsService({ prisma }) {
             prisma, userId, method: 'POST', path: `/api/vendor-applications/${id}/${action}`,
             key: idempotencyKey, body, authorizeReplay: ownedEvent,
             execute: async tx => {
+                if (reject) await hostedFinanceGuard?.(tx);
                 const event = await ownedEvent(tx);
                 const parent = await lockPaymentParent(tx, { vendor_application_id: id });
                 if (!parent || parent.row.event_id !== event.id) throw applicationNotFound();

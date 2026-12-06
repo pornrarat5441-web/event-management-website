@@ -4,8 +4,8 @@ set -euo pipefail
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 mode=${1:-all}
 case "$mode" in
-    integration|m4-integration|m5-integration|m6-integration|browser|m3-browser|m4-browser|m5-browser|m6-browser|m6-disabled-browser|m5-demo|upgrade|m5-upgrade|m6-upgrade|m7-baseline-booking|m7-m5-compat|m7-booking-browser|m7-integration|m7-browser|m7-disabled-browser|m8-readiness|m8-readiness-old|m8-backup|m8-render|all) ;;
-    *) printf 'Usage: %s [integration|m4-integration|m5-integration|m6-integration|browser|m3-browser|m4-browser|m5-browser|m6-browser|m6-disabled-browser|m5-demo|upgrade|m5-upgrade|m6-upgrade|m7-baseline-booking|m7-m5-compat|m7-booking-browser|m7-integration|m7-browser|m7-disabled-browser|m8-readiness|m8-readiness-old|m8-backup|m8-render|all]\n' "$0" >&2; exit 2 ;;
+    integration|m4-integration|m5-integration|m6-integration|browser|m3-browser|m4-browser|m5-browser|m6-browser|m6-disabled-browser|m5-demo|upgrade|m5-upgrade|m6-upgrade|m7-baseline-booking|m7-m5-compat|m7-booking-browser|m7-integration|m7-browser|m7-disabled-browser|m8-readiness|m8-readiness-old|m8-backup|m8-render|m8-hosted|all) ;;
+    *) printf 'Usage: %s [integration|m4-integration|m5-integration|m6-integration|browser|m3-browser|m4-browser|m5-browser|m6-browser|m6-disabled-browser|m5-demo|upgrade|m5-upgrade|m6-upgrade|m7-baseline-booking|m7-m5-compat|m7-booking-browser|m7-integration|m7-browser|m7-disabled-browser|m8-readiness|m8-readiness-old|m8-backup|m8-render|m8-hosted|all]\n' "$0" >&2; exit 2 ;;
 esac
 
 run_dir=$(mktemp -d /tmp/eventhub-m2.XXXXXX)
@@ -190,6 +190,13 @@ fi
 if [ "$mode" = m6-integration ]; then
     npx --no-install vitest run --config vitest.integration.config.js integration/m6-finance.integration.js
 fi
+if [ "$mode" = m8-hosted ]; then
+    verify_identity
+    createdb -h "$run_dir/socket" -p "$pg_port" -U eventhub_fixture -T eventhub_test eventhub_demo
+    EVENTHUB_TEST_DEMO_URL="postgresql://eventhub_fixture@127.0.0.1:$pg_port/eventhub_demo" \
+        npx --no-install vitest run --config vitest.integration.config.js integration/hosted-demo.integration.js
+    exit
+fi
 if [ "$mode" = m7-integration ]; then
     npx --no-install vitest run --config vitest.integration.config.js integration/m7-supporting.integration.js
 fi
@@ -198,7 +205,7 @@ run_backend_checks() (
     cd "$run_dir/backend"
     env NODE_ENV=test PAYMENT_WEBHOOK_SECRET= npm test
     npm run lint
-    npx --no-install vitest run --config vitest.integration.config.js
+    npx --no-install vitest run --config vitest.integration.config.js --exclude integration/hosted-demo.integration.js
 )
 
 if [ "$mode" = integration ]; then

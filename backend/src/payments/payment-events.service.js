@@ -171,6 +171,10 @@ async function processRefund(tx, eventRow, state) {
 }
 
 export function createPaymentEventsService({ prisma, config }) {
+    function recoverable(now) {
+        return config.requireSignedEvents ? { accepted_at: { not: null } }
+            : { OR: [{ accepted_at: { not: null } }, { deliver_at: { lte: now } }] };
+    }
     async function accept(facts) {
         const event = await prisma.sandbox_payment_events.findUnique({ where: { event_key: facts.eventId } });
         if (!event) throw new AppError(422, 'UNKNOWN_PROVIDER_EVENT', 'Unknown sandbox event');
@@ -267,7 +271,7 @@ export function createPaymentEventsService({ prisma, config }) {
         const pending = await prisma.sandbox_payment_events.findMany({ where: {
             payment_id: intent.refund.payment_id, processed_at: null, kind: { in: ['REFUND_COMPLETED', 'REFUND_FAILED'] },
             facts: { path: ['refundReference'], equals: intent.reference },
-            OR: [{ accepted_at: { not: null } }, { deliver_at: { lte: new Date() } }],
+            ...recoverable(new Date()),
         }, orderBy: { id: 'asc' }, take: 25 });
         for (const row of pending) {
             if (!row.accepted_at) await accept(parseSandboxEvent(row.facts));
@@ -279,7 +283,7 @@ export function createPaymentEventsService({ prisma, config }) {
         const now = new Date();
         const work = await prisma.sandbox_payment_events.findMany({ where: {
             processed_at: null, AND: [
-                { OR: [{ accepted_at: { not: null } }, { deliver_at: { lte: now } }] },
+                recoverable(now),
                 { OR: [{ retry_at: null }, { retry_at: { lte: now } }] },
             ],
         }, take: 25, orderBy: { id: 'asc' } });
