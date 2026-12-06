@@ -6,7 +6,7 @@ Status **Blocked pending exact synthetic target execution approval**. Original, 
 | --- | --- |
 | Original, 3/8 | `20261206021500_reservation_integrity`, `20261206030000_internal_payment_sandbox`, `20261206034500_sandbox_compensation_guard`, `20261206043000_entitlement_refunds`, `20261206050000_capture_settlement` |
 | Review runtime, 6/8 | `20261206043000_entitlement_refunds`, `20261206050000_capture_settlement` |
-| Fresh synthetic demo | All eight from the approved release SHA, applied from the Mac after the actual new Neon project/branch/direct endpoint is verified. Hosted Sandbox control schema, if approved, requires its own reviewed additive change. |
+| Fresh synthetic demo | All eight from the approved release SHA, applied from the Mac after the actual new Neon project/branch/direct endpoint is verified. Install the additive Hosted Sandbox control schema after Prisma and only in the approved demo database. |
 
 ## SQL impact
 
@@ -21,8 +21,9 @@ Status **Blocked pending exact synthetic target execution approval**. Original, 
 2. Verify backup and restore rehearsal. Save timestamp, archive checksum, migration count and sanitized aggregate evidence.
 3. For a populated target, arrange a maintenance window and quiesce its writers/workers. The approved synthetic target must start empty, with only the intended migration role and no workload. Never import the Original or Review archives into it.
 4. Inject the approved direct URL into `EVENTHUB_MIGRATION_DATABASE_URL` through the protected environment. Run `npx --no-install prisma migrate status --config prisma.release.config.ts` from backend and reconcile to the pre-approved inventory. Pending migrations can make this pre-rollout status exit nonzero.
-5. With approval and completed preconditions run `npx --no-install prisma migrate deploy --config prisma.release.config.ts` once. It applies the existing migrations in order. On any error, keep business traffic stopped and inspect committed migration and schema state before deciding how to proceed.
+5. With approval and completed preconditions, run the [Hosted Sandbox owner command](hosted-sandbox-operator-runbook.md#3-migrate-and-provision-the-synthetic-demo) `hosted-demo-owner.js migrate` for the synthetic demo. It invokes `prisma migrate deploy` with the verified owner URL and applies the existing migrations in order. On any error, keep business traffic stopped and inspect committed migration and schema state before deciding how to proceed.
 6. Run migration status and `npx --no-install prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code --config prisma.release.config.ts`. Check trigger/constraint/index runtime readiness, compare IDs and relationships through sanitized aggregate evidence, and verify exact target compatibility after activating the release.
-7. Use the [deployment runbook](deployment-runbook.md) and authorized target smoke. Confirm persisted outcomes of representative flows and worker recovery before promoting.
+7. Run `install-inbox` and `provision` for the named demo as documented in the [Hosted Sandbox runbook](hosted-sandbox-operator-runbook.md#3-migrate-and-provision-the-synthetic-demo). The isolated proof uses the same application migrations, control SQL and synthetic provisioner. DB owners control the marker. The runtime and operators have restricted roles.
+8. Use the [deployment runbook](deployment-runbook.md) and authorized target smoke. Confirm persisted outcomes of representative flows and worker recovery before promoting.
 
 An app rollback requires compatibility with the live schema and any new writes. If a rollback leaves an older app at risk, keep the write gate closed and prepare roll-forward. Restoring over an existing target needs separate owner approval and assessment of writes since backup.

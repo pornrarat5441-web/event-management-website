@@ -2,7 +2,7 @@
 
 ## Zero-cost continuation
 
-**M8 Incomplete. No hosted Release Candidate or deployed demo.** The owner selected Render Free with same-origin React/Express, a new dedicated synthetic Neon Free database and Brevo Free. The local hosting candidate is `ee21a328e8c074bfe0c584cd7b10a212d0758672`. Hosted Finance is pending E06 approval and implementation. No push, deploy, paid action, cloud provisioning, branch mutation, persistent migration or external email has occurred. [Exact proposed targets and execution package](deployment-architecture.md)
+**M8 Incomplete. No hosted Release Candidate or deployed demo.** The owner selected Render Free with same-origin React/Express, a new dedicated synthetic Neon Free database and Brevo Free. The same-origin hosting baseline is `ee21a328e8c074bfe0c584cd7b10a212d0758672`. E06 Hosted Finance is implemented and locally verified at `14c95c21128eea467ec7334d619759bffccefdb7`. The exact approved deployment target and RC remain pending. No push, deploy, paid action, cloud provisioning, branch mutation, persistent migration or external email has occurred. [Exact proposed targets and execution package](deployment-architecture.md)
 
 The owner confirmed Neon project `mute-rain-75303628` and Review expiry `2026-12-07 13:08:08` as displayed in Console. Authorized original and Review backups completed at 22:28 ICT on 6 December, followed by a successful portable restore of both application schemas with catalog and migration checksum verification. Whole archives remain in FileVault-protected private storage outside Git. No provider-only schema restore was performed. The Review branch still has its scheduled expiry. [Backup evidence and preservation](database-backup-recovery-runbook.md)
 
@@ -25,9 +25,9 @@ The following results are the readiness baseline before the zero-cost decision a
 
 ## Database rollout report
 
-Original Neon `acf68e071c7c` is at 3/8 and current runtime `c4d92e8bf00c` at 6/8. The separate shadow has no app tables. Verified TLS 1.3 and PostgreSQL 18.7 read-only connections. Migration checksums match and there are no unfinished applied migrations. Prisma drift on both named endpoints is real. Both returned connectivity HTTP 200 but rejected startup readiness and business traffic with HTTP 503 from an M8 read-only local API probe. No workers ran on those probes. See [actual catalog and aggregate findings](deployment-architecture.md#actual-environment-inventory).
+Original Neon `acf68e071c7c` is at 3/8 and current runtime `c4d92e8bf00c` at 6/8. The separate shadow has no app tables. Verified TLS 1.3 and PostgreSQL 18.7 read-only connections. Migration checksums match and there are no unfinished applied migrations. Prisma drift on both named endpoints is real. Both returned connectivity HTTP 200 but rejected startup readiness and business traffic with HTTP 503 from an M8 read-only local API probe. No workers ran on those probes. See [actual catalog and aggregate findings](deployment-architecture.md#existing-neon-and-review-expiry).
 
-Persistent operations executed **zero**. Both Neon databases and the shadow were left unchanged. Actual persistent backup, restore verification and migration are pending target selection and approved protected destination. The local synthetic rehearsal applied the populated 3→4→6→8 path, archived the fixture, restored into a separate database in the same disposable cluster, compared schema, rows and sequences and verified capture/refund/payout integrity and guards. [Exact pending migration sets and recovery](database-rollout-plan.md) · [Backup procedure](database-backup-recovery-runbook.md)
+Persistent operations executed **zero**. Both Neon databases and the shadow were left unchanged. The Original and Review read-only backups and portable application restores were verified as recorded above. Future migration awaits named demo-target approval. The local synthetic rehearsal applied the populated 3→4→6→8 path, archived the fixture, restored into a separate database in the same disposable cluster, compared schema, rows and sequences and verified capture/refund/payout integrity and guards. [Exact pending migration sets and recovery](database-rollout-plan.md) · [Backup procedure](database-backup-recovery-runbook.md)
 
 OPS-TICKET-BOOKING-001 remains open. Current schema evidence confirms the same incompatibility class reproduced by M7. The actual historical source, HTTP and committed order are unknown. M8 blocks incompatible business routes while retaining the original recovery endpoint and tested behavior. No free/paid booking or persisted mutation verifications have been executed on a persistent or deployed target. [Incident and evidence](booking-incident-ops-ticket-booking-001.md)
 
@@ -35,9 +35,21 @@ OPS-TICKET-BOOKING-001 remains open. Current schema evidence confirms the same i
 
 The local release validates required origin, reset route and production DB endpoint identity/TLS before opening traffic. It reports liveness, database connectivity, schema, runtime, and the reservation and payment worker lanes separately. The regenerated ignored Prisma Client now matches the release schema. The owner runtime configuration was left intact, including the retained legacy reset URL setting. Apply the approved current origin and `/reset-password` value through the selected target's secret/config process.
 
-Normal production still disables the existing local Sandbox. No hosted profile, hosted operator or demo DB was implemented or enabled. Isolated finance regression includes trusted HMAC, deduplication, exact receipts, refund and payout. All funds were simulated. The proposed hosted boundary documents explicit environment identity, synthetic DB, operator isolation, HMAC, recovery and kill switch. No real payment or external SMTP provider was contacted. [Operations runbook](deployment-runbook.md) · [Hosted security proposal](hosted-sandbox-security.md)
+Normal production retains its default financial isolation. The explicitly enabled Hosted Sandbox profile, Mac operator CLI and synthetic DB control schema are implemented and tested in isolated PostgreSQL. The rehearsal exercised trusted HMAC facts, command and capture deduplication, refund, payout, recovery and check-in with simulated funds. Real Neon/Render activation, port 2525 from Render and Brevo delivery remain target checks. [E06 evidence](agent-progress.md#m8-e06-hosted-sandbox-local-checkpoint) · [Operations runbook](deployment-runbook.md) · [Hosted security profile](hosted-sandbox-security.md)
 
-## Actual verification
+## E06 checkpoint verification
+
+| Command or layer | Actual |
+| --- | --- |
+| Hosted demo `m8-hosted` | 6/6 on isolated PostgreSQL 18.6 with eight migrations, real DB privileges, saved demo provision, trusted payment and worker restart. Tests include financial and Organizer check-in HTTP integration. |
+| Focused Local Sandbox and M6 finance regression | `m5-integration` 18/18 and `m6-integration` 18/18 on separate disposable clusters. |
+| Ordinary backend and lint | 317/317 in 30 files. Backend and frontend lint passed. |
+| Same-origin production smoke `m8-render` | Frontend build and production Chrome smoke passed with HTTPS loopback and a disposable database. Deep links, Events, secure session rotation and logout passed. |
+| Scope | Render/Neon cloud identities and real cold start are pending. Brevo port 2525/STARTTLS is a documented candidate. Actual handshake and approved delivery remain pending. |
+
+The earlier verification below is retained as the pre-E06 baseline. The code continues to use the existing Prisma/pg adapter versions and frontend bundle split. The pg concurrency deprecation and the 500 kB Vite advisory remain visible.
+
+## Earlier M8 verification
 
 | Layer | Actual M8 evidence |
 | --- | --- |
@@ -59,7 +71,7 @@ No failed or skipped cases in the final isolated automated suites. Production bu
 
 1. Confirm actual Neon project/branch identities, Review expiry/restore window, data ownership and exact selected database.
 2. Approve the named database rollout and protected backup/restore, then verify migration, compatibility and preservation.
-3. Confirm demo architecture, host/origin/budget, secure Sandbox approval, external SMTP authorization and target test/deploy scope.
+3. Record actual host and origin, provider account eligibility, allowed SMTP recipients and target test/deploy scope under the approved zero-cost architecture.
 4. Deploy approved RC, run target and owner verification, record RB01–RB13 evidence and obtain RB14.
 
 Current gate owners and closure criteria appear in the [RB01–RB14 register](release-readiness.md). Use the [Thai owner checklist](owner-manual-acceptance.md) after the RC exists.

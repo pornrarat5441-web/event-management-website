@@ -24,6 +24,6 @@
 
 - ใช้ CLI ที่เข้าผ่านช่องทาง operator ที่อนุมัติเท่านั้น. ใช้ event และ resource ID สังเคราะห์ที่จัดไว้ สร้าง capture, ตรวจ refund และยกเลิก event ที่แยกไว้สำหรับกรณีนี้. การจอง การเช็กอิน การยกเลิกและ refund เปลี่ยนสถานะถาวรในชุดเดโม.
 - ตรวจ settlement preview, exact capture allocation และ simulated payout confirmation. ตรวจ provider reference เดิมและ recovery หลัง restart. แยก Admission QR ของตั๋วจาก Payment QR.
-- ขั้นตอนและชื่อคำสั่ง operator อ้างอิงจาก [runbook การเงิน](backoffice-financial-runbook.md). โหมด hosted ยังต้องอนุมัติและเปิดใช้งานก่อนใช้คำสั่งบน target.
+- ใช้เลข `PAY-SBX-…` จากหน้าชำระและ UUID คำสั่งเพื่อตรวจผลจาก Mac CLI หลังได้รับอนุมัติให้เปิดใช้บน target. ตรวจทั้งคำสั่งสำเร็จและสถานะธุรกรรมหลัง worker ทำงาน. ขั้นตอนเปิดเช็กอินและจบอีเวนต์สังเคราะห์อยู่ใน [คู่มือ Hosted Sandbox](hosted-sandbox-operator-runbook.md).
 
 เมื่อพบปัญหา ให้ส่ง role, event หรือ resource ID, เวลา, URL path, browser/device, ผลที่คาดและผลจริง พร้อม request ID ถ้ามี. ลบ credentials, cookies, OTP, link token และ QR จากหลักฐานก่อนแชร์. Owner acceptance และการอนุมัติ RB14 จะบันทึกหลังเจ้าของยืนยันผลจริง. [ทะเบียน release](release-readiness.md)

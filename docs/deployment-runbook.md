@@ -20,7 +20,7 @@ VITE_API_URL=/ npm --prefix frontend run build
 | PostgreSQL | `DATABASE_URL` for the dedicated synthetic runtime role, verified TLS with `sslmode=verify-full`, and `EVENTHUB_EXPECTED_DATABASE_FINGERPRINT` matching the exact authorized endpoint, port and database name. Runtime role needs migration inventory read access. No Original, Review or Shadow credentials in Render. |
 | Auth | `JWT_ACCESS_SECRET` as 32 random bytes in hexadecimal, `JWT_ISSUER`, `JWT_AUDIENCE`. Keep secrets in workspace configuration. The client build uses public values only. |
 | Brevo | `SMTP_HOST=smtp-relay.brevo.com`, `SMTP_PORT=2525`, `SMTP_SECURE=false` for STARTTLS (Nodemailer requires TLS), plus separately approved `SMTP_USER`, `SMTP_PASS` and `MAIL_FROM`. Treat port reachability, sender eligibility and delivery as target checks. |
-| Financial | `PAYMENT_SANDBOX_ENABLED=false` in this template. A separately approved hosted profile may add secrets and settings later. |
+| Financial | `PAYMENT_SANDBOX_ENABLED=false` in this template. The dedicated hosted profile starts off with its kill switch on. Use the exact [Hosted Sandbox environment and setup template](hosted-sandbox-operator-runbook.md#2-enter-configuration-through-protected-stores). |
 | Storage | React assets and generated Client come from the build. Prisma schema and migration files must be present in the project checkout. Use Neon for persisted business data. Render's Free filesystem is ephemeral. |
 
 Generate the fingerprint from an already verified, externally injected runtime URL. This command prints the digest only.
@@ -44,5 +44,5 @@ node --input-type=module -e 'import { databaseFingerprint } from "./src/config/r
 
 - Render Free can sleep or restart. Start the browser/operator session shortly before a demo. Watch recovery on startup, last successful sweep, and pending/reconciliation counts. Never treat a local log as the durable ledger.
 - Monitor startup preflight, health and business API results. A reachable PostgreSQL endpoint can still be incompatible. Correct environment issues and manually restart. Remediate schema only through [approved rollout](database-rollout-plan.md).
-- Follow [local existing financial procedures](backoffice-financial-runbook.md) for the local Sandbox. Hosted execution awaits the [approved exact trust boundary](hosted-sandbox-security.md).
+- Follow [local existing financial procedures](backoffice-financial-runbook.md) for the local Sandbox. Use the [Hosted Sandbox owner and operator runbook](hosted-sandbox-operator-runbook.md) after target approval.
 - Rotate credentials through approved stores. Check sessions after auth-key rotation and account for pending signed inbox work when rotating simulator keys. If deployment fails, restore a schema-compatible SHA while safeguarding pending writes. Keep the Neon recovery plan separate from application rollback.

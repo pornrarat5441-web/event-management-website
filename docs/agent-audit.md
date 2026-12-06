@@ -555,3 +555,7 @@ The original T01–T56 definitions and earlier evidence sets are retained. [Rele
 ### M8 zero-cost deployment slice
 
 Implementation `ee21a32` adds the production static frontend mount and Render Free template. The same Express process serves React and mounted APIs. The HTTP contract and 67 API entries, 42 React routes, migration inventory and financial trust boundaries remain unchanged. Targeted tests covered HTML fallback, stale assets, API JSON failures, readiness request budgeting, the Render origin and auth/HMAC isolation. Production Chromium from built assets on isolated HTTPS/PostgreSQL verified relative Events/session requests without using the former local API fallback. RB07 remains gated on the separately proposed hosted financial profile. RB08/RB12/RB13 still require real Render/cold-start/SMTP/browser/physical QR evidence. [Verification and exact approval package](release-report.md)
+
+### M8 E06 Hosted Sandbox slice
+
+Implementation `14c95c2` covers R14–R18 and the R24 Hosted Sandbox requirements in isolated PostgreSQL. The Mac CLI and owner tool use PostgreSQL with identity verification and dedicated roles. The existing mounted HTTP inventory stays at 67. Payment start and scoped reads retain their contracts. Hosted webhook requests return 503. Trusted signed command processing, capture accounting, simulated payout, ticket check-in and recovery passed with real PostgreSQL grants. Actual named cloud targets, permitted sending and RB07 target verification are pending. [E06 evidence](agent-progress.md#m8-e06-hosted-sandbox-local-checkpoint)

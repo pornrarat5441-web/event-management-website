@@ -513,3 +513,24 @@ Local implementation checkpoint `ee21a328e8c074bfe0c584cd7b10a212d0758672`. `ren
 | Blueprint structural check | One Free service, Singapore, auto-deploy off, no service-created DB or migration script. Provider-account validation still pending. |
 
 No full regression re-run was required for this deployment slice. Existing financial engine, business data policies, migrations and owner env were not modified. Git push, cloud creation, real migrations and email have not occurred. M8 remains Incomplete awaiting target execution and E06 approval. [Release report](release-report.md) · [RB01–RB14](release-readiness.md)
+
+### M8 E06 Hosted Sandbox local checkpoint
+
+Resumed the clean `feat/agent-final-integration` branch from hosting `ee21a32` and backup documentation `916f81d`. The owner approved development and isolated test execution of the Render/Neon demo profile. Implementation checkpoint `14c95c21128eea467ec7334d619759bffccefdb7`. M8 remains open for named-target rollout and RB01–RB14 acceptance.
+
+- Implemented `backend/src/hosted-demo/`, operator and owner scripts and the separate `hosted_demo` control SQL. The runtime pins Render service ID, origin and direct Neon's verified TLS host, database role and protected manifest. The operator role can submit and view only its own sanitized results. The original project and known old endpoint tags are denied. The hosted finance worker commits signed provider facts with the command, then recovers finance through payment-event and domain services. Canonical locks, existing capture-level allocation and ordinary production and Local Sandbox behavior remain enforced.
+- The old application migration chain remains at eight. The additive control SQL is installed only on the synthetic demo. Owner commands prepare four sample logins, two synthetic events, booth and ticket inventory and market admission/settlement stages. Runtime and DB switches start closed, with independent SMTP disable, transport-verification and approved-recipient modes.
+- Updated Express routing and workers, `render.yaml`, the synthetic fixture runner and the rollout/security/release documents. No new HTTP endpoints. Hosted `POST /api/payments/webhook` returns 503. Existing authenticated payment creation and own-status reads remain the browser entry points. The operator uses only the inbox.
+
+| Verification command | Actual result |
+| --- | --- |
+| `npm --prefix backend test` | 317/317 in 30 files. Includes explicit Render/direct Neon target validation, HMAC expiry/tampering, and SMTP authorization mode tests. |
+| `bash backend/integration/run-local-m2.sh m8-hosted` | 6/6, PostgreSQL 18.6 with all eight migrations and zero Prisma drift. Real roles/grants and RLS, independent synthetic provisioning, OTP-free sample login, transaction rollback/retry, worker restart and kill switch, duplicate capture, refund, vendor rejection, payout allocation, event cancellation and Organizer QR check-in. |
+| `bash backend/integration/run-local-m2.sh m5-integration` | 18/18 in an independent local cluster. |
+| `bash backend/integration/run-local-m2.sh m6-integration` | 18/18 in an independent local cluster. |
+| `bash backend/integration/run-local-m2.sh m8-render` | Production Vite build and loopback HTTPS browser smoke passed with generated Client and disposable PostgreSQL. Deep links, same-origin Events/session, cookie rotation and logout passed. |
+| `npm --prefix backend run lint`, `npm --prefix frontend run lint`, `git diff --check` | Passed. Mac entry points also refused a blank configuration before connecting. |
+
+The first cancellation test observed `PENDING` after the cancellation pass. The final test covers the subsequent refund-submission pass and verifies completion. The pg/Prisma adapter deprecation and Vite's >500 kB warning remain. Target-specific TLS, Render cold start and Neon quota, approved Brevo handshake/delivery, physical-device QR and final owner acceptance remain open. The two prior verified archives remain protected outside Git. Review expiry in Console was last reported as 2026-12-07 13:08:08. The owner can remove the expiry under the existing Free quota. [Expiration procedure](deployment-architecture.md#existing-neon-and-review-expiry)
+
+The next checkpoint requires exact approved cloud resource IDs, direct demo endpoint, operator and sender/recipients, a pinned RC, and separate target execution permissions. This checkpoint used only local files and disposable databases. [Owner setup and operator runbook](hosted-sandbox-operator-runbook.md) · [RB01–RB14](release-readiness.md)
