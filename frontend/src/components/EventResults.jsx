@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../api/AuthProvider.jsx';
 import { getPublicEvents } from '../api/eventsApi.js';
@@ -7,7 +7,7 @@ import EventCard from './EventCard.jsx';
 
 const pageSize = 6;
 
-export default function EventResults({ query, preview = false }) {
+export default function EventResults({ query, preview = false, enhanced = false }) {
     const [params] = useSearchParams();
     const { authStatus, user, authenticatedFetch } = useAuth();
     const requestedPage = Number(params.get('page'));
@@ -24,18 +24,19 @@ export default function EventResults({ query, preview = false }) {
             params={params}
             query={query}
             preview={preview}
+            enhanced={enhanced}
             page={page}
             categoryId={categoryId}
             province={province}
             from={from}
             to={to}
-            checking={!preview && authStatus === 'checking'}
+            checking={authStatus === 'checking'}
             authenticatedFetch={vendorFetch}
         />
     );
 }
 
-function ResultPage({ params, query, preview, page, categoryId, province, from, to, checking, authenticatedFetch }) {
+function ResultPage({ params, query, preview, enhanced, page, categoryId, province, from, to, checking, authenticatedFetch }) {
     const [result, setResult] = useState(null);
     const [attempt, setAttempt] = useState(0);
 
@@ -45,7 +46,7 @@ function ResultPage({ params, query, preview, page, categoryId, province, from, 
         const controller = new AbortController();
         const signal = controller.signal;
         const request = preview
-            ? loadUpcomingEvents(query, signal)
+            ? loadUpcomingEvents(query, signal, { categoryId, size: enhanced ? 9 : 3 })
             : getPublicEvents({
                 q: query, page, pageSize, categoryId, province, signal, authenticatedFetch,
                 startFrom: from ? from + 'T00:00:00+07:00' : undefined,
@@ -62,7 +63,7 @@ function ResultPage({ params, query, preview, page, categoryId, province, from, 
         );
 
         return () => controller.abort();
-    }, [query, preview, page, categoryId, province, from, to, checking, authenticatedFetch, attempt]);
+    }, [query, preview, enhanced, page, categoryId, province, from, to, checking, authenticatedFetch, attempt]);
 
     function pageLink(number) {
         const next = new URLSearchParams(params);
@@ -109,17 +110,15 @@ function ResultPage({ params, query, preview, page, categoryId, province, from, 
             {(!preview || query) && (
                 <p role="status" className="my-6 text-sm text-slate-600">
                     {query ? `พบ ${meta.totalItems} งานสำหรับ “${query}”` : `ทั้งหมด ${meta.totalItems} งาน`}
-                    {preview && meta.totalItems > events.length && ' · แสดง 3 งานแรก'}
+                    {preview && meta.totalItems > events.length && ` · แสดง ${events.length} งานแรก`}
                 </p>
             )}
 
-            <ul className={preview ? 'eh-event-list' : 'grid gap-5 sm:grid-cols-2 lg:grid-cols-3'}>
-                {events.map(event => (
-                    <li key={event.id}>
-                        <EventCard event={event} />
-                    </li>
-                ))}
-            </ul>
+            {preview && enhanced ? <UpcomingCarousel events={events} /> : (
+                <ul className={preview ? 'eh-event-list' : 'grid gap-5 sm:grid-cols-2 lg:grid-cols-3'}>
+                    {events.map(event => <li key={event.id}><EventCard event={event} enhanced={enhanced} /></li>)}
+                </ul>
+            )}
 
             {!preview && meta.totalPages > 1 && (
                 <nav aria-label="หน้ารายการอีเวนต์" className="mt-8 flex items-center justify-center gap-5">
@@ -129,5 +128,41 @@ function ResultPage({ params, query, preview, page, categoryId, province, from, 
                 </nav>
             )}
         </>
+    );
+}
+
+function UpcomingCarousel({ events }) {
+    const rail = useRef(null);
+    const railId = useId();
+    const [edges, setEdges] = useState({ previous: false, next: false });
+    useEffect(() => {
+        const element = rail.current;
+        const update = () => {
+            const max = element.scrollWidth - element.clientWidth;
+            setEdges({ previous: element.scrollLeft > 2, next: max - element.scrollLeft > 2 });
+        };
+        const observer = new ResizeObserver(update);
+        observer.observe(element);
+        element.addEventListener('scroll', update, { passive: true });
+        update();
+        return () => { element.removeEventListener('scroll', update); observer.disconnect(); };
+    }, [events.length]);
+
+    function scroll(direction) {
+        const element = rail.current;
+        const first = element.firstElementChild?.offsetWidth ?? 0;
+        element.scrollBy({ left: direction * (first + (parseFloat(getComputedStyle(element).columnGap) || 0)) });
+    }
+
+    return (
+        <div className="eh-upcoming-carousel">
+            <ul id={railId} ref={rail} className="eh-event-list" tabIndex={0} aria-label="รายการอีเวนต์ที่กำลังจะถึง">
+                {events.map(event => <li key={event.id}><EventCard event={event} enhanced /></li>)}
+            </ul>
+            {events.length > 1 && <div className="eh-carousel-controls">
+                <button type="button" aria-label="อีเวนต์ก่อนหน้า" aria-controls={railId} disabled={!edges.previous} onClick={() => scroll(-1)}>←</button>
+                <button type="button" aria-label="อีเวนต์ถัดไป" aria-controls={railId} disabled={!edges.next} onClick={() => scroll(1)}>→</button>
+            </div>}
+        </div>
     );
 }

@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+import { NavLink } from 'react-router-dom';
 
 import { useAuth } from '../api/AuthProvider.jsx';
 
@@ -31,7 +31,7 @@ export default function RoleNavbar({
         sessionError
     ) {
         return (
-            <SiteNavbar headerRef={headerRef} />
+            <SiteNavbar headerRef={headerRef} publicDesign />
         );
     }
 
@@ -61,17 +61,17 @@ export default function RoleNavbar({
 
     // Guest
     return (
-        <SiteNavbar headerRef={headerRef}>
+        <SiteNavbar headerRef={headerRef} publicDesign searchAction={searchButton}>
 
-            <Link to="/">
+            <NavLink to="/" end>
                 หน้าหลัก
-            </Link>
+            </NavLink>
 
-            {searchButton}
+            <NavLink to="/events" end>ค้นหางาน</NavLink>
 
-            <Link to="/about">
+            <NavLink to="/about">
                 เกี่ยวกับ
-            </Link>
+            </NavLink>
 
         </SiteNavbar>
     );

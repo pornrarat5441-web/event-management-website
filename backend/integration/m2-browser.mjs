@@ -458,6 +458,14 @@ async function runBrowser() {
     await go(visitor, '/');
     await text(visitor, 'Contact Us');
     await field(visitor, '#home-search', fixture.free.slug);
+    await evaluate(visitor, "document.getElementById('upcoming-events').scrollIntoView()");
+    await waitFor(() => evaluate(visitor, "document.querySelector('.eh-public-search-trigger').dataset.docked === 'true'"), 'Home search docks');
+    await click(visitor, '.eh-public-search-trigger');
+    await waitFor(() => evaluate(visitor, `document.activeElement.id === 'nav-event-query' && document.activeElement.value === ${JSON.stringify(fixture.free.slug)}`), 'search dialog keeps the typed query and receives focus');
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, visitor);
+    await waitFor(() => evaluate(visitor, "!document.getElementById('nav-search-panel').open"), 'Escape closes Home search');
+    await evaluate(visitor, 'window.scrollTo(0, 0)');
+    await waitFor(() => evaluate(visitor, "!document.getElementById('home-search').closest('form').inert"), 'Home search returns to the Hero');
     await click(visitor, 'form:has(#home-search) button[type=submit]');
     await text(visitor, fixture.free.title);
     await click(visitor, 'a[href^="/events?q="]');
@@ -482,7 +490,7 @@ async function runBrowser() {
     assert.equal(await evaluate(visitor, "document.body.innerText.includes('Contact Us')"), false);
     await go(visitor, '/profile');
     await text(visitor, fixture.accounts.visitor);
-    pass('Guest discovery, keyboard booking action, Login return and authenticated profile');
+    pass('Guest search docking and keyboard behavior, booking action, Login return and authenticated profile');
 
     await openWithinApp(visitor, '/events');
     await text(visitor, 'หน้า 1 จาก 2');

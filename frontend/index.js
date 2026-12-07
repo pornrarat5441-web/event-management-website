@@ -63,13 +63,12 @@ import ProtectedRoute from './src/routes/ProtectedRoute.jsx';
 import OrganizerPayments from './src/pages/organizerPage/myEvent/payments/organizerPayments.jsx';
 import OrganizerPayouts from './src/pages/organizerPage/myEvent/payments/organizerPayouts.jsx';
 import OrganizerRefunds from './src/pages/organizerPage/myEvent/payments/organizerRefunds.jsx';
+import { apiUrl } from './src/api/apiUrl.js';
+import './src/styles/public-font.css';
+import './src/styles/public-phase1.css';
 
 const statusElement = document.querySelector('#api-status');
 const rootElement = document.querySelector('#root');
-
-const apiUrl =
-    import.meta.env.VITE_API_URL ||
-    'http://localhost:3000';
 
 if (!rootElement) {
     throw new Error('React root element was not found');

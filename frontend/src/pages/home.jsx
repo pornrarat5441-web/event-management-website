@@ -1,509 +1,204 @@
-import { useEffect, useRef, useState } from 'react';
-
-import {
-    Link,
-    useLocation,
-    useNavigate,
-    useSearchParams,
-} from 'react-router-dom';
-
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../api/AuthProvider.jsx';
-
-import SiteFooter from '../components/SiteFooter.jsx';
 import EventResults from '../components/EventResults.jsx';
+import { CategoryChips, HeroArtwork, OrganizerPromotion, SearchIcon, VendorDiscovery } from '../components/PublicDiscovery.jsx';
 import RoleNavbar from '../components/RoleNavbar.jsx';
+import SiteFooter from '../components/SiteFooter.jsx';
 
 export default function Home({ children }) {
-
     const { state, pathname } = useLocation();
-
-    const isHomePage = pathname === '/';
-
     const navigate = useNavigate();
+    const { user, authStatus, isCheckingSession, sessionError } = useAuth();
+    const isHome = pathname === '/';
+    const publicRole = !user || user.role === 'VISITOR';
+    const guest = authStatus === 'unauthenticated' && !sessionError;
+    const navbarReady = !isCheckingSession && authStatus !== 'checking' && !sessionError;
+    const [params, setParams] = useSearchParams();
+    const query = (params.get('q') ?? '').trim();
+    const category = params.get('category') ?? '';
+    const showResults = Boolean(query || category || params.get('view') === 'events');
+    const [text, setText] = useState(query);
+    const [docked, setDocked] = useState(false);
+    const header = useRef(null);
+    const slot = useRef(null);
+    const form = useRef(null);
+    const trigger = useRef(null);
+    const restoreSearchFocus = useRef(false);
+    const dialog = useRef(null);
+    const overlayInput = useRef(null);
 
-    const {
-        user,
-        authStatus,
-        isCheckingSession,
-        sessionError,
-    } = useAuth();
+    useEffect(() => setText(query), [query, pathname]);
 
-    const role = user?.role;
-
-    const isVisitor = role === 'VISITOR';
-    const isVendor = role === 'VENDOR';
-
-    const isNavbarReady =
-        !isCheckingSession &&
-        authStatus !== 'checking' &&
-        !sessionError;
-
-    const showOrganizerContact =
-        isHomePage && isNavbarReady && authStatus === 'unauthenticated';
-
-    const [searchParams, setSearchParams] = useSearchParams();
-
-    const query = (searchParams.get('q') ?? '').trim();
-
-    const showEventList =
-        searchParams.get('view') === 'events';
-
-    const isAboutPage = Boolean(children);
-
-    const [searchText, setSearchText] = useState(query);
-
-    useEffect(() => {
-        setSearchText(query);
-    }, [query, pathname]);
-
-    useEffect(() => {
-        if (isHomePage && (query || showEventList)) {
-            document
-                .getElementById('upcoming-events')
-                ?.scrollIntoView();
+    useLayoutEffect(() => {
+        if (restoreSearchFocus.current) {
+            const target = docked ? trigger.current : form.current?.querySelector('input');
+            target?.focus({ preventScroll: true });
+            restoreSearchFocus.current = false;
         }
-    }, [isHomePage, query, showEventList]);
+    }, [docked]);
 
-    const [isDocked, setIsDocked] = useState(false);
-
-    const headerRef = useRef(null);
-    const searchSlotRef = useRef(null);
-    const heroFormRef = useRef(null);
-    const searchButtonRef = useRef(null);
-    const dialogRef = useRef(null);
-    const panelInputRef = useRef(null);
-
-    // Search Animation
     useEffect(() => {
+        if (isHome && showResults) document.getElementById('upcoming-events')?.scrollIntoView();
+    }, [isHome, showResults, query, category]);
 
-        const header = headerRef.current;
-        const slot = searchSlotRef.current;
-        const form = heroFormRef.current;
-        const button = searchButtonRef.current;
-
-        // หน้า About ไม่มีช่องค้นหาในแบนเนอร์
-        if (!header || !slot || !form || !button) return;
-
-        let docked;
-        let animation;
+    useEffect(() => {
+        if (!isHome || !navbarReady || !header.current || !slot.current) return undefined;
         let observer;
-
-        function observeCollision() {
-
+        let previous;
+        const observe = () => {
             observer?.disconnect();
-
-            const headerHeight =
-                header.getBoundingClientRect().height;
-
-            observer = new IntersectionObserver(
-                ([entry]) => {
-
-                    const nextDocked =
-                        entry.boundingClientRect.top <= headerHeight;
-
-                    if (nextDocked === docked) return;
-
-                    docked = nextDocked;
-
-                    animation?.cancel();
-
-                    if (nextDocked) {
-
-                        const source = form.getBoundingClientRect();
-                        const target = button.getBoundingClientRect();
-
-                        const reduceMotion = window.matchMedia(
-                            '(prefers-reduced-motion: reduce)'
-                        ).matches;
-
-                        if (!reduceMotion && source.width > 0) {
-
-                            animation = form.animate(
-                                [
-                                    {
-                                        transform: 'none',
-                                        opacity: 1,
-                                    },
-                                    {
-                                        transform: `translate(
-                                            ${target.left - source.left}px,
-                                            ${target.top - source.top}px
-                                        ) scale(
-                                            ${target.width / source.width},
-                                            ${target.height / source.height}
-                                        )`,
-                                        opacity: 0,
-                                    },
-                                ],
-                                {
-                                    duration: 260,
-                                    easing: 'cubic-bezier(.22,.8,.24,1)',
-                                }
-                            );
-
-                        }
-
-                        if (form.contains(document.activeElement)) {
-                            button.focus({ preventScroll: true });
-                        }
-                    }
-
-                    setIsDocked(nextDocked);
-
-                },
-                {
-                    rootMargin: `-${headerHeight}px 0px 0px 0px`,
-                    threshold: [0, 1],
-                }
-            );
-
-            observer.observe(slot);
-        }
-
-        const resizeObserver =
-            new ResizeObserver(observeCollision);
-
-        resizeObserver.observe(header);
-
-        return () => {
-            observer?.disconnect();
-            resizeObserver.disconnect();
-            animation?.cancel();
+            const offset = header.current.getBoundingClientRect().bottom;
+            observer = new IntersectionObserver(([entry]) => {
+                const next = entry.boundingClientRect.bottom <= offset;
+                if (next === previous) return;
+                previous = next;
+                restoreSearchFocus.current = next
+                    ? form.current?.contains(document.activeElement)
+                    : trigger.current === document.activeElement;
+                setDocked(next);
+            }, { rootMargin: `-${offset}px 0px 0px 0px`, threshold: [0, 1] });
+            observer.observe(slot.current);
         };
+        const resize = new ResizeObserver(observe);
+        resize.observe(header.current);
+        observe();
+        return () => { resize.disconnect(); observer?.disconnect(); };
+    }, [isHome, navbarReady, user?.role]);
 
-    }, [isAboutPage, role, isNavbarReady]);
-
-    function openNavSearch() {
-        dialogRef.current.showModal();
-        panelInputRef.current.focus();
-    }
-
-    function searchFromPanel(value) {
-
-        const term = value.trim();
-
-        dialogRef.current?.close();
-
-        setSearchText(term);
-
-        if (!isHomePage) {
-            navigate(
-                term
-                    ? '/events?q=' + encodeURIComponent(term)
-                    : '/events'
-            );
-
-            return;
-        }
-
-        setSearchParams(
-            term ? { q: term } : { view: 'events' }
-        );
-
-        document
-            .getElementById('upcoming-events')
-            ?.scrollIntoView();
-    }
-
-    function handleSearch(event) {
+    function submitSearch(event) {
         event.preventDefault();
-
-        searchFromPanel(searchText);
+        const next = new URLSearchParams(isHome || pathname === '/events' ? params : undefined);
+        const term = text.trim();
+        if (term) next.set('q', term);
+        else next.delete('q');
+        next.delete('page');
+        dialog.current?.close();
+        if (isHome) {
+            next.set('view', 'events');
+            if (next.toString() === params.toString()) document.getElementById('upcoming-events')?.scrollIntoView();
+            else setParams(next);
+        } else {
+            navigate({ pathname: '/events', search: next.toString() });
+        }
     }
 
-    function clearSearch() {
-        setSearchText('');
-
-        setSearchParams({ view: 'events' });
+    function selectCategory(id) {
+        const next = new URLSearchParams(params);
+        if (id) next.set('category', id);
+        else next.delete('category');
+        next.set('view', 'events');
+        setParams(next);
     }
 
-    const searchButton = (
+    const listingParams = new URLSearchParams(params);
+    listingParams.delete('view');
+
+    const navSearch = (
         <button
-            ref={searchButtonRef}
+            ref={trigger}
             type="button"
-            className="eh-nav-search"
-            data-docked={isAboutPage || isDocked}
+            className={publicRole ? 'eh-nav-search eh-public-search-trigger' : 'eh-nav-search'}
+            data-docked={!isHome || docked}
+            aria-label="เปิดการค้นหาอีเวนต์"
             aria-haspopup="dialog"
             aria-controls="nav-search-panel"
-            onClick={openNavSearch}
+            onClick={() => {
+                dialog.current.showModal();
+                overlayInput.current.focus();
+            }}
         >
-            {isVendor
-                ? 'ค้นหาอีเวนต์ทั่วไป'
-                : isVisitor
-                    ? 'ค้นหาอีเวนต์'
-                    : 'ค้นหางาน'}
-
-            <span
-                className="eh-magnifier"
-                aria-hidden="true"
-            />
+            {publicRole ? <SearchIcon /> : <>{user.role === 'VENDOR' ? 'ค้นหาอีเวนต์ทั่วไป' : 'ค้นหางาน'}<span className="eh-magnifier" aria-hidden="true" /></>}
         </button>
     );
 
     return (
         <div className="eh-home">
+            <RoleNavbar headerRef={header} searchButton={navSearch} />
 
-            {/* Navbar ตาม Role ของผู้ใช้งาน */}
-            <RoleNavbar
-                headerRef={headerRef}
-                searchButton={searchButton}
-            />
-
-            {/* Search Panel */}
-            <dialog
-                id="nav-search-panel"
-                ref={dialogRef}
-                className="eh-search-panel"
-                aria-label="ค้นหาใน EventHub"
-                onClick={(event) => {
-                    if (event.target === event.currentTarget) {
-                        dialogRef.current.close();
+            <dialog id="nav-search-panel" ref={dialog} className="eh-search-panel eh-public-search-panel" aria-labelledby="nav-search-title"
+                onKeyDown={event => {
+                    if (event.key === 'Escape') {
+                        event.preventDefault();
+                        dialog.current.close();
                     }
                 }}
-            >
-
+                onClick={(event) => { if (event.target === event.currentTarget) dialog.current.close(); }}>
                 <div className="eh-panel-content">
-
                     <div className="eh-panel-heading">
-
-                        <label htmlFor="nav-event-query">
-                            ค้นหาใน EventHub
-                        </label>
-
-                        <button
-                            type="button"
-                            onClick={() => dialogRef.current.close()}
-                        >
-                            ปิด
-                        </button>
-
+                        <h2 id="nav-search-title">ค้นหาใน EventHub</h2>
+                        <button type="button" className="eh-search-icon" aria-label="ปิดการค้นหา" onClick={() => dialog.current.close()}>×</button>
                     </div>
-
-                    <form
-                        className="eh-search"
-                        onSubmit={handleSearch}
-                        role="search"
-                    >
-                        <input
-                            id="nav-event-query"
-                            ref={panelInputRef}
-                            type="search"
-                            maxLength={100}
-                            value={searchText}
-                            onChange={(event) =>
-                                setSearchText(event.target.value)
-                            }
-                            placeholder="ชื่องาน หมวดหมู่ หรือสถานที่"
-                        />
-
-                        <button
-                            type="submit"
-                            className="eh-primary"
-                        >
-                            ค้นหา
-                        </button>
+                    <form className="eh-search" onSubmit={submitSearch} role="search" aria-label="ค้นหาจากเมนูหลัก">
+                        <label htmlFor="nav-event-query" className="sr-only">คำค้นอีเวนต์</label>
+                        <input id="nav-event-query" ref={overlayInput} type="search" maxLength={100}
+                            value={text} onChange={event => setText(event.target.value)} placeholder="ชื่องาน หมวดหมู่ หรือสถานที่" />
+                        <button type="submit" className="eh-search-icon" aria-label="ค้นหาอีเวนต์"><SearchIcon /></button>
                     </form>
-
-                    <p className="mt-6 mb-2 text-sm text-slate-600">
-                        คำค้นแนะนำ
-                    </p>
-
-                    <ul className="grid gap-2">
-
-                        {['ดนตรี', 'อาหาร', 'เชียงใหม่'].map(
-                            (term) => (
-                                <li key={term}>
-
-                                    <button
-                                        type="button"
-                                        onClick={() => searchFromPanel(term)}
-                                    >
-                                        <span aria-hidden="true">
-                                            ↗{' '}
-                                        </span>
-
-                                        {term}
-
-                                    </button>
-
-                                </li>
-                            )
-                        )}
-
-                    </ul>
-
                 </div>
-
             </dialog>
 
-            {/* เนื้อหาตรงกลางของ Home หรือ About */}
-            <main id="top">
-
+            <main id="top" className={publicRole && pathname !== '/events' && isHome ? 'eh-public-content' : undefined}>
                 {children ?? (
                     <>
-
-                        {/* Banner */}
-                        <section
-                            className="eh-hero"
-                            aria-labelledby="home-title"
-                        >
-                            <h1 id="home-title">
-                                ค้นหาอีเวนต์ที่คุณสนใจ
-                            </h1>
+                        <section className={publicRole ? 'eh-hero eh-homepage-hero' : 'eh-hero'} aria-labelledby="home-title">
+                            <div className="eh-hero-copy">
+                                <h1 id="home-title">ค้นหาอีเวนต์{publicRole && <br />}ที่คุณสนใจ</h1>
+                                {publicRole && <p>ค้นพบงานใหม่ ๆ เลือกอีเวนต์ที่ใช่ แล้วออกไปเจอกัน</p>}
+                                {publicRole && <div ref={slot} className="eh-home-search-slot">
+                                    <form ref={form} role="search" aria-label="ค้นหาอีเวนต์บนหน้าแรก" onSubmit={submitSearch}
+                                        className="eh-search eh-home-search" inert={docked}>
+                                        <label htmlFor="home-search" className="sr-only">ชื่องาน หมวดหมู่ หรือสถานที่</label>
+                                        <input id="home-search" type="search" maxLength={100} value={text}
+                                            onChange={event => setText(event.target.value)} placeholder="ชื่องาน หมวดหมู่ หรือสถานที่" />
+                                        <button type="submit" className="eh-search-icon" aria-label="ค้นหาอีเวนต์"><SearchIcon /></button>
+                                    </form>
+                                </div>}
+                            </div>
+                            {publicRole && <HeroArtwork />}
                         </section>
 
-                        {/* ช่องค้นหาบน Banner */}
-                        <div
-                            ref={searchSlotRef}
-                            className="eh-search-dock"
-                            data-docked={isDocked}
-                        >
-
-                            <form
-                                ref={heroFormRef}
-                                role="search"
-                                aria-label="ค้นหาอีเวนต์"
-                                onSubmit={handleSearch}
-                                className="eh-search"
-                                inert={isDocked}
-                            >
-
-                                <label
-                                    htmlFor="home-search"
-                                    className="sr-only"
-                                >
-                                    ชื่องาน หมวดหมู่ หรือสถานที่
-                                </label>
-
-                                <input
-                                    id="home-search"
-                                    type="search"
-                                    maxLength={100}
-                                    placeholder="ชื่องาน หมวดหมู่ หรือสถานที่"
-                                    value={searchText}
-                                    onChange={(event) =>
-                                        setSearchText(event.target.value)
-                                    }
-                                />
-
-                                <button
-                                    type="submit"
-                                    className="eh-primary"
-                                >
-                                    ค้นหา
-                                </button>
-
+                        {!publicRole && <div ref={slot} className="eh-search-dock" data-docked={docked}>
+                            <form ref={form} role="search" aria-label="ค้นหาอีเวนต์" onSubmit={submitSearch} className="eh-search" inert={docked}>
+                                <label htmlFor="home-search" className="sr-only">ชื่องาน หมวดหมู่ หรือสถานที่</label>
+                                <input id="home-search" type="search" maxLength={100} value={text}
+                                    onChange={event => setText(event.target.value)} placeholder="ชื่องาน หมวดหมู่ หรือสถานที่" />
+                                <button type="submit" className="eh-primary">ค้นหา</button>
                             </form>
+                        </div>}
 
-                        </div>
+                        {publicRole && <CategoryChips category={category} onSelect={selectCategory} />}
 
-                        {/* รายการอีเวนต์ */}
-                        <section
-                            id="upcoming-events"
-                            className="eh-content"
-                            aria-labelledby="events-title"
-                        >
-
-                            {user && state?.message && (
-                                <p
-                                    role="status"
-                                    className="mb-4 text-indigo-700"
-                                >
-                                    {state.message}
-                                </p>
-                            )}
-
+                        <section id="upcoming-events" className="eh-content eh-home-upcoming" aria-labelledby="events-title">
+                            {user && state?.message && <p role="status">{state.message}</p>}
                             <div className="eh-section-heading">
-
-                                <h2 id="events-title">
-                                    {query
-                                        ? `ผลการค้นหา “${query}”`
-                                        : 'อีเวนต์ที่กำลังจะถึง'}
-                                </h2>
-
-                                <Link
-                                    to={
-                                        query
-                                            ? '/events?q=' + encodeURIComponent(query)
-                                            : '/events'
-                                    }
-                                    className="font-medium text-indigo-700 hover:underline"
-                                >
-                                    ดูทั้งหมด →
-                                </Link>
-
-                                {query && (
-                                    <button
-                                        type="button"
-                                        onClick={clearSearch}
-                                    >
-                                        ล้างการค้นหา
-                                    </button>
-                                )}
-
+                                <h2 id="events-title">{query ? `ผลการค้นหา “${query}”` : 'อีเวนต์ที่กำลังจะถึง'}</h2>
+                                <Link className="eh-text-action" to={{ pathname: '/events', search: listingParams.toString() }}>ดูทั้งหมด <span aria-hidden="true">↗</span></Link>
+                                {query && <button type="button" className="eh-text-action" onClick={() => {
+                                    const next = new URLSearchParams(params);
+                                    next.delete('q');
+                                    next.set('view', 'events');
+                                    setParams(next);
+                                }}>ล้างการค้นหา</button>}
                             </div>
-
-                            <EventResults
-                                key={query}
-                                query={query}
-                                preview
-                            />
-
+                            <EventResults query={query} preview enhanced={publicRole} />
                         </section>
 
-                        {/* ส่วน Vendor */}
-                        <section className="eh-vendor">
-
+                        {publicRole && <VendorDiscovery guest={guest} />}
+                        {!publicRole && <section className="eh-vendor">
                             <div className="eh-content">
-
-                                <h2>
-                                    ค้นหาพื้นที่ขายของสำหรับงานต่อไปของคุณ
-                                </h2>
-
-                                <div className="mt-5 flex flex-wrap items-center gap-3">
-
-                                    <Link
-                                        to="/vendor-search-event"
-                                        className="eh-primary"
-                                    >
-                                        ดูพื้นที่บูธ
-                                    </Link>
-
-                                    <Link
-                                        to="/register/vendor"
-                                        className="rounded-full border border-indigo-300 px-5 py-2 font-medium text-indigo-800 hover:bg-white"
-                                    >
-                                        สมัครร้านค้า
-                                    </Link>
-
-                                </div>
-
+                                <h2>ค้นหาพื้นที่ขายของสำหรับงานต่อไปของคุณ</h2>
+                                {user?.role === 'VENDOR' && <div className="mt-5 flex flex-wrap items-center gap-3">
+                                    <Link className="eh-primary" to="/vendor-search-event">ดูพื้นที่บูธ</Link>
+                                </div>}
                             </div>
-
-                        </section>
-
-                        {showOrganizerContact && (
-                            <section className="eh-content" aria-labelledby="organizer-title">
-                                <h2 id="organizer-title">
-                                    จัดอีเวนต์กับ EventHub
-                                </h2>
-                                <p className="mt-3 text-slate-600">
-                                    ติดต่อทีมงานเพื่อวางแผนพื้นที่บูธและการเปิดขายบัตรสำหรับงานของคุณ
-                                </p>
-                                <a href="#organizer-contact" className="eh-primary mt-5">
-                                    สนใจจัดอีเวนต์
-                                </a>
-                            </section>
-                        )}
-
+                        </section>}
+                        {publicRole && guest && <OrganizerPromotion />}
                     </>
                 )}
-
             </main>
 
-            {/* Shared Footer */}
-            <SiteFooter showContact={showOrganizerContact} />
-
+            <SiteFooter />
         </div>
     );
 }

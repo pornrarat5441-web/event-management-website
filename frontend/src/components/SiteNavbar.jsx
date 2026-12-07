@@ -1,4 +1,4 @@
-import { startTransition, useEffect, useRef, useState } from 'react';
+import { startTransition, useEffect, useId, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 
 import { logout } from '../api/authApi.js';
@@ -7,7 +7,7 @@ import { useAuth } from '../api/AuthProvider.jsx';
 import NotificationCenter from './NotificationCenter.jsx';
 import './SiteNavbar.css';
 
-export default function SiteNavbar({ children, headerRef, className = '', vendorProfileId }) {
+export default function SiteNavbar({ children, headerRef, className = '', vendorProfileId, publicDesign = false, searchAction }) {
     const navigate = useNavigate();
 
     const {
@@ -22,6 +22,10 @@ export default function SiteNavbar({ children, headerRef, className = '', vendor
     const [logoutError, setLogoutError] = useState('');
 
     const [isAccountOpen, setIsAccountOpen] = useState(false);
+    const [isNavigationOpen, setIsNavigationOpen] = useState(false);
+    const navigationId = useId();
+    const navigationButton = useRef(null);
+    const isGuest = !isCheckingSession && !sessionError && authStatus === 'unauthenticated';
 
     const accountRef = useRef(null);
     const accountButtonRef = useRef(null);
@@ -96,7 +100,16 @@ export default function SiteNavbar({ children, headerRef, className = '', vendor
     }
 
     return (
-        <header ref={headerRef} className={`eh-nav ${className}`}>
+        <header
+            ref={headerRef}
+            className={`eh-nav ${publicDesign ? 'eh-public-navbar' : ''} ${className}`}
+            onKeyDown={publicDesign && isNavigationOpen ? (event) => {
+                if (event.key === 'Escape') {
+                    setIsNavigationOpen(false);
+                    navigationButton.current?.focus();
+                }
+            } : undefined}
+        >
 
             <div className="eh-nav-inner">
 
@@ -109,12 +122,24 @@ export default function SiteNavbar({ children, headerRef, className = '', vendor
                 <nav
                     aria-label="เมนูหลัก"
                     className="eh-nav-links"
+                    id={navigationId}
+                    data-open={publicDesign ? isNavigationOpen : undefined}
+                    onClick={publicDesign ? (event) => {
+                        if (event.target.closest('a')) setIsNavigationOpen(false);
+                    } : undefined}
                 >
                     {children}
+                    {publicDesign && isGuest && (
+                        <div className="eh-mobile-guest-actions">
+                            <Link to="/login">เข้าสู่ระบบ</Link>
+                            <Link to="/register">สมัครสมาชิก</Link>
+                        </div>
+                    )}
                 </nav>
 
                 {/* ส่วนบัญชีผู้ใช้ */}
                 <div className="eh-account">
+                    {searchAction}
                     {authStatus === 'authenticated' && <NotificationCenter vendorProfileId={vendorProfileId} />}
 
                     {isCheckingSession && (
@@ -124,17 +149,15 @@ export default function SiteNavbar({ children, headerRef, className = '', vendor
                     )}
 
                     {/* ยังไม่ได้เข้าสู่ระบบ */}
-                    {!isCheckingSession &&
-                        !sessionError &&
-                        authStatus === 'unauthenticated' && (
+                    {isGuest && (
                             <>
-                                <Link to="/login">
+                                <Link to="/login" className={publicDesign ? 'eh-desktop-guest-action' : undefined}>
                                     เข้าสู่ระบบ
                                 </Link>
 
                                 <Link
                                     to="/register"
-                                    className="eh-primary"
+                                    className={publicDesign ? 'eh-primary eh-desktop-guest-action' : 'eh-primary'}
                                 >
                                     สมัครสมาชิก
                                 </Link>
@@ -312,6 +335,19 @@ export default function SiteNavbar({ children, headerRef, className = '', vendor
                             </>
                         )}
 
+                    {publicDesign && (
+                        <button
+                            ref={navigationButton}
+                            type="button"
+                            className="eh-mobile-nav-toggle"
+                            aria-label={isNavigationOpen ? 'ปิดเมนูหลัก' : 'เปิดเมนูหลัก'}
+                            aria-controls={navigationId}
+                            aria-expanded={isNavigationOpen}
+                            onClick={() => setIsNavigationOpen(open => !open)}
+                        >
+                            <span aria-hidden="true">{isNavigationOpen ? '×' : '☰'}</span>
+                        </button>
+                    )}
                 </div>
             </div>
 

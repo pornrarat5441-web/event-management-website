@@ -1,11 +1,13 @@
 import { getPublicEvents } from './eventsApi.js';
 
-export function loadUpcomingEvents(query, signal) {
+export function loadUpcomingEvents(query, signal, { categoryId, size = 3 } = {}) {
+    const now = new Date().toISOString();
     return getPublicEvents({
-        pageSize: 3,
+        pageSize: size,
         status: 'PUBLISHED',
-        endFrom: new Date().toISOString(),
+        ...(query ? { endFrom: now } : { startFrom: now }),
         q: query,
+        categoryId,
         signal,
     });
 }

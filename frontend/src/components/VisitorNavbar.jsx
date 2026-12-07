@@ -12,10 +12,10 @@ export default function VisitorNavbar({
     searchButton,
 }) {
     return (
-        <SiteNavbar headerRef={headerRef}>
+        <SiteNavbar headerRef={headerRef} publicDesign searchAction={searchButton}>
 
             {/* ค้นหาอีเวนต์ */}
-            {searchButton ?? (
+            {!searchButton && (
                 <NavLink
                     to="/events"
                     className={getNavClass}
