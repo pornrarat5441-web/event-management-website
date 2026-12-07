@@ -9,6 +9,11 @@ import SidebarLayout from "../../components/sidebarLayout";
 import { readReservationRequest, saveReservationRequest } from "./vendorReservationStorage.js";
 
 const titles = { reservation: "การจองบูธ", history: "ประวัติการจองบูธ", payment: "การชำระเงิน" };
+const subtitles = {
+  reservation: "ติดตามใบสมัครและเวลาที่เหลือสำหรับชำระค่าบูธ",
+  history: "ตรวจสอบสถานะและรายละเอียดการจองบูธย้อนหลัง",
+  payment: "ตรวจสอบยอดจองและสถานะการชำระเงินผ่านระบบ Sandbox",
+};
 const statuses = {
   PENDING_PAYMENT: "รอชำระเงิน", PAYMENT_EXPIRED: "เกินกำหนดชำระ",
   PAID_PENDING_REVIEW: "รอผู้จัดตรวจสอบ", CONFIRMED: "อนุมัติแล้ว", REJECTED: "ไม่ผ่านการอนุมัติ", CANCELLED: "ยกเลิกแล้ว",
@@ -93,12 +98,12 @@ function ApplicationDetail({ id, mode }) {
   const countdown = [Math.floor(seconds / 60), seconds % 60].map(value => String(value).padStart(2, "0")).join(":");
   const status = deadline != null && !seconds ? "PAYMENT_EXPIRED" : app.status;
   return (
-    <section aria-label="รายละเอียดใบสมัคร" className="space-y-4 rounded-2xl border bg-white p-6 shadow-sm">
-      <div className="flex flex-wrap justify-between gap-2">
-        <h2 className="break-words text-2xl font-bold">{app.event.title}</h2>
+    <section aria-label="รายละเอียดใบสมัคร" className="min-w-0 space-y-5 rounded-2xl border border-[#E2E1EF] bg-white p-5 shadow-sm sm:p-7">
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#E2E1EF] pb-4">
+        <h2 className="min-w-0 break-words text-2xl font-bold text-[#272459]">{app.event.title}</h2>
         <StatusBadge status={status} />
       </div>
-      <dl className="grid gap-3 sm:grid-cols-2">
+      <dl className="grid gap-4 rounded-xl bg-[#FAFAFF] p-4 text-sm sm:grid-cols-2 [&_dd]:mt-1 [&_dd]:break-words [&_dd]:font-medium [&_dt]:text-[#62627B]">
         <div><dt>หมายเลขใบสมัคร</dt><dd>#{app.id}</dd></div>
         <div><dt>บูธ</dt><dd>{app.boothCode || "—"} {app.boothName}</dd></div>
         <div><dt>ยอดที่บันทึกเมื่อจอง</dt><dd className="font-semibold">{amountLabel(app.amount)}</dd></div>
@@ -108,7 +113,7 @@ function ApplicationDetail({ id, mode }) {
         {app.entitlementState === "REFUND_HOLD" && <div><dt>สถานะบูธ</dt><dd>ถือบูธระหว่างคืนเงิน</dd></div>}
         {app.reviewedAt && <div><dt>ตรวจสอบใบสมัคร</dt><dd>{date.format(new Date(app.reviewedAt))}</dd></div>}
       </dl>
-      {deadline != null && seconds > 0 && <p className="tabular-nums font-bold" aria-label="เวลาถือบูธที่เหลือ">{countdown}</p>}
+      {deadline != null && seconds > 0 && <p className="rounded-xl border border-[#E2E1EF] bg-[#EEEBF8] p-4 text-center text-3xl font-bold tabular-nums text-[#373785]" aria-label="เวลาถือบูธที่เหลือ">{countdown}</p>}
       {status === "PAYMENT_EXPIRED" && <p role="status">เวลาถือบูธหมดแล้ว</p>}
       {app.event.status === "CANCELLED" && <p role="status">อีเวนต์ถูกยกเลิก</p>}
       {app.rejectionReason && <p className="break-words">{app.rejectionReason}</p>}
@@ -124,11 +129,11 @@ function ApplicationDetail({ id, mode }) {
       </> : app.paymentSandboxEnabled && (status === "PENDING_PAYMENT" || app.paymentId) && (
         <Link className="eh-primary inline-block" to={`/vendors/${profileId}/payment?applicationId=${id}`}>ดูการชำระเงินค่าบูธ</Link>
       )}
-      <div className="flex flex-wrap gap-4">
-        {app.event.slug && <Link className="text-indigo-800 underline" to={`/vendor/events/${encodeURIComponent(app.event.slug)}`}>กลับไปดูบูธในอีเวนต์</Link>}
-        <button type="button" className="text-indigo-800 underline" onClick={() => setAttempt(value => value + 1)}>ตรวจสอบสถานะล่าสุด</button>
+      <div className="flex flex-wrap items-center gap-3 border-t border-[#E2E1EF] pt-4">
+        {app.event.slug && <Link className="rounded-full border border-[#DCDCED] bg-white px-4 py-2 text-sm font-medium text-[#373785] transition hover:bg-[#EEEBF8]" to={`/vendor/events/${encodeURIComponent(app.event.slug)}`}>กลับไปดูบูธในอีเวนต์</Link>}
+        <button type="button" className="rounded-full border border-[#DCDCED] bg-white px-4 py-2 text-sm font-medium text-[#373785] transition hover:bg-[#EEEBF8]" onClick={() => setAttempt(value => value + 1)}>ตรวจสอบสถานะล่าสุด</button>
         {app.canCancel && status === "PENDING_PAYMENT" && seconds > 0 && (
-          <button type="button" disabled={cancelling} className="text-red-700 underline disabled:opacity-50" onClick={cancel}>
+          <button type="button" disabled={cancelling} className="rounded-full border border-red-200 px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50" onClick={cancel}>
             {cancelling ? "กำลังยกเลิก…" : "ยกเลิกการจองบูธ"}
           </button>
         )}
@@ -172,31 +177,34 @@ function VendorApplicationPage({ mode }) {
   const current = result?.key === key ? result : null;
   return (
     <SidebarLayout>
-      <div className="mx-auto max-w-6xl space-y-6 px-5 py-8">
-        <h1 className="text-3xl font-bold text-slate-900">{titles[mode]}</h1>
+      <div className="mx-auto w-full max-w-6xl min-w-0 space-y-6 px-4 py-8 text-[#222544] sm:px-6 lg:py-10">
+        <header className="rounded-2xl border border-[#E2E1EF] bg-gradient-to-br from-[#EEF3FF] to-[#EAE5F8] p-5 sm:p-7">
+          <h1 className="text-3xl font-bold tracking-tight text-[#272459] sm:text-4xl">{titles[mode]}</h1>
+          <p className="mt-2 text-sm text-[#62627B]">{subtitles[mode]}</p>
+        </header>
         {mode === "payment" && !applicationId && current?.data && !current.data.meta.paymentSandboxEnabled && (
           <p className="rounded-xl bg-amber-50 p-4 text-amber-900">การชำระเงินค่าบูธปิดชั่วคราว</p>
         )}
         {applicationId ? (
           <>
-            <button type="button" className="text-indigo-800 underline" onClick={() => update({ applicationId: null })}>กลับไปยังรายการใบสมัคร</button>
+            <button type="button" className="rounded-full border border-[#DCDCED] bg-white px-4 py-2 text-sm font-medium text-[#373785] transition hover:bg-[#EEEBF8]" onClick={() => update({ applicationId: null })}>กลับไปยังรายการใบสมัคร</button>
             <ApplicationDetail key={applicationId} id={applicationId} mode={mode} />
           </>
         ) : (
           <>
-            <form className="flex flex-wrap items-end gap-4" key={status + eventId} onSubmit={event => {
+            <form className="grid items-end gap-4 rounded-2xl border border-[#E2E1EF] bg-white p-4 shadow-sm sm:grid-cols-2 lg:grid-cols-[1fr_1fr_auto]" key={status + eventId} onSubmit={event => {
               event.preventDefault();
               const filters = new FormData(event.currentTarget);
               update({ status: filters.get("status"), eventId: filters.get("eventId") || null, page: null });
             }}>
-              <label className="grid gap-1">สถานะใบสมัคร
-                <select name="status" defaultValue={status} className="rounded-lg border bg-white p-2">
+              <label className="grid min-w-0 gap-1 text-sm font-medium text-[#454568]">สถานะใบสมัคร
+                <select name="status" defaultValue={status} className="min-w-0 rounded-xl border border-[#DCDCED] bg-[#FAFAFF] p-2.5 outline-none focus:border-[#373785] focus:ring-2 focus:ring-[#A99DD0]/40">
                   <option value="">ทุกสถานะ</option>
                   {Object.entries(statuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                 </select>
               </label>
-              <label className="grid gap-1">รหัสอีเวนต์
-                <input name="eventId" inputMode="numeric" pattern="[1-9][0-9]*" defaultValue={eventId} className="rounded-lg border bg-white p-2" />
+              <label className="grid min-w-0 gap-1 text-sm font-medium text-[#454568]">รหัสอีเวนต์
+                <input name="eventId" inputMode="numeric" pattern="[1-9][0-9]*" defaultValue={eventId} className="min-w-0 rounded-xl border border-[#DCDCED] bg-[#FAFAFF] p-2.5 outline-none focus:border-[#373785] focus:ring-2 focus:ring-[#A99DD0]/40" />
               </label>
               <button type="submit" className="eh-primary">กรองรายการ</button>
             </form>
@@ -204,32 +212,32 @@ function VendorApplicationPage({ mode }) {
             {current?.error && <Failure notice={current.error} retry={() => setAttempt(value => value + 1)} />}
             {current?.data && (
               <>
-                {!current.data.data.length && <p role="status" className="rounded-xl bg-white p-5">ไม่พบใบสมัครตามตัวกรอง</p>}
+                {!current.data.data.length && <p role="status" className="rounded-2xl border border-dashed border-[#DCDCED] bg-white p-8 text-center text-[#62627B]">ไม่พบใบสมัครตามตัวกรอง</p>}
                 <div className="grid gap-4 md:grid-cols-2">
                   {current.data.data.map(row => (
-                    <article key={row.id} className="min-w-0 space-y-2 rounded-xl bg-white p-5 shadow">
-                      <h2 className="break-words text-xl font-bold">{row.event.title}</h2>
-                      <p>บูธ {row.boothCode || "—"} · ใบสมัคร #{row.id}</p>
+                    <article key={row.id} className="flex min-w-0 flex-col items-start gap-3 rounded-2xl border border-[#E2E1EF] bg-white p-5 shadow-sm transition hover:shadow-md">
+                      <h2 className="min-w-0 break-words text-xl font-bold text-[#272459]">{row.event.title}</h2>
+                      <p className="text-sm text-[#62627B]">บูธ {row.boothCode || "—"} · ใบสมัคร #{row.id}</p>
                       <StatusBadge status={row.status} />
-                      <p>ยอดจอง {amountLabel(row.amount)}</p>
+                      <p className="w-full rounded-xl bg-[#F1EEF9] p-3 text-sm">ยอดจอง <span className="ml-2 font-bold text-[#373785]">{amountLabel(row.amount)}</span></p>
                       {row.paymentStatus && <p>การชำระ · {paymentLabels[row.paymentStatus]}</p>}
                       {row.event.status === "CANCELLED" && <p>อีเวนต์ถูกยกเลิก</p>}
                       {row.entitlementRefundStatus && <p>คืนเงินค่าบูธ Sandbox · {paymentLabels[row.entitlementRefundStatus]}</p>}
                       <p className="text-sm text-slate-600">{date.format(new Date(row.createdAt))}</p>
-                      <button type="button" className="text-indigo-800 underline" onClick={() => update({ applicationId: row.id })}>ดูรายละเอียดใบสมัคร</button>
+                      <button type="button" className="rounded-full border border-[#DCDCED] bg-white px-4 py-2 text-sm font-medium text-[#373785] transition hover:bg-[#EEEBF8]" onClick={() => update({ applicationId: row.id })}>ดูรายละเอียดใบสมัคร</button>
                     </article>
                   ))}
                 </div>
-                {(page > 1 || page < current.data.meta.totalPages) && <nav aria-label="แบ่งหน้าใบสมัคร" className="flex items-center gap-4">
-                  <button type="button" className="underline" disabled={page <= 1} onClick={() => update({ page: page - 1 })}>ก่อนหน้า</button>
+                {(page > 1 || page < current.data.meta.totalPages) && <nav aria-label="แบ่งหน้าใบสมัคร" className="flex flex-wrap items-center justify-center gap-4 text-sm text-[#373785]">
+                  <button type="button" className="rounded-full border border-[#DCDCED] bg-white px-4 py-2 hover:bg-[#EEEBF8] disabled:opacity-50" disabled={page <= 1} onClick={() => update({ page: page - 1 })}>ก่อนหน้า</button>
                   <span>หน้า {page}</span>
-                  <button type="button" className="underline" disabled={page >= current.data.meta.totalPages} onClick={() => update({ page: page + 1 })}>ถัดไป</button>
+                  <button type="button" className="rounded-full border border-[#DCDCED] bg-white px-4 py-2 hover:bg-[#EEEBF8] disabled:opacity-50" disabled={page >= current.data.meta.totalPages} onClick={() => update({ page: page + 1 })}>ถัดไป</button>
                 </nav>}
               </>
             )}
           </>
         )}
-        {mode !== "history" && <Link className="text-indigo-800 underline" to={`/vendors/${profileId}/history`}>ดูประวัติการจองบูธ</Link>}
+        {mode !== "history" && <Link className="rounded-full border border-[#DCDCED] bg-white px-4 py-2 text-sm font-medium text-[#373785] transition hover:bg-[#EEEBF8]" to={`/vendors/${profileId}/history`}>ดูประวัติการจองบูธ</Link>}
       </div>
     </SidebarLayout>
   );
