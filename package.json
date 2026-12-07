@@ -19,6 +19,7 @@
   },
   "homepage": "https://github.com/pornrarat5441-web/event-management-website#readme",
   "dependencies": {
+    "jsqr": "^1.4.0",
     "qrcode.react": "^4.2.0"
   }
 }
