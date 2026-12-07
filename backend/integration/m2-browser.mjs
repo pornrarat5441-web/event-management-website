@@ -522,6 +522,17 @@ async function runBrowser() {
     pass('Distinct Visitor Purchase entry, existing ticket selection, real filters and browser history');
 
     if (mode === 'm89r-purchase-browser') {
+        await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: false }, visitor);
+        assert(await evaluate(visitor, `(() => {
+            const logo = document.createRange();
+            logo.selectNodeContents(document.querySelector('.eh-public-navbar .eh-brand'));
+            const account = document.querySelector('.eh-public-navbar .eh-account');
+            return logo.getBoundingClientRect().right < account.getBoundingClientRect().left
+                && document.documentElement.scrollWidth <= window.innerWidth;
+        })()`));
+        await click(visitor, '.eh-public-navbar .eh-account-trigger');
+        await text(visitor, 'โปรไฟล์ของฉัน');
+        pass('Authenticated mobile header keeps the brand, menu and account controls usable');
         console.log(`M8.9R purchase browser checks: ${passed} passed`);
         return;
     }

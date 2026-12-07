@@ -657,6 +657,22 @@
 }
 
 @media (max-width: 40rem) {
+    .eh-public-navbar .eh-account .eh-account-trigger {
+        width: 44px;
+        padding: 0;
+    }
+
+    .eh-public-navbar .eh-account-avatar + span {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        white-space: nowrap;
+        clip-path: inset(50%);
+    }
+
+    .eh-public-navbar .eh-account-chevron { display: none; }
+
     .eh-homepage-hero {
         grid-template-columns: minmax(0, 1fr);
         gap: .8rem;
