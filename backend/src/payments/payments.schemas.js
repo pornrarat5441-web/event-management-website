@@ -24,14 +24,4 @@ export const paymentParamsSchema = z.strictObject({
     paymentId: idSchema,
 });
 
-export const paymentWebhookSchema = z.strictObject({
-    paymentId: idSchema.optional(),
-    paymentNo: z.string().trim().min(1).max(60).optional(),
-    status: z.enum(['PAID', 'FAILED']),
-    providerReference: z.string().trim().max(255).optional(),
-    amount: z.number().nonnegative().optional(),
-    currency: z.literal('THB').optional(),
-}).refine(
-    (data) => Boolean(data.paymentId) || Boolean(data.paymentNo),
-    { message: 'Provide paymentId or paymentNo' },
-);
+export const refundParamsSchema = z.strictObject({ refundId: idSchema });

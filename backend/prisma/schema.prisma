@@ -89,6 +89,20 @@ enum payment_method {
   PROMPTPAY_QR
 }
 
+enum sandbox_intent_status {
+  PENDING
+  CAPTURED
+  FAILED
+  EXPIRED
+}
+
+enum payment_capture_outcome {
+  PENDING
+  FULFILLED
+  COMPENSATE
+  REVIEW
+}
+
 enum refund_status {
   PENDING
   PROCESSING
@@ -149,6 +163,7 @@ model users {
   notifications_user_id_back         notifications[]         @relation("notifications_user_id")
   auth_sessions_user_id_back         auth_sessions[]         @relation("auth_sessions_user_id")
   idempotency_keys_user_id_back      idempotency_keys[]      @relation("idempotency_keys_user_id")
+  vendor_reviews vendor_applications[] @relation("vendor_application_reviewer")
 }
 
 model email_otps {
@@ -345,6 +360,7 @@ model events {
   @@index([organizer_profile_id])
   @@index([status])
   @@index([start_at])
+  cancellation event_cancellations?
 }
 
 model event_allowed_vendor_categories {
@@ -416,6 +432,7 @@ model booths {
   @@index([event_id])
   @@index([status])
   @@index([held_by_application_id])
+  @@index([status, hold_expires_at, id])
 }
 
 model vendor_products {
@@ -443,10 +460,13 @@ model vendor_applications {
   rejection_reason    String?                   @db.Text
   created_at          DateTime                  @default(now()) @db.Timestamp(6)
   paid_at             DateTime?                 @db.Timestamp(6)
+  reviewed_by_user_id BigInt?
   reviewed_at         DateTime?                 @db.Timestamp(6)
   approved_at         DateTime?                 @db.Timestamp(6)
   rejected_at         DateTime?                 @db.Timestamp(6)
   cancelled_at        DateTime?                 @db.Timestamp(6)
+  amount_snapshot       Decimal?                 @db.Decimal(12, 2)
+  reservation_expires_at DateTime?                @db.Timestamp(6)
   updated_at          DateTime                  @default(now()) @db.Timestamp(6)
 
   booths_held_by_application_id_back               booths?         @relation("booths_held_by_application_id")
@@ -455,12 +475,15 @@ model vendor_applications {
   booth_relation                                   booths          @relation("vendor_applications_booth_id", fields: [booth_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   payments_vendor_application_id_back              payments[]      @relation("payments_vendor_application_id")
   notifications_related_vendor_application_id_back notifications[] @relation("notifications_related_vendor_application_id")
+  reviewer users? @relation("vendor_application_reviewer", fields: [reviewed_by_user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  sandbox_fulfillment                             payment_captures? @relation("sandbox_vendor_fulfillment")
 
   @@index([event_id])
   @@index([vendor_profile_id])
   @@index([booth_id])
   @@index([status])
   @@index([event_id, vendor_profile_id])
+  @@index([status, reservation_expires_at, id])
 }
 
 model ticket_types {
@@ -500,10 +523,12 @@ model ticket_orders {
   ticket_order_items_order_id_back           ticket_order_items[] @relation("ticket_order_items_order_id")
   payments_ticket_order_id_back              payments[]           @relation("payments_ticket_order_id")
   notifications_related_ticket_order_id_back notifications[]      @relation("notifications_related_ticket_order_id")
+  sandbox_fulfillment                        payment_captures?     @relation("sandbox_ticket_fulfillment")
 
   @@index([user_id])
   @@index([event_id])
   @@index([status])
+  @@index([status, payment_due_at, id])
 }
 
 model ticket_order_items {
@@ -533,6 +558,7 @@ model tickets {
   qr_token       String        @unique @db.VarChar(255)
   status         ticket_status @default(ACTIVE)
   issued_at      DateTime      @default(now()) @db.Timestamp(6)
+  admission_suspended_at DateTime? @db.Timestamp(6)
   checked_in_at  DateTime?     @db.Timestamp(6)
 
   order_item_relation ticket_order_items @relation("tickets_order_item_id", fields: [order_item_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
@@ -553,6 +579,7 @@ model payments {
   amount                Decimal        @db.Decimal(12, 2)
   method                payment_method @default(PROMPTPAY_QR)
   status                payment_status @default(PENDING)
+  sandbox               Boolean        @default(false)
   provider_reference    String?        @db.VarChar(255)
   qr_payload            String?        @db.Text
   qr_expires_at         DateTime?      @db.Timestamp(6)
@@ -567,19 +594,26 @@ model payments {
   refunds_payment_id_back               refunds[]            @relation("refunds_payment_id")
   payout_items_payment_id_back          payout_items?        @relation("payout_items_payment_id")
   notifications_related_payment_id_back notifications[]      @relation("notifications_related_payment_id")
+  sandbox_intent                       sandbox_payment_intents?
+  captures                             payment_captures[]
+  sandbox_events                       sandbox_payment_events[]
 
   @@index([vendor_application_id])
   @@index([ticket_order_id])
   @@index([payer_user_id])
   @@index([status])
+  @@index([status, qr_expires_at, id])
 }
 
 model refunds {
   id                 BigInt        @id @default(autoincrement())
   refund_no          String        @unique @db.VarChar(60)
   payment_id         BigInt
+  capture_id         BigInt?      @unique
   amount             Decimal       @db.Decimal(12, 2)
   reason             String        @db.Text
+  effect             String        @default("NONE") @db.VarChar(24)
+  effect_applied_at  DateTime?     @db.Timestamp(6)
   status             refund_status @default(PENDING)
   provider_reference String?       @db.VarChar(255)
   requested_at       DateTime      @default(now()) @db.Timestamp(6)
@@ -591,9 +625,81 @@ model refunds {
 
   payment_relation                     payments        @relation("refunds_payment_id", fields: [payment_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   notifications_related_refund_id_back notifications[] @relation("notifications_related_refund_id")
+  capture                             payment_captures? @relation(fields: [capture_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  sandbox_intent                      sandbox_refund_intents?
+
+  adjustment financial_adjustments?
 
   @@index([payment_id])
   @@index([status])
+}
+
+model sandbox_payment_intents {
+  payment_id    BigInt                @id
+  reference     String                @unique @db.VarChar(80)
+  amount_satang BigInt
+  expires_at    DateTime              @db.Timestamp(6)
+  status        sandbox_intent_status @default(PENDING)
+  created_at    DateTime              @default(now()) @db.Timestamp(6)
+
+  payment payments @relation(fields: [payment_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model sandbox_payment_events {
+  id           BigInt    @id @default(autoincrement())
+  event_key    String    @unique @db.VarChar(80)
+  payment_id   BigInt?
+  payout_id    BigInt?
+  kind         String    @db.VarChar(24)
+  facts        Json
+  recorded_at  DateTime  @default(now()) @db.Timestamp(6)
+  deliver_at   DateTime? @db.Timestamp(6)
+  accepted_at  DateTime? @db.Timestamp(6)
+  processed_at DateTime? @db.Timestamp(6)
+  retry_at     DateTime? @db.Timestamp(6)
+  attempts     Int       @default(0)
+
+  payment payments? @relation(fields: [payment_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  payout payouts? @relation(fields: [payout_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([processed_at, accepted_at, deliver_at, id], map: "sandbox_payment_event_queue_idx")
+  @@index([payment_id, kind, processed_at], map: "sandbox_payment_event_payment_idx")
+  @@index([payout_id, kind, processed_at], map: "sandbox_payment_event_payout_idx")
+}
+
+model payment_captures {
+  id                    BigInt                  @id @default(autoincrement())
+  reference             String                  @unique @db.VarChar(80)
+  payment_id            BigInt
+  amount_satang         BigInt
+  currency              String                  @db.Char(3)
+  occurred_at           DateTime                @db.Timestamp(6)
+  outcome               payment_capture_outcome @default(PENDING)
+  reason                String?                 @db.VarChar(48)
+  fulfilled_order_id   BigInt?                 @unique
+  fulfilled_vendor_id  BigInt?                 @unique
+  recorded_at          DateTime                @default(now()) @db.Timestamp(6)
+
+  payment       payments             @relation(fields: [payment_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  ticket_order  ticket_orders?       @relation("sandbox_ticket_fulfillment", fields: [fulfilled_order_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  application   vendor_applications? @relation("sandbox_vendor_fulfillment", fields: [fulfilled_vendor_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  refund        refunds?
+
+  allocations payout_capture_allocations[]
+  adjustments financial_adjustments[]
+
+  @@index([payment_id, outcome])
+}
+
+model sandbox_refund_intents {
+  refund_id     BigInt        @id
+  reference     String        @unique @db.VarChar(80)
+  amount_satang BigInt
+  status        refund_status @default(PROCESSING)
+  created_at    DateTime      @default(now()) @db.Timestamp(6)
+
+  refund refunds @relation(fields: [refund_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
 }
 
 model payouts {
@@ -605,6 +711,10 @@ model payouts {
   refund_amount        Decimal       @default(0) @db.Decimal(14, 2)
   platform_fee_amount  Decimal       @default(0) @db.Decimal(14, 2)
   net_amount           Decimal       @db.Decimal(14, 2)
+  sandbox              Boolean       @default(false)
+  provider_reference   String?       @unique @db.VarChar(80)
+  no_transfer_at       DateTime?     @db.Timestamp(6)
+  invalidated_at       DateTime?     @db.Timestamp(6)
   status               payout_status @default(PENDING)
   scheduled_at         DateTime?     @db.Timestamp(6)
   processing_at        DateTime?     @db.Timestamp(6)
@@ -616,6 +726,11 @@ model payouts {
   event_relation                       events             @relation("payouts_event_id", fields: [event_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   payout_items_payout_id_back          payout_items[]     @relation("payout_items_payout_id")
   notifications_related_payout_id_back notifications[]    @relation("notifications_related_payout_id")
+
+  allocations payout_capture_allocations[]
+  adjustments financial_adjustments[]
+  sandbox_intent sandbox_payout_intents?
+  sandbox_events sandbox_payment_events[]
 
   @@index([organizer_profile_id])
   @@index([event_id])
@@ -660,6 +775,7 @@ model notifications {
   related_payment_id            BigInt?
   related_refund_id             BigInt?
   related_payout_id             BigInt?
+  deduplication_key             String?           @unique @db.VarChar(120)
   is_read                       Boolean           @default(false)
   read_at                       DateTime?         @db.Timestamp(6)
   created_at                    DateTime          @default(now()) @db.Timestamp(6)
@@ -694,4 +810,66 @@ model idempotency_keys {
 
   @@unique([user_id, http_method, request_path, idempotency_key])
   @@index([expires_at])
+}
+model reservation_exceptions {
+  resource_type    String    @db.VarChar(24)
+  resource_id      BigInt
+  reason           String    @db.VarChar(48)
+  detected_at      DateTime  @default(now()) @db.Timestamp(6)
+  last_detected_at DateTime  @default(now()) @db.Timestamp(6)
+  resolved_at      DateTime? @db.Timestamp(6)
+  details          Json
+
+  @@id([resource_type, resource_id, reason])
+}
+
+
+model event_cancellations {
+  event_id BigInt @id
+  operation_key String @unique @db.Uuid
+  reason String @db.Text
+  requested_at DateTime @default(now()) @db.Timestamp(6)
+
+  event events @relation(fields: [event_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model payout_capture_allocations {
+  id BigInt @id @default(autoincrement())
+  payout_id BigInt
+  capture_id BigInt
+  gross_satang BigInt
+  refund_satang BigInt
+  released_at DateTime? @db.Timestamp(6)
+
+  payout payouts @relation(fields: [payout_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  capture payment_captures @relation(fields: [capture_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([payout_id, capture_id])
+  @@index([capture_id])
+}
+
+model sandbox_payout_intents {
+  payout_id BigInt @id
+  amount_satang BigInt
+  status payout_status @default(PROCESSING)
+  attempt Int @default(1)
+  created_at DateTime @default(now()) @db.Timestamp(6)
+
+  payout payouts @relation(fields: [payout_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model financial_adjustments {
+  refund_id BigInt @id
+  payout_id BigInt
+  capture_id BigInt
+  amount_satang BigInt
+  reason String @db.Text
+  detected_at DateTime @default(now()) @db.Timestamp(6)
+  resolved_at DateTime? @db.Timestamp(6)
+
+  refund refunds @relation(fields: [refund_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  payout payouts @relation(fields: [payout_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  capture payment_captures @relation(fields: [capture_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([payout_id])
 }

@@ -1,10 +1,17 @@
-import { Link } from 'react-router-dom';
+import { NavLink } from 'react-router-dom';
 
 import { useAuth } from '../api/AuthProvider.jsx';
 
 import SiteNavbar from './SiteNavbar.jsx';
 import VisitorNavbar from './VisitorNavbar.jsx';
 import VendorNavbar from './VendorNavbar.jsx';
+import OrganizerNavbar from './OrganizerNavbar.jsx';
+import { useOrganizerResource } from '../api/useOrganizerResource.js';
+
+function OrganizerHomeNavbar(props) {
+    const profile = useOrganizerResource('/api/me/organizer-profile');
+    return <OrganizerNavbar {...props} organizerProfileId={profile.result?.data.id} />;
+}
 
 export default function RoleNavbar({
     headerRef,
@@ -24,7 +31,7 @@ export default function RoleNavbar({
         sessionError
     ) {
         return (
-            <SiteNavbar headerRef={headerRef} />
+            <SiteNavbar headerRef={headerRef} publicDesign />
         );
     }
 
@@ -48,19 +55,23 @@ export default function RoleNavbar({
         );
     }
 
-    // Guest และ Role ที่ยังไม่มี Navbar เฉพาะ
+    if (user?.role === 'ORGANIZER') {
+        return <OrganizerHomeNavbar headerRef={headerRef} searchButton={searchButton} />;
+    }
+
+    // Guest
     return (
-        <SiteNavbar headerRef={headerRef}>
+        <SiteNavbar headerRef={headerRef} publicDesign searchAction={searchButton}>
 
-            <Link to="/">
+            <NavLink to="/" end>
                 หน้าหลัก
-            </Link>
+            </NavLink>
 
-            {searchButton}
+            <NavLink to="/events" end>ค้นหางาน</NavLink>
 
-            <Link to="/about">
+            <NavLink to="/about">
                 เกี่ยวกับ
-            </Link>
+            </NavLink>
 
         </SiteNavbar>
     );

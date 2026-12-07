@@ -1,9 +1,13 @@
-import { useState, useEffect } from 'react';
-import {Link,useNavigate,} from 'react-router-dom';
 
-const apiUrl =
-    import.meta.env.VITE_API_URL ||
-    'http://localhost:3000';
+import { useState, useEffect } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+
+import { categoryLabel } from '../components/categoryLabel.js';
+import { apiUrl } from '../api/apiUrl.js';
+import {
+    AuthFormLayout,
+    AuthFormField,
+} from '../components/AuthFormLayout.jsx';
 
 export default function VendorRegister() {
     const navigate = useNavigate();
@@ -20,33 +24,38 @@ export default function VendorRegister() {
     });
 
     const [error, setError] = useState('');
-    const [isSubmitting, setIsSubmitting] =
-        useState(false);
+    const [isSubmitting, setIsSubmitting] = useState(false);
 
     const [categories, setCategories] = useState([]);
-    const [isLoadingCategories, setIsLoadingCategories] = useState(true);
-    const [categoryLoadError, setCategoryLoadError] = useState('');
+    const [isLoadingCategories, setIsLoadingCategories] =
+        useState(true);
+    const [categoryLoadError, setCategoryLoadError] =
+        useState('');
 
     useEffect(() => {
         const controller = new AbortController();
 
         async function loadCategories() {
-            const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
-
             try {
-                const response = await fetch(`${apiUrl}/api/vendor-categories`, {
-                    signal: controller.signal,
-                });
+                const response = await fetch(
+                    `${apiUrl}/api/vendor-categories`,
+                    {
+                        signal: controller.signal,
+                    },
+                );
 
                 if (!response.ok) {
                     throw new Error(`HTTP ${response.status}`);
                 }
 
                 const { data } = await response.json();
+
                 setCategories(data);
             } catch {
                 if (!controller.signal.aborted) {
-                    setCategoryLoadError('โหลดหมวดหมู่ไม่สำเร็จ กรุณารีเฟรชหน้าเพื่อลองอีกครั้ง');
+                    setCategoryLoadError(
+                        'โหลดหมวดหมู่ไม่สำเร็จ กรุณารีเฟรชหน้าเพื่อลองอีกครั้ง',
+                    );
                 }
             } finally {
                 if (!controller.signal.aborted) {
@@ -56,6 +65,7 @@ export default function VendorRegister() {
         }
 
         loadCategories();
+
         return () => controller.abort();
     }, []);
 
@@ -66,7 +76,9 @@ export default function VendorRegister() {
             return {
                 ...current,
                 categoryIds: selected.includes(id)
-                    ? selected.filter((selectedId) => selectedId !== id)
+                    ? selected.filter(
+                        (selectedId) => selectedId !== id,
+                    )
                     : [...selected, id],
             };
         });
@@ -75,15 +87,14 @@ export default function VendorRegister() {
     function handleChange(event) {
         const { name, value } = event.target;
 
-        setFormData((currentFormData) => ({
-            ...currentFormData,
+        setFormData((current) => ({
+            ...current,
             [name]: value,
         }));
     }
 
     const isPasswordMatch =
-        formData.password ===
-        formData.confirmPassword;
+        formData.password === formData.confirmPassword;
 
     async function handleSubmit(event) {
         event.preventDefault();
@@ -93,9 +104,7 @@ export default function VendorRegister() {
         setError('');
 
         if (!isPasswordMatch) {
-            setError(
-                'รหัสผ่านและรหัสผ่านยืนยันไม่ตรงกัน',
-            );
+            setError('รหัสผ่านและรหัสผ่านยืนยันไม่ตรงกัน');
             return;
         }
 
@@ -114,46 +123,27 @@ export default function VendorRegister() {
                 {
                     method: 'POST',
                     headers: {
-                        'Content-Type':
-                            'application/json',
+                        'Content-Type': 'application/json',
                     },
                     body: JSON.stringify({
-                        email: formData.email
-                            .trim()
-                            .toLowerCase(),
-
-                        password:
-                            formData.password,
-
-                        firstName:
-                            formData.firstName.trim(),
-
-                        lastName:
-                            formData.lastName.trim(),
-
-                        phone:
-                            formData.phone.trim() ||
-                            null,
-
-                        shopName:
-                            formData.shopName.trim(),
-
+                        email: formData.email.trim().toLowerCase(),
+                        password: formData.password,
+                        firstName: formData.firstName.trim(),
+                        lastName: formData.lastName.trim(),
+                        phone: formData.phone.trim() || null,
+                        shopName: formData.shopName.trim(),
                         categoryIds,
                     }),
                 },
             );
 
-            const data = await response
-                .json()
-                .catch(() => null);
+            const data = await response.json().catch(() => null);
 
             if (response.ok) {
                 navigate('/verify-email', {
                     replace: true,
                     state: {
-                        email: formData.email
-                            .trim()
-                            .toLowerCase(),
+                        email: formData.email.trim().toLowerCase(),
                     },
                 });
 
@@ -186,222 +176,264 @@ export default function VendorRegister() {
                 requestError,
             );
 
-            setError(
-                'เชื่อมต่อ Backend ไม่สำเร็จ',
-            );
+            setError('เชื่อมต่อ Backend ไม่สำเร็จ');
         } finally {
             setIsSubmitting(false);
         }
     }
 
     return (
-        <main className="flex min-h-screen items-center justify-center bg-slate-100 px-4 py-10">
-            <form
-                onSubmit={handleSubmit}
-                className="w-full max-w-xl space-y-5 rounded-2xl bg-white p-8 shadow-lg"
+        <AuthFormLayout
+            title="สมัครบัญชีร้านค้า"
+            description="ค้นหาอีเวนต์ที่เหมาะกับร้านของคุณและจองพื้นที่ขายสินค้า"
+            icon="store"
+            wide
+            backTo="/register"
+            onSubmit={handleSubmit}
+            busy={isSubmitting}
+        >
+            {/* ข้อมูลส่วนตัว */}
+            <section
+                className="eh-auth-section"
+                aria-labelledby="personal-title"
             >
-                <header>
-                    <p className="text-sm font-semibold uppercase tracking-widest text-indigo-600">
-                        EventHub
-                    </p>
+                <h2
+                    id="personal-title"
+                    className="eh-auth-section-title"
+                >
+                    ข้อมูลส่วนตัว
+                </h2>
 
-                    <h1 className="mt-2 text-3xl font-bold text-slate-900">
-                        สมัครบัญชีร้านค้า
-                    </h1>
-
-                    <p className="mt-2 text-sm text-slate-600">
-                        สมัครเป็น Vendor เพื่อเข้าร่วมอีเวนต์และจองบูธ
-                    </p>
-                </header>
-
-                <label className="block text-sm font-medium text-slate-700">
-                    ชื่อร้านค้า
-
-                    <input
-                        type="text"
-                        name="shopName"
-                        value={formData.shopName}
-                        onChange={handleChange}
-                        required
-                        maxLength={200}
-                        className="mt-1 w-full rounded-lg border border-slate-300 p-2"
-                    />
-                </label>
-
-                <label className="block text-sm font-medium text-slate-700">
-                    Email
-
-                    <input
-                        type="email"
-                        name="email"
-                        autoComplete="email"
-                        value={formData.email}
-                        onChange={handleChange}
-                        required
-                        className="mt-1 w-full rounded-lg border border-slate-300 p-2"
-                    />
-                </label>
-
-                <label className="block text-sm font-medium text-slate-700">
-                    Password
-
-                    <input
-                        type="password"
-                        name="password"
-                        autoComplete="new-password"
-                        value={formData.password}
-                        onChange={handleChange}
-                        required
-                        className="mt-1 w-full rounded-lg border border-slate-300 p-2"
-                    />
-                </label>
-
-                <label className="block text-sm font-medium text-slate-700">
-                    ยืนยันรหัสผ่านอีกครั้ง
-
-                    <input
-                        type="password"
-                        name="confirmPassword"
-                        autoComplete="new-password"
-                        value={
-                            formData.confirmPassword
-                        }
-                        onChange={handleChange}
-                        required
-                        className={`mt-1 w-full rounded-lg border p-2 ${
-                            formData.confirmPassword &&
-                            !isPasswordMatch
-                                ? 'border-red-500'
-                                : 'border-slate-300'
-                        }`}
-                    />
-                </label>
-
-                {formData.confirmPassword &&
-                    !isPasswordMatch && (
-                        <p className="text-xs text-red-500">
-                            รหัสผ่านยังไม่ตรงกัน
-                        </p>
-                    )}
-
-                <label className="block text-sm font-medium text-slate-700">
-                    First name
-
-                    <input
-                        type="text"
+                <div className="eh-auth-field-grid">
+                    <AuthFormField
+                        label="ชื่อ"
                         name="firstName"
+                        autoComplete="given-name"
+                        placeholder="กรอกชื่อ"
                         value={formData.firstName}
                         onChange={handleChange}
                         required
-                        className="mt-1 w-full rounded-lg border border-slate-300 p-2"
                     />
-                </label>
 
-                <label className="block text-sm font-medium text-slate-700">
-                    Last name
-
-                    <input
-                        type="text"
+                    <AuthFormField
+                        label="นามสกุล"
                         name="lastName"
+                        autoComplete="family-name"
+                        placeholder="กรอกนามสกุล"
                         value={formData.lastName}
                         onChange={handleChange}
                         required
-                        className="mt-1 w-full rounded-lg border border-slate-300 p-2"
                     />
-                </label>
+                </div>
 
-                <label className="block text-sm font-medium text-slate-700">
-                    Phone number (optional)
+                <AuthFormField
+                    label="เบอร์โทรศัพท์ (ไม่บังคับ)"
+                    name="phone"
+                    type="tel"
+                    icon="phone"
+                    autoComplete="tel"
+                    placeholder="08X XXX XXXX"
+                    value={formData.phone}
+                    onChange={handleChange}
+                />
+            </section>
 
-                    <input
-                        type="tel"
-                        name="phone"
-                        autoComplete="tel"
-                        value={formData.phone}
-                        onChange={handleChange}
-                        className="mt-1 w-full rounded-lg border border-slate-300 p-2"
-                    />
-                </label>
+            {/* ข้อมูลบัญชี */}
+            <section
+                className="eh-auth-section"
+                aria-labelledby="account-title"
+            >
+                <h2
+                    id="account-title"
+                    className="eh-auth-section-title"
+                >
+                    ข้อมูลบัญชี
+                </h2>
 
-                <fieldset>
-                    <legend className="text-sm font-medium text-slate-700">
+                <AuthFormField
+                    label="อีเมล"
+                    name="email"
+                    type="email"
+                    icon="mail"
+                    autoComplete="email"
+                    placeholder="example@email.com"
+                    value={formData.email}
+                    onChange={handleChange}
+                    required
+                />
+
+                <AuthFormField
+                    label="รหัสผ่าน"
+                    name="password"
+                    type="password"
+                    icon="lock"
+                    autoComplete="new-password"
+                    placeholder="กรอกรหัสผ่าน"
+                    value={formData.password}
+                    onChange={handleChange}
+                    required
+                />
+
+                <AuthFormField
+                    label="ยืนยันรหัสผ่าน"
+                    name="confirmPassword"
+                    type="password"
+                    icon="lock"
+                    autoComplete="new-password"
+                    placeholder="กรอกรหัสผ่านอีกครั้ง"
+                    value={formData.confirmPassword}
+                    onChange={handleChange}
+                    required
+                    invalid={Boolean(
+                        formData.confirmPassword && !isPasswordMatch
+                    )}
+                    describedBy={
+                        formData.confirmPassword && !isPasswordMatch
+                            ? 'password-match-hint'
+                            : undefined
+                    }
+                />
+
+                {formData.confirmPassword && !isPasswordMatch && (
+                    <p
+                        id="password-match-hint"
+                        className="eh-auth-field-hint"
+                    >
+                        รหัสผ่านยังไม่ตรงกัน
+                    </p>
+                )}
+            </section>
+
+            {/* ข้อมูลร้านค้า */}
+            <section
+                className="eh-auth-section"
+                aria-labelledby="store-title"
+            >
+                <h2
+                    id="store-title"
+                    className="eh-auth-section-title"
+                >
+                    ข้อมูลร้านค้า
+                </h2>
+
+                <AuthFormField
+                    label="ชื่อร้านค้า"
+                    name="shopName"
+                    icon="store"
+                    placeholder="กรอกชื่อร้านค้า"
+                    value={formData.shopName}
+                    onChange={handleChange}
+                    maxLength={200}
+                    required
+                />
+
+                <fieldset className="eh-auth-category-fieldset">
+                    <legend className="eh-auth-label">
                         หมวดหมู่ร้านค้า (เลือกอย่างน้อย 1 หมวด)
                     </legend>
 
-                    {isLoadingCategories && <p role="status">กำลังโหลดหมวดหมู่…</p>}
+                    <p className="eh-auth-category-help">
+                        เลือกได้ 1–20 หมวด ·
+                        เลือกแล้ว {formData.categoryIds.length} หมวด
+                    </p>
+
+                    {isLoadingCategories && (
+                        <p role="status">
+                            กำลังโหลดหมวดหมู่…
+                        </p>
+                    )}
 
                     {categoryLoadError && (
-                        <p className="text-sm text-red-600" role="alert">
+                        <p
+                            className="eh-auth-error"
+                            role="alert"
+                        >
                             {categoryLoadError}
                         </p>
                     )}
 
-                    {!isLoadingCategories && !categoryLoadError && categories.length === 0 && (
-                        <p role="status">ยังไม่มีหมวดหมู่ร้านค้าที่เปิดให้เลือก</p>
-                    )}
+                    {!isLoadingCategories &&
+                        !categoryLoadError &&
+                        categories.length === 0 && (
+                            <p role="status">
+                                ยังไม่มีหมวดหมู่ร้านค้าที่เปิดให้เลือก
+                            </p>
+                        )}
 
-                    <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                    <div className="eh-auth-category-grid">
                         {categories.map(({ id, name }) => {
-                            const checked = formData.categoryIds.includes(id);
+                            const checked =
+                                formData.categoryIds.includes(id);
 
                             return (
                                 <label
                                     key={id}
-                                    className="flex items-center gap-2 rounded-lg border border-slate-300 px-3 py-2"
+                                    className={`eh-auth-category-option ${
+                                        checked ? 'is-selected' : ''
+                                    }`}
                                 >
                                     <input
                                         type="checkbox"
                                         checked={checked}
                                         onChange={() => toggleCategory(id)}
-                                        disabled={isSubmitting || (!checked && formData.categoryIds.length >= 20)}
-                                        className="accent-indigo-600"
+                                        disabled={
+                                            isSubmitting ||
+                                            (
+                                                !checked &&
+                                                formData.categoryIds.length >= 20
+                                            )
+                                        }
                                     />
-                                    {name}
+
+                                    <span>
+                                        {categoryLabel(name)}
+                                    </span>
                                 </label>
                             );
                         })}
                     </div>
                 </fieldset>
+            </section>
 
-                {error && (
-                    <p
-                        className="text-sm text-red-600"
-                        role="alert"
-                    >
-                        {error}
-                    </p>
-                )}
+            {/* Error */}
+            {error && (
+                <p className="eh-auth-error" role="alert">
+                    {error}
+                </p>
+            )}
 
-                <button
-                    type="submit"
-                    disabled={isSubmitting}
-                    className="w-full rounded-lg bg-indigo-600 px-4 py-2 font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
+            <button
+                type="submit"
+                disabled={isSubmitting}
+                className="eh-auth-submit"
+            >
+                {isSubmitting
+                    ? 'กำลังสมัครบัญชีร้านค้า…'
+                    : 'สมัครบัญชีร้านค้า'}
+            </button>
+
+            <div
+                className="eh-auth-divider"
+                aria-hidden="true"
+            />
+
+            <p className="eh-auth-switch">
+                มีบัญชีอยู่แล้ว?{' '}
+                <Link to="/login" className="eh-auth-link">
+                    เข้าสู่ระบบ
+                </Link>
+            </p>
+
+            <div className="eh-auth-role-switch">
+                <p>ต้องการสมัครบัญชีทั่วไป?</p>
+
+                <Link
+                    to="/register"
+                    className="eh-auth-link"
                 >
-                    {isSubmitting
-                        ? 'กำลังสมัครบัญชีร้านค้า…'
-                        : 'สมัครบัญชีร้านค้า'}
-                </button>
-
-                <p className="text-center text-sm text-slate-600">
-                    ต้องการสมัครบัญชีทั่วไป?{' '}
-                    <Link
-                        to="/register"
-                        className="font-medium text-indigo-700 underline"
-                    >
-                        สมัคร Visitor
-                    </Link>
-                </p>
-
-                <p className="text-center text-sm text-slate-600">
-                    มีบัญชีอยู่แล้ว?{' '}
-                    <Link
-                        to="/login"
-                        className="font-medium text-indigo-700 underline"
-                    >
-                        เข้าสู่ระบบ
-                    </Link>
-                </p>
-            </form>
-        </main>
+                    สมัครบัญชี Visitor →
+                </Link>
+            </div>
+        </AuthFormLayout>
     );
 }

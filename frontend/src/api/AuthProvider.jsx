@@ -1,3 +1,4 @@
+import { apiUrl as API_URL } from './apiUrl.js';
 import {
     createContext,
     useCallback,
@@ -10,11 +11,6 @@ import {
 import { restoreSession } from './authApi.js';
 
 const AuthContext = createContext(null);
-
-const API_URL = (
-    import.meta.env.VITE_API_URL ||
-    'http://localhost:3000'
-).replace(/\/+$/, '');
 
 export function AuthProvider({ children }) {
 
@@ -29,6 +25,7 @@ export function AuthProvider({ children }) {
 
     // ป้องกัน Request ของบัญชีเก่ากระทบบัญชีใหม่
     const sessionVersion = useRef(0);
+    const logoutChannelRef = useRef(null);
 
 
     // กู้ Session เมื่อเปิดหรือ Refresh เว็บไซต์
@@ -110,6 +107,25 @@ export function AuthProvider({ children }) {
 
     }, []);
 
+    useEffect(() => {
+        if (typeof BroadcastChannel === 'undefined') return undefined;
+
+        const channel = new BroadcastChannel('eventhub-auth');
+        logoutChannelRef.current = channel;
+        channel.onmessage = ({ data }) => {
+            if (data === 'logout') clearSession();
+        };
+
+        return () => {
+            logoutChannelRef.current = null;
+            channel.close();
+        };
+    }, [clearSession]);
+
+    const completeLogout = useCallback(() => {
+        clearSession();
+        logoutChannelRef.current?.postMessage('logout');
+    }, [clearSession]);
 
     // ส่ง API Request ที่ต้องใช้ Access Token
     const authenticatedFetch = useCallback(
@@ -166,6 +182,14 @@ export function AuthProvider({ children }) {
             }
 
 
+            function notifySuccess(response) {
+                if (response.ok && options.method === 'POST'
+                    && /^\/api\/(ticket-orders|vendor-applications|payments)(?:$|\/)/.test(path)) {
+                    window.dispatchEvent(new Event('eventhub:notifications:refresh'));
+                }
+                return response;
+            }
+
             // ส่ง Request ครั้งแรก
             const response = await sendRequest(
                 currentSession.accessToken,
@@ -174,7 +198,7 @@ export function AuthProvider({ children }) {
             assertCurrentSession();
 
             if (response.status !== 401) {
-                return response;
+                return notifySuccess(response);
             }
 
 
@@ -184,6 +208,11 @@ export function AuthProvider({ children }) {
                 .catch(() => null);
 
             assertCurrentSession();
+
+            if (error?.error === 'SESSION_EXPIRED') {
+                clearSession();
+                return response;
+            }
 
             if (error?.error !== 'TOKEN_EXPIRED') {
                 return response;
@@ -230,7 +259,7 @@ export function AuthProvider({ children }) {
 
             assertCurrentSession();
 
-            return retryResponse;
+            return notifySuccess(retryResponse);
         },
 
         [clearSession],
@@ -259,6 +288,7 @@ export function AuthProvider({ children }) {
                 sessionError,
                 startSession,
                 clearSession,
+                completeLogout,
                 authenticatedFetch,
             }}
         >

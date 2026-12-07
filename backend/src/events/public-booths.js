@@ -1,4 +1,5 @@
 import { AppError } from '../utils/app-error.js';
+import { findMalformedBoothIds, findUnsafeHoldIds, vendorBookableBooth, vendorBookingDecision } from './vendor-booking-eligibility.js';
 
 const BOOTH_STATUSES = [
     'AVAILABLE',
@@ -29,6 +30,7 @@ export function parseBoothRequest(eventId, query = {}) {
         'status',
         'zoneId',
         'boothTypeId',
+        'bookableForMe',
     ];
 
     if (Object.keys(query).some((key) => !allowedQueries.includes(key))) {
@@ -70,11 +72,16 @@ export function parseBoothRequest(eventId, query = {}) {
         ? positiveInteger(query.boothTypeId, MAX_BIGINT, 'Invalid boothTypeId')
         : null;
 
+    if (query.bookableForMe !== undefined && !['true', 'false'].includes(query.bookableForMe)) {
+        throw new AppError(422, 'VALIDATION_ERROR', 'Invalid bookableForMe filter');
+    }
+
     return {
         eventId: positiveInteger(eventId, MAX_BIGINT, 'Invalid eventId'),
         status,
         zoneId,
         boothTypeId,
+        bookableForMe: query.bookableForMe === 'true',
         page: Number(
             positiveInteger(query.page ?? '1', BigInt(Number.MAX_SAFE_INTEGER), 'Invalid page'),
         ),
@@ -84,14 +91,7 @@ export function parseBoothRequest(eventId, query = {}) {
     };
 }
 
-function toBoothDto(booth, now) {
-    const effectiveStatus =
-        booth.status === 'PAYMENT_HOLD' &&
-        booth.hold_expires_at &&
-        booth.hold_expires_at <= now
-            ? 'AVAILABLE'
-            : booth.status;
-
+function toBoothDto(booth, effectiveStatus) {
     const confirmedApp = booth.vendor_applications_booth_id_back?.[0] ?? null;
     const confirmedVendor = confirmedApp?.vendor_profile_relation
         ? {
@@ -131,8 +131,8 @@ function toBoothDto(booth, now) {
     };
 }
 
-export async function listEventBooths({ prisma, publicVisibility, input }) {
-    const { eventId, status, zoneId, boothTypeId, page, pageSize } = input;
+export async function listEventBooths({ prisma, publicVisibility, input, vendorUserId, organizer = false }) {
+    const { eventId, status, zoneId, boothTypeId, page, pageSize, bookableForMe } = input;
     const now = new Date();
 
     return prisma.$transaction(async (tx) => {
@@ -146,6 +146,7 @@ export async function listEventBooths({ prisma, publicVisibility, input }) {
         if (!event) {
             throw new AppError(404, 'EVENT_NOT_FOUND', 'Event not found');
         }
+        const blockedBy = vendorUserId ? await vendorBookingDecision(tx, eventId, vendorUserId, now) : null;
 
         if (zoneId !== null) {
             const zone = await tx.booth_zones.findFirst({
@@ -177,7 +178,8 @@ export async function listEventBooths({ prisma, publicVisibility, input }) {
             }
         }
 
-        const where = { event_id: eventId };
+        const invalidIds = await findMalformedBoothIds(tx, { id: eventId });
+        const where = { event_id: eventId, ...(invalidIds.length && { id: { notIn: invalidIds } }) };
 
         if (zoneId !== null) {
             where.zone_id = zoneId;
@@ -185,17 +187,20 @@ export async function listEventBooths({ prisma, publicVisibility, input }) {
         if (boothTypeId !== null) {
             where.booth_type_id = boothTypeId;
         }
+        const unsafeIds = await findUnsafeHoldIds(tx, { id: eventId });
+        const available = vendorBookableBooth(now, unsafeIds, { paid: false });
+        const bookableFilter = vendorBookableBooth(now, unsafeIds);
+        const filters = [];
         if (status === 'AVAILABLE') {
-            where.OR = [
-                { status: 'AVAILABLE' },
-                { status: 'PAYMENT_HOLD', hold_expires_at: { lte: now } },
-            ];
+            filters.push(available);
         } else if (status === 'PAYMENT_HOLD') {
             where.status = 'PAYMENT_HOLD';
-            where.hold_expires_at = { gt: now };
+            filters.push({ NOT: available });
         } else if (status !== null) {
             where.status = status;
         }
+        if (bookableForMe) filters.push(blockedBy ? { id: { in: [] } } : bookableFilter);
+        if (filters.length) where.AND = filters;
 
         const totalItems = await tx.booths.count({ where });
         const totalPages = totalItems === 0 ? 0 : Math.ceil(totalItems / pageSize);
@@ -215,6 +220,7 @@ export async function listEventBooths({ prisma, publicVisibility, input }) {
                     booth_name: true,
                     status: true,
                     hold_expires_at: true,
+                    ...(organizer && { held_by_application_relation: { select: { id: true, event_id: true, booth_id: true } } }),
                     zone_relation: {
                         select: {
                             id: true,
@@ -234,7 +240,11 @@ export async function listEventBooths({ prisma, publicVisibility, input }) {
                         },
                     },
                     vendor_applications_booth_id_back: {
-                        where: { status: 'CONFIRMED' },
+                        where: {
+                            status: 'CONFIRMED', event_id: eventId,
+                            ...(!organizer && { vendor_profile_relation: { user_relation: { role: 'VENDOR', account_status: 'ACTIVE' } } }),
+                        },
+                        orderBy: { id: 'desc' },
                         take: 1,
                         select: {
                             vendor_profile_relation: {
@@ -249,8 +259,47 @@ export async function listEventBooths({ prisma, publicVisibility, input }) {
                 },
             });
 
+        async function loadMatchingIds(rows, filter) {
+            if (!rows.length) return new Set();
+            const matches = await tx.booths.findMany({
+                where: { AND: [{ id: { in: rows.map(row => row.id) } }, filter] },
+                select: { id: true },
+            });
+            return new Set(matches.map(booth => booth.id));
+        }
+
+        const projected = await loadMatchingIds(rows.filter(row => row.status === 'PAYMENT_HOLD'), available);
+        const bookable = bookableForMe ? new Set(rows.map(row => row.id))
+            : vendorUserId && !blockedBy ? await loadMatchingIds(rows, bookableFilter) : new Set();
+
+        const inventory = {};
+        if (organizer || vendorUserId) {
+            const zones = await tx.booth_zones.findMany({ where: { event_id: eventId }, orderBy: [{ sort_order: 'asc' }, { id: 'asc' }] });
+            inventory.zones = zones.map(zone => ({ id: String(zone.id), name: zone.name, description: zone.description }));
+        }
+        if (organizer) {
+            const types = await tx.booth_types.findMany({ where: { event_id: eventId }, orderBy: { id: 'asc' } });
+            inventory.boothTypes = types.map(type => ({
+                id: String(type.id), name: type.name, description: type.description, price: Number(type.price),
+                widthM: type.width_m == null ? null : Number(type.width_m),
+                depthM: type.depth_m == null ? null : Number(type.depth_m),
+            }));
+        }
+
         return {
-            data: rows.map((row) => toBoothDto(row, now)),
+            ...inventory,
+            ...(vendorUserId && { vendorBooking: { blockedBy } }),
+            data: rows.map(row => {
+                const dto = toBoothDto(row, projected.has(row.id) ? 'AVAILABLE' : row.status);
+                if (vendorUserId) dto.canBook = bookable.has(row.id);
+                if (organizer) {
+                    const held = row.held_by_application_relation;
+                    dto.storedStatus = row.status;
+                    dto.currentApplicationId = held?.event_id === eventId && held.booth_id === row.id ? String(held.id) : null;
+                    dto.holdExpiresAt = row.hold_expires_at?.toISOString() ?? null;
+                }
+                return dto;
+            }),
             meta: {
                 page,
                 pageSize,
@@ -258,5 +307,5 @@ export async function listEventBooths({ prisma, publicVisibility, input }) {
                 totalPages,
             },
         };
-    });
+    }, { isolationLevel: 'RepeatableRead' });
 }

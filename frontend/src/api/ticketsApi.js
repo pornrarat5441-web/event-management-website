@@ -1,9 +1,5 @@
+import { apiUrl as base } from './apiUrl.js';
 //ตัวกลางสำหรับติดต่อ Backend และรองรับกรณีอีเวนต์มีประเภทตั๋วหลายหน้า
-const base = (
-    import.meta.env.VITE_API_URL ||
-    'http://localhost:3000'
-).replace(/\/+$/, '');
-
 
 // ดึงประเภทตั๋วทั้งหมดของอีเวนต์
 export async function getTicketTypes(eventId, signal) {

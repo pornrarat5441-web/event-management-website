@@ -53,6 +53,32 @@ function createLockId(scope) {
 }
 
 
+async function acquireRequestLock(tx, scope) {
+    const lockId = createLockId([
+        String(scope.user_id), scope.http_method, scope.request_path, scope.idempotency_key,
+    ]);
+    const [lock] = await tx.$queryRaw`
+        SELECT pg_try_advisory_xact_lock(${lockId}::bigint) AS acquired
+    `;
+    if (!lock.acquired) {
+        throw new AppError(409, 'REQUEST_IN_PROGRESS', 'The request is already being processed');
+    }
+}
+
+export async function readBookingReceipt(tx, userId, key, body) {
+    const scope = {
+        user_id: BigInt(userId), http_method: 'POST', request_path: '/api/ticket-orders',
+        idempotency_key: key.toLowerCase(),
+    };
+    await acquireRequestLock(tx, scope);
+    const saved = await tx.idempotency_keys.findFirst({ where: scope });
+    if (!saved) return null;
+    if (saved.request_hash !== createRequestHash(body)) {
+        throw new AppError(409, 'IDEMPOTENCY_KEY_REUSED', 'The key was already used with different request data');
+    }
+    return saved.response_body?.data?.id ?? null;
+}
+
 // ใช้สำหรับการทำรายการที่บันทึกใน Database Transaction
 export async function runIdempotent({
     prisma,
@@ -62,6 +88,7 @@ export async function runIdempotent({
     key,
     body,
     execute,
+    authorizeReplay,
 }) {
 
     const userKey = BigInt(userId);
@@ -73,42 +100,16 @@ export async function runIdempotent({
     const requestHash = createRequestHash(body);
 
 
-    const lockId = createLockId([
-        String(userKey),
-        httpMethod,
-        path,
-        normalizedKey,
-    ]);
-
+    const scope = {
+        user_id: userKey,
+        http_method: httpMethod,
+        request_path: path,
+        idempotency_key: normalizedKey,
+    };
 
     return prisma.$transaction(async (tx) => {
 
-        // ตรวจว่ามีคำขอเดียวกันกำลังทำงานอยู่หรือไม่
-        // Lock จะถูกปล่อยเมื่อ Transaction จบ
-        const [lock] = await tx.$queryRaw`
-            SELECT pg_try_advisory_xact_lock(
-                ${lockId}::bigint
-            ) AS acquired
-        `;
-
-
-        if (!lock.acquired) {
-
-            throw new AppError(
-                409,
-                'REQUEST_IN_PROGRESS',
-                'The request is already being processed',
-            );
-        }
-
-
-        const scope = {
-            user_id: userKey,
-            http_method: httpMethod,
-            request_path: path,
-            idempotency_key: normalizedKey,
-        };
-
+        await acquireRequestLock(tx, scope);
 
         // ค้นหาผลลัพธ์ที่เคยบันทึกไว้
         const existing =
@@ -138,6 +139,7 @@ export async function runIdempotent({
                 );
             }
 
+            await authorizeReplay?.(tx, existing.response_body);
 
             // คืนผลลัพธ์เดิมโดยไม่สร้างรายการใหม่
             return {

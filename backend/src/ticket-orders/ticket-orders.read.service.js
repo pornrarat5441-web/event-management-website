@@ -1,4 +1,8 @@
+import { readBookingReceipt } from '../services/idempotency.service.js';
+import { lockEvent } from '../reservations/reservation-locks.js';
+import { orderEvidence, pendingTicketCapacity } from '../reservations/reservation-state.js';
 import { AppError } from '../utils/app-error.js';
+import { readSandboxEvidence, sandboxEvidence, summarizePayments } from '../payments/payment-summary.js';
 
 
 // เลือกข้อมูลที่ใช้แสดงประวัติและรายละเอียดคำสั่งซื้อ
@@ -18,10 +22,12 @@ const orderSelect = {
     confirmed_at: true,
     paid_at: true,
     cancelled_at: true,
+    sandbox_fulfillment: { select: { refund: { select: { id: true, status: true, effect: true } } } },
 
     event_relation: {
         select: {
             title: true,
+            status: true,
             slug: true,
             cover_image_url: true,
             venue_name: true,
@@ -57,6 +63,7 @@ const orderSelect = {
                 select: {
                     id: true,
                     owner_user_id: true,
+                    admission_suspended_at: true,
                 },
             },
         },
@@ -72,6 +79,12 @@ const orderSelect = {
         select: {
             id: true,
             status: true,
+            payer_user_id: true,
+            vendor_application_id: true,
+            paid_at: true,
+            provider_reference: true,
+            qr_expires_at: true,
+            ...readSandboxEvidence,
         },
     },
 };
@@ -84,28 +97,12 @@ function toDate(value) {
 }
 
 
-// เลือก Payment ตาม API Contract
-// ให้ความสำคัญกับ PAID ตามด้วย PENDING และรายการล่าสุด
-function getPaymentId(payments) {
-
-    const payment =
-        payments.find((item) => item.status === 'PAID') ??
-        payments.find((item) => item.status === 'PENDING') ??
-        payments[0];
-
-    return payment
-        ? String(payment.id)
-        : null;
-}
-
-
 // ตรวจสอบว่าคำสั่งซื้อหมดเวลาชำระเงินแล้วหรือไม่
 function getOrderStatus(order, now) {
 
     if (
         order.status === 'PENDING_PAYMENT' &&
-        order.payment_due_at &&
-        order.payment_due_at <= now
+        (!order.payment_due_at || order.payment_due_at <= now)
     ) {
         return 'EXPIRED';
     }
@@ -127,6 +124,10 @@ function toOrderResponse(order, now) {
         .find(
             (item) => item.owner_user_id === order.user_id,
         );
+    const status = getOrderStatus(order, now);
+    const attempts = order.payments_ticket_order_id_back;
+    const owned = attempts.filter(row => row.payer_user_id === order.user_id && row.vendor_application_id === null);
+    const { paymentId, paymentStatus, compensationPaymentIds } = summarizePayments(owned, now, status === 'EXPIRED');
 
     return {
 
@@ -154,7 +155,7 @@ function toOrderResponse(order, now) {
         endAt:
             toDate(order.event_relation.end_at),
 
-        status: getOrderStatus(order, now),
+        status,
 
         subtotal: Number(order.subtotal),
 
@@ -162,9 +163,13 @@ function toOrderResponse(order, now) {
 
         paymentDueAt: toDate(order.payment_due_at),
 
-        paymentId: getPaymentId(
-            order.payments_ticket_order_id_back,
-        ),
+        paymentId, paymentStatus, compensationPaymentIds,
+        eventStatus: order.event_relation.status,
+        admissionSuspended: Boolean(ticket?.admission_suspended_at || order.event_relation.status === 'CANCELLED'),
+        refundId: order.sandbox_fulfillment?.refund ? String(order.sandbox_fulfillment.refund.id) : null,
+        refundStatus: order.sandbox_fulfillment?.refund?.status ?? null,
+        canCancel: order.event_relation.status !== 'CANCELLED' && status === 'PENDING_PAYMENT' && !order.paid_at && !ticket && owned.length === attempts.length
+            && !owned.some(row => sandboxEvidence(row) || (!row.sandbox && (row.status === 'PAID' || row.paid_at || row.provider_reference))),
 
         ticketId: ticket
             ? String(ticket.id)
@@ -224,9 +229,10 @@ function buildOrderWhere(userId, query, now) {
             {
                 status: 'PENDING_PAYMENT',
 
-                payment_due_at: {
-                    lte: now,
-                },
+                OR: [
+                    { payment_due_at: null },
+                    { payment_due_at: { lte: now } },
+                ],
             },
         ];
 
@@ -234,16 +240,7 @@ function buildOrderWhere(userId, query, now) {
 
         where.status = 'PENDING_PAYMENT';
 
-        where.OR = [
-            {
-                payment_due_at: null,
-            },
-            {
-                payment_due_at: {
-                    gt: now,
-                },
-            },
-        ];
+        where.payment_due_at = { gt: now };
 
     } else if (query.status) {
 
@@ -325,6 +322,37 @@ export function createTicketOrdersReadService({ prisma }) {
     }
 
 
+    function recoverBooking({ userId, idempotencyKey, body }) {
+        return prisma.$transaction(async tx => {
+            const orderId = await readBookingReceipt(tx, userId, idempotencyKey, body);
+            const scope = { user_id: BigInt(userId), event_id: BigInt(body.eventId) };
+            if (orderId) {
+                const exact = await tx.ticket_orders.findFirst({ where: {
+                    ...scope, id: BigInt(orderId),
+                    ticket_order_items_order_id_back: { some: { ticket_type_id: BigInt(body.ticketTypeId) } },
+                }, select: { id: true } });
+                return { data: exact ? { outcome: 'EXACT', orderId: String(exact.id) } : { outcome: 'UNRESOLVED' } };
+            }
+
+            // The receipt may be past its retention window. Reconcile every type in the event,
+            // under the same Event lock as checkout before reporting that a fresh intent is safe.
+            if (!await lockEvent(tx, scope.event_id)) return { data: { outcome: 'UNRESOLVED' } };
+            const sort = [{ created_at: 'desc' }, { id: 'desc' }];
+            const current = await tx.ticket_orders.findFirst({ where: {
+                ...scope, OR: [{ status: { in: ['CONFIRMED', 'REFUNDED'] } },
+                    ...orderEvidence.OR, pendingTicketCapacity(new Date())],
+            }, orderBy: sort, select: { id: true } });
+            if (current) return { data: { outcome: 'HISTORY', orderId: String(current.id) } };
+            const previous = await tx.ticket_orders.findFirst({ where: scope, orderBy: sort, select: { id: true } });
+            if (previous) return { data: { outcome: 'HISTORY', orderId: String(previous.id) } };
+            const ticket = await tx.tickets.findFirst({
+                where: { owner_user_id: scope.user_id, event_id: scope.event_id }, select: { id: true },
+            });
+            return { data: { outcome: ticket ? 'UNRESOLVED' : 'NO_ORDER' } };
+        });
+    }
+
+
     // ดูรายละเอียดคำสั่งซื้อเฉพาะของเจ้าของบัญชี
     async function getMyTicketOrder({
         userId,
@@ -359,6 +387,7 @@ export function createTicketOrdersReadService({ prisma }) {
 
     return {
         listMyTicketOrders,
+        recoverBooking,
         getMyTicketOrder,
     };
 }

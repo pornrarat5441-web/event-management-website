@@ -23,6 +23,10 @@ import {
 } from '../src/middleware/error-handler.js';
 
 
+function paymentFixture(id, status) {
+    return { id, status, payer_user_id: 20n, vendor_application_id: null, sandbox: false, captures: [] };
+}
+
 // ข้อมูลคำสั่งซื้อจำลอง
 function createMockOrder(overrides = {}) {
     return {
@@ -72,12 +76,7 @@ function createMockOrder(overrides = {}) {
             },
         ],
 
-        payments_ticket_order_id_back: [
-            {
-                id: 801n,
-                status: 'PAID',
-            },
-        ],
+        payments_ticket_order_id_back: [paymentFixture(801n, 'PAID')],
 
         ...overrides,
     };
@@ -528,14 +527,8 @@ describe('Ticket Orders Read API', () => {
         prisma.ticket_orders.findFirst.mockResolvedValue(
             createMockOrder({
                 payments_ticket_order_id_back: [
-                    {
-                        id: 901n,
-                        status: 'PENDING',
-                    },
-                    {
-                        id: 902n,
-                        status: 'PAID',
-                    },
+                    paymentFixture(901n, 'PENDING'),
+                    paymentFixture(902n, 'PAID'),
                 ],
             }),
         );

@@ -1,4 +1,5 @@
-import { NavLink } from 'react-router-dom';
+
+import { Link, NavLink, useLocation } from 'react-router-dom';
 import SiteNavbar from './SiteNavbar.jsx';
 
 function getNavClass({ isActive }) {
@@ -11,26 +12,26 @@ export default function VisitorNavbar({
     headerRef,
     searchButton,
 }) {
+    const { pathname } = useLocation();
+    const browsing = pathname === '/events';
+
     return (
-        <SiteNavbar headerRef={headerRef}>
+        <SiteNavbar
+            headerRef={headerRef}
+            publicDesign
+            searchAction={searchButton}
+        >
 
             {/* ค้นหาอีเวนต์ */}
-            {searchButton ?? (
-                <NavLink
+            {!searchButton && (
+                <Link
                     to="/events"
-                    className={getNavClass}
+                    aria-current={browsing ? 'page' : undefined}
+                    className={getNavClass({ isActive: browsing })}
                 >
                     ค้นหาอีเวนต์
-                </NavLink>
+                </Link>
             )}
-
-            {/* เริ่มซื้อบัตรโดยเลือกอีเวนต์ */}
-            <NavLink
-                to="/events?intent=purchase"
-                className="rounded-full px-4 py-2 hover:bg-indigo-50"
-            >
-                การซื้อ
-            </NavLink>
 
             {/* ตั๋วของฉัน */}
             <NavLink

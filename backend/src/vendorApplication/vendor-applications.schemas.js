@@ -40,3 +40,5 @@ export const listMyApplicationsQuerySchema = z.strictObject({
 });
 
 export const emptyBodySchema = z.strictObject({});
+
+export const rejectionSchema = z.strictObject({ rejectionReason: z.string().trim().min(1).max(1000) });

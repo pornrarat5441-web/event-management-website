@@ -54,6 +54,7 @@ function parseRequest(schema, value) {
 export function createTicketOrdersRouter({
     authService,
     ticketOrdersService,
+    sandboxAvailable = () => false,
 }) {
 
     const router = Router();
@@ -117,6 +118,13 @@ export function createTicketOrdersRouter({
         },
     );
 
+    router.get('/recovery', requireIdempotencyKey, async (req, res) => {
+        const body = parseRequest(createTicketOrderSchema, req.query);
+        res.json(await ticketOrdersService.recoverBooking({
+            userId: req.auth.user.id, idempotencyKey: req.idempotencyKey, body,
+        }));
+    });
+
         // GET /api/ticket-orders/:orderId
     router.get(
         '/:orderId',
@@ -136,7 +144,7 @@ export function createTicketOrdersRouter({
                     orderId,
                 });
 
-            res.status(200).json(result);
+            res.status(200).json(await sandboxAvailable() ? { ...result, data: { ...result.data, paymentSandboxEnabled: true } } : result);
         },
     );
 

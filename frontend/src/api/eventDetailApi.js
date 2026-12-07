@@ -1,14 +1,11 @@
-const base = (
-    import.meta.env.VITE_API_URL ||
-    'http://localhost:3000'
-).replace(/\/+$/, '');
+import { apiUrl as base } from './apiUrl.js';
 //ตัวกลางระหว่างหน้า Event Detail กับ Backend
-export async function getEventDetail(slug, signal) {
+export async function getEventDetail(slug, signal, authenticatedFetch) {
 
-    const response = await fetch(
-        base + '/api/events/by-slug/' + encodeURIComponent(slug),
-        { signal }
-    );
+    const path = '/api/events/by-slug/' + encodeURIComponent(slug);
+    const response = authenticatedFetch
+        ? await authenticatedFetch(path, { signal })
+        : await fetch(base + path, { signal });
 
     const body = await response.json().catch(() => null);
 

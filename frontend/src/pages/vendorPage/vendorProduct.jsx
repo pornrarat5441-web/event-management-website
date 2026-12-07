@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useAuth } from "../../api/AuthProvider.jsx";
 import {
@@ -22,10 +22,30 @@ const emptyForm = {
   isActive: true,
 };
 
+function ProductImage({ product }) {
+  const [failedImage, setFailedImage] = useState(null);
+  if (!product.imageUrl?.startsWith("https://") || failedImage === product.imageUrl) {
+    return <p className="grid aspect-square w-full place-items-center bg-slate-100 p-4 text-sm text-slate-600">ไม่มีรูปภาพ</p>;
+  }
+  return <img className="aspect-square w-full object-cover" src={product.imageUrl} alt={product.name}
+    onError={() => setFailedImage(product.imageUrl)} />;
+}
+
 export default function VendorProducts() {
+  const { user } = useAuth();
+  return <VendorProductList key={user.id} />;
+}
+
+function VendorProductList() {
   const { authenticatedFetch } = useAuth();
 
   const [products, setProducts] = useState([]);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(0);
+  const [filter, setFilter] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const [mutationError, setMutationError] = useState("");
+  const pending = useRef(false);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -39,9 +59,11 @@ export default function VendorProducts() {
     setIsLoading(true);
     setError("");
     try {
-      const data = await getMyVendorProducts(authenticatedFetch, { signal });
+      const { data, meta } = await getMyVendorProducts(authenticatedFetch, { signal, page, isActive: filter || undefined });
       if (!signal?.aborted) {
         setProducts(data);
+        setTotalPages(meta.totalPages);
+        if (page > 1 && page > meta.totalPages) setPage(Math.max(1, meta.totalPages));
       }
     } catch (err) {
       if (!signal?.aborted) {
@@ -52,13 +74,13 @@ export default function VendorProducts() {
         setIsLoading(false);
       }
     }
-  }, [authenticatedFetch]);
+  }, [authenticatedFetch, page, filter]);
 
   useEffect(() => {
     const controller = new AbortController();
     loadProducts(controller.signal);
     return () => controller.abort();
-  }, [loadProducts]);
+  }, [loadProducts, attempt]);
 
   function openAddForm() {
     setEditingId(null);
@@ -82,6 +104,7 @@ export default function VendorProducts() {
 
   async function handleSaveProduct(e) {
     e.preventDefault();
+    if (pending.current) return;
     setFormError("");
 
     if (!form.name.trim()) {
@@ -98,6 +121,7 @@ export default function VendorProducts() {
       }
     }
 
+    pending.current = true;
     setSaving(true);
     try {
       const payload = {
@@ -117,33 +141,40 @@ export default function VendorProducts() {
       setShowForm(false);
       setEditingId(null);
       setForm(emptyForm);
-      await loadProducts();
+      setAttempt(value => value + 1);
     } catch (err) {
       setFormError(err.message || "บันทึกสินค้าไม่สำเร็จ");
     } finally {
+      pending.current = false;
       setSaving(false);
     }
   }
 
-  async function handleToggleActive(product) {
+  async function updateList(action, fallback) {
+    if (pending.current) return;
+    pending.current = true;
+    setSaving(true);
+    setMutationError("");
     try {
-      await updateVendorProduct(authenticatedFetch, product.id, {
-        isActive: !product.isActive,
-      });
-      await loadProducts();
+      await action();
+      setAttempt(value => value + 1);
     } catch (err) {
-      setError(err.message || "อัปเดตสถานะสินค้าไม่สำเร็จ");
+      setMutationError(err.message || fallback);
+    } finally {
+      pending.current = false;
+      setSaving(false);
     }
   }
 
-  async function handleDeleteProduct(productId) {
+  function handleToggleActive(product) {
+    return updateList(() => updateVendorProduct(authenticatedFetch, product.id, {
+      isActive: !product.isActive,
+    }), "อัปเดตสถานะสินค้าไม่สำเร็จ");
+  }
+
+  function handleDeleteProduct(productId) {
     if (!window.confirm("ต้องการลบสินค้านี้ใช่หรือไม่?")) return;
-    try {
-      await deleteVendorProduct(authenticatedFetch, productId);
-      setProducts((prev) => prev.filter((p) => p.id !== productId));
-    } catch (err) {
-      setError(err.message || "ลบสินค้าไม่สำเร็จ");
-    }
+    return updateList(() => deleteVendorProduct(authenticatedFetch, productId), "ลบสินค้าไม่สำเร็จ");
   }
 
   return (
@@ -174,10 +205,11 @@ export default function VendorProducts() {
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block text-sm font-medium text-gray-700">
+                <label htmlFor="vendor-product-name" className="mb-1 block text-sm font-medium text-gray-700">
                   ชื่อสินค้า *
                 </label>
                 <input
+                  id="vendor-product-name"
                   type="text"
                   required
                   maxLength={200}
@@ -189,10 +221,11 @@ export default function VendorProducts() {
               </div>
 
               <div>
-                <label className="mb-1 block text-sm font-medium text-gray-700">
+                <label htmlFor="vendor-product-price" className="mb-1 block text-sm font-medium text-gray-700">
                   ราคา (บาท) — เว้นว่างหากให้สอบถามที่ร้าน
                 </label>
                 <input
+                  id="vendor-product-price"
                   type="number"
                   min="0"
                   step="0.01"
@@ -204,10 +237,11 @@ export default function VendorProducts() {
               </div>
 
               <div className="sm:col-span-2">
-                <label className="mb-1 block text-sm font-medium text-gray-700">
+                <label htmlFor="vendor-product-description" className="mb-1 block text-sm font-medium text-gray-700">
                   รายละเอียดสินค้า
                 </label>
                 <textarea
+                  id="vendor-product-description"
                   rows={2}
                   maxLength={5000}
                   value={form.description}
@@ -219,10 +253,11 @@ export default function VendorProducts() {
               </div>
 
               <div className="sm:col-span-2">
-                <label className="mb-1 block text-sm font-medium text-gray-700">
+                <label htmlFor="vendor-product-image" className="mb-1 block text-sm font-medium text-gray-700">
                   URL รูปภาพสินค้า (HTTPS)
                 </label>
                 <input
+                  id="vendor-product-image"
                   type="url"
                   maxLength={2048}
                   value={form.imageUrl}
@@ -274,17 +309,24 @@ export default function VendorProducts() {
           </form>
         )}
 
+        <label className="mb-5 grid max-w-xs gap-1">การแสดงสินค้า
+          <select value={filter} className="rounded-lg border bg-white p-2" onChange={event => { setFilter(event.target.value); setPage(1); }}>
+            <option value="">ทุกสินค้า</option><option value="true">แสดงอยู่</option><option value="false">ซ่อนอยู่</option>
+          </select>
+        </label>
+        {mutationError && <p role="alert" className="mb-3 text-red-700">{mutationError}</p>}
         {isLoading ? (
           <p role="status" className="text-gray-600">
             กำลังโหลดรายการสินค้า...
           </p>
         ) : error ? (
-          <p role="alert" className="rounded-xl bg-red-50 p-4 text-red-700">
-            {error}
-          </p>
+          <div role="alert" className="rounded-xl bg-red-50 p-4 text-red-700">
+            <p>{error}</p>
+            <button type="button" className="underline" onClick={() => setAttempt(value => value + 1)}>ลองอีกครั้ง</button>
+          </div>
         ) : products.length === 0 ? (
           <p role="status" className="rounded-xl bg-white p-6 text-gray-600">
-            ร้านนี้ยังไม่มีสินค้า กดปุ่ม &ldquo;+ เพิ่มสินค้าใหม่&rdquo; เพื่อเริ่มต้น
+            {filter ? "ไม่พบสินค้าตามตัวกรอง" : "ร้านนี้ยังไม่มีสินค้า"}
           </p>
         ) : (
           <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
@@ -295,17 +337,7 @@ export default function VendorProducts() {
                   !product.isActive ? "opacity-70" : ""
                 }`}
               >
-                {product.imageUrl ? (
-                  <img
-                    className="aspect-square w-full object-cover"
-                    src={product.imageUrl}
-                    alt={product.name}
-                  />
-                ) : (
-                  <div className="flex aspect-square w-full items-center justify-center bg-slate-100 text-sm text-slate-400">
-                    ไม่มีรูปภาพ
-                  </div>
-                )}
+                <ProductImage product={product} />
 
                 <div className="p-4 pb-0">
                   <div className="flex items-start justify-between gap-2">
@@ -337,6 +369,7 @@ export default function VendorProducts() {
                 <div className="flex items-center gap-2 p-4">
                   <button
                     type="button"
+                    disabled={saving}
                     onClick={() => handleEditProduct(product)}
                     className="flex-1 rounded-full border border-gray-300 bg-white py-2 text-center text-sm font-medium text-gray-900 transition hover:bg-gray-50"
                   >
@@ -344,6 +377,7 @@ export default function VendorProducts() {
                   </button>
                   <button
                     type="button"
+                    disabled={saving}
                     onClick={() => handleToggleActive(product)}
                     className="rounded-full border border-gray-300 bg-white px-3 py-2 text-xs font-medium text-gray-700 transition hover:bg-gray-50"
                   >
@@ -351,6 +385,7 @@ export default function VendorProducts() {
                   </button>
                   <button
                     type="button"
+                    disabled={saving}
                     onClick={() => handleDeleteProduct(product.id)}
                     aria-label="ลบสินค้า"
                     className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#EB1414] text-white shadow-sm transition hover:bg-red-700"
@@ -373,6 +408,13 @@ export default function VendorProducts() {
               </article>
             ))}
           </div>
+        )}
+        {(page > 1 || page < totalPages) && (
+          <nav aria-label="แบ่งหน้า" className="mt-5 flex gap-4">
+            <button type="button" className="underline" disabled={page <= 1 || isLoading} onClick={() => setPage(page - 1)}>ก่อนหน้า</button>
+            <span>หน้า {page}</span>
+            <button type="button" className="underline" disabled={page >= totalPages || isLoading} onClick={() => setPage(page + 1)}>ถัดไป</button>
+          </nav>
         )}
       </main>
     </SidebarLayout>

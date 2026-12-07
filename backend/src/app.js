@@ -1,3 +1,4 @@
+import { createNotificationsRouter } from './notifications/notifications.routes.js';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -7,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { AppError } from './utils/app-error.js';
 import { errorHandler } from './middleware/error-handler.js';
 import { createAuthRouter } from './auth/auth.routes.js';
-import { createOrganizerEventsRouter } from './events/organizer-events.routes.js';
+import { createOrganizerEventsRouter, createOrganizerProfileRouter } from './events/organizer-events.routes.js';
 import { createPublicEventsRouter } from './events/public-events.routes.js';
 import { createFavoritesRouter } from './favorites/favorites.routes.js';
 import { createTicketOrdersRouter,createMyTicketOrdersRouter  } from './ticket-orders/ticket-orders.routes.js';
@@ -20,13 +21,16 @@ import {
     createContractVendorApplicationsRouter,
     createMyVendorApplicationsRouter,
 } from './vendorApplication/vendor-applications.routes.js';
-import { createPaymentsRouter } from './payments/payments.routes.js';
+import { createPaymentsRouter, createPaymentsWebhook, createRefundReadRouter } from './payments/payments.routes.js';
+import { mountFrontend } from './operations/frontend-static.js';
 
 export function createApp({
     checkDatabase,
+    readiness,
     apiLimit = 300,
     frontendUrl = 'http://localhost:5173',
     isProduction = false,
+    frontendDirectory,
     authService,
     authConfig,
     organizerEventsService,
@@ -39,9 +43,16 @@ export function createApp({
     ticketOrdersService,
     ticketsService,
     paymentsService,
+    paymentEvents,
+    isHostedFinanceEnabled,
+    notificationsService,
 }) {
 
     const app = express();
+    const paymentSandboxEnabled = paymentsService?.sandboxEnabled === true && (!isProduction || Boolean(isHostedFinanceEnabled));
+    async function sandboxAvailable() {
+        return paymentSandboxEnabled && (!isHostedFinanceEnabled || await isHostedFinanceEnabled());
+    }
 
     app.use((req, res, next) => {                 //แต่ละ request จะได้ ID ใหม่ และส่งกลับทั้งใน header และใน JSON เมื่อเกิด error
         req.requestId = randomUUID();
@@ -53,6 +64,7 @@ export function createApp({
         contentSecurityPolicy: {
             directives: {
                 upgradeInsecureRequests: isProduction ? [] : null,
+                ...(frontendDirectory && { imgSrc: ["'self'", 'data:', 'https:'] }),
             },
         },
         strictTransportSecurity: isProduction ? undefined : false,
@@ -74,6 +86,8 @@ export function createApp({
     app.use('/api', rateLimit({         //เมื่อเรียกถี่เกินไป จะส่ง error ไปยัง handler กลาง แทนการตอบ JSON
         windowMs: 15 * 60 * 1000,
         limit: apiLimit,
+        skip: req => Boolean(frontendDirectory && readiness && ['GET', 'HEAD'].includes(req.method)
+            && req.path === '/health/ready'),
         standardHeaders: 'draft-8',
         legacyHeaders: false,
         handler: (req, res, next) => {
@@ -87,12 +101,11 @@ export function createApp({
         },
     }));
 
-    app.use(express.json({ limit: 64 * 1024 }));         //65,536 bytes หรือ 64 KiB ส่วน JSON เสียรูปแบบและ body เกินขนาดจะถูกแปลงเป็น 400 และ 413 ใน error handler ที่เราเพิ่มไว้
-    app.use(cookieParser());
-
-    app.get('/', (req, res) => {
-        res.send('EventHub Backend is running');
-    });
+    if (!frontendDirectory) {
+        app.get('/', (req, res) => {
+            res.send('EventHub Backend is running');
+        });
+    }
 
     app.get('/api/health', (req, res) => {
         res.json({
@@ -109,8 +122,8 @@ export function createApp({
                 status: 'ok',
                 database: 'connected',
             });
-        } catch (error) {
-            console.error('Database health check failed:', error);
+        } catch {
+            console.error('Database health check failed');
 
             res.status(503).json({
                 status: 'error',
@@ -118,6 +131,24 @@ export function createApp({
             });
         }
     });
+
+    if (readiness) {
+        app.get('/api/health/ready', async (req, res) => {
+            const state = await readiness.status();
+            res.setHeader('Cache-Control', 'no-store');
+            res.status(state.runtime === 'ready' ? 200 : 503).json(state);
+        });
+        app.use('/api', (req, res, next) => {
+            if (!readiness.acceptsBusinessTraffic()) {
+                return next(new AppError(503, 'SERVICE_NOT_READY', 'EventHub is temporarily unavailable'));
+            }
+            next();
+        });
+    }
+
+    if (paymentsService) app.post('/api/payments/webhook', ...createPaymentsWebhook(!isProduction && paymentSandboxEnabled ? paymentEvents : null));
+    app.use(express.json({ limit: 64 * 1024 }));         //65,536 bytes หรือ 64 KiB ส่วน JSON เสียรูปแบบและ body เกินขนาดจะถูกแปลงเป็น 400 และ 413 ใน error handler ที่เราเพิ่มไว้
+    app.use(cookieParser());
 
     //vendor profile service
     if (vendorProfilesService) {
@@ -162,6 +193,7 @@ export function createApp({
             createContractVendorApplicationsRouter({
                 authService,
                 vendorApplicationsService,
+                sandboxAvailable,
             }),
         );
 
@@ -170,6 +202,7 @@ export function createApp({
             createMyVendorApplicationsRouter({
                 authService,
                 vendorApplicationsService,
+                sandboxAvailable,
             }),
         );
     }
@@ -184,9 +217,10 @@ export function createApp({
             createPaymentsRouter({
                 authService,
                 paymentsService,
-                isProduction,
+                sandboxAvailable,
             }),
         );
+        if (paymentsService.getRefundById) app.use('/api/refunds', createRefundReadRouter({ authService, paymentsService }));
     }
 
     if (vendorCategoriesService) {
@@ -204,6 +238,10 @@ export function createApp({
 
     // Public Events
     if (publicEventsService) {
+        app.get('/api/event-categories', async (req, res) => {
+            res.json(await publicEventsService.listCategories());
+        });
+
         app.use('/api/events', createPublicEventsRouter({
             authService,
             publicEventsService,
@@ -241,6 +279,7 @@ export function createApp({
             createTicketOrdersRouter({
                 authService,
                 ticketOrdersService,
+                sandboxAvailable,
             }),
         );
 
@@ -253,6 +292,8 @@ export function createApp({
             }),
         );
     }
+
+    if (notificationsService) app.use('/api/me/notifications', createNotificationsRouter(authService, notificationsService));
 
     if (authService) {
         app.use('/api/auth', createAuthRouter({
@@ -273,6 +314,7 @@ export function createApp({
             authService,
             organizerEventsService,
         }));
+        app.use('/api/me/organizer-profile', createOrganizerProfileRouter({ authService, organizerEventsService }));
     }
 
     // My Tickets และ Ticket Detail
@@ -295,9 +337,7 @@ export function createApp({
         );
     }
 
-    
-
-    app.use((req, res, next) => {
+    const notFound = (req, res, next) => {
         next(
             new AppError(
                 404,
@@ -305,7 +345,13 @@ export function createApp({
                 'The requested endpoint does not exist',
             ),
         );
-    });
+    };
+
+    if (frontendDirectory) {
+        app.use('/api', notFound);
+        mountFrontend(app, frontendDirectory);
+    }
+    app.use(notFound);
 
     app.use(errorHandler);
 

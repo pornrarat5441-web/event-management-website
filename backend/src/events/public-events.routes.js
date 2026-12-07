@@ -105,7 +105,7 @@ export function createPublicEventsRouter({
             const result =
                 await publicEventsService.listEvents(
                     res.locals.filters,
-                    req.auth?.user.id,
+                    req.auth?.user,
                 );
 
             res.status(200).json(result);
@@ -129,6 +129,7 @@ export function createPublicEventsRouter({
             const result =
                 await publicEventsService.listTicketTypes(
                     input,
+                    req.auth?.user,
                 );
 
             res.status(200).json(result);
@@ -149,9 +150,17 @@ export function createPublicEventsRouter({
                 req.query,
             );
 
+            if (input.bookableForMe && !req.auth) {
+                throw new AppError(401, 'AUTH_REQUIRED', 'Authentication is required');
+            }
+            if (input.bookableForMe && req.auth.user.role !== 'VENDOR') {
+                throw new AppError(403, 'FORBIDDEN', 'Vendor role is required');
+            }
+
             const result =
                 await publicEventsService.listBooths(
                     input,
+                    req.auth?.user,
                 );
 
             res.status(200).json(result);

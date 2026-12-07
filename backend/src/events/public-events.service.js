@@ -1,14 +1,15 @@
 //ดึงข้อมูลอีเวนต์จากฐานข้อมูล กรองข้อมูลตามเงื่อนไข และจัดรูปแบบข้อมูลให้ตรงกับ API Contract
 // เงื่อนไขอีเวนต์ที่บุคคลทั่วไปสามารถมองเห็นได้
 import { createDetailMethods } from './public-event-detail.js';
+import { eventCategoriesForDiscovery } from './original-event-categories.js';
 import { listTicketTypes } from './public-ticket-types.js';
 import { listEventBooths } from './public-booths.js';
+import { findMalformedBoothIds, findUnsafeHoldIds, vendorBookableBooth, vendorBookingWindow, vendorCategoryMatch } from './vendor-booking-eligibility.js';
 const publicVisibility = {
     OR: [
         {
             status: {
                 in: [
-                    'VENDOR_OPEN',
                     'PUBLISHED',
                     'ONGOING',
                     'COMPLETED',
@@ -24,71 +25,15 @@ const publicVisibility = {
     ],
 };
 
-// ตรวจสอบว่างานนี้เปิดให้ Vendor คนนี้จองบูธได้หรือไม่
-function vendorBookingFilter(userId, now, availableBooth) {
-    return {
-        status: {
-            in: ['VENDOR_OPEN', 'PUBLISHED'],
-        },
+const vendorVisibility = { OR: [...publicVisibility.OR, { status: 'VENDOR_OPEN' }] };
 
-        start_at: {
-            gt: now,
-        },
-
-        AND: [
-            {
-                OR: [
-                    { booth_booking_start_at: null },
-                    { booth_booking_start_at: { lte: now } },
-                ],
-            },
-            {
-                OR: [
-                    { booth_booking_end_at: null },
-                    { booth_booking_end_at: { gte: now } },
-                ],
-            },
-        ],
-
-        // หมวดหมู่ร้านค้าต้องตรงกับหมวดที่งานเปิดรับอย่างน้อย 1 หมวด
-        event_allowed_vendor_categories_event_id_back: {
-            some: {
-                vendor_category_relation: {
-                    is: {
-                        vendor_profile_categories_vendor_category_id_back: {
-                            some: {
-                                vendor_profile_relation: {
-                                    is: {
-                                        user_id: BigInt(userId),
-                                    },
-                                },
-                            },
-                        },
-                    },
-                },
-            },
-        },
-
-        // ต้องมีบูธว่างที่มีราคามากกว่า 0
-        booths_event_id_back: {
-            some: {
-                ...availableBooth,
-
-                booth_type_relation: {
-                    is: {
-                        price: {
-                            gt: 0,
-                        },
-                    },
-                },
-            },
-        },
-    };
+function visibilityFor(user) {
+    return user?.role === 'VENDOR' ? vendorVisibility : publicVisibility;
 }
 
 // สร้างเงื่อนไขค้นหาจาก Query ที่ Frontend ส่งมา
-function buildWhere(query, userId, now, availableBooth) {
-    const conditions = [publicVisibility];
+function buildWhere(query, user, now, availableBooth) {
+    const conditions = [visibilityFor(user)];
 
     // กรองสถานะอีเวนต์
     if (query.status) {
@@ -164,10 +109,18 @@ function buildWhere(query, userId, now, availableBooth) {
         });
     }
 
+    if (query.endFrom) {
+        conditions.push({ end_at: { gte: new Date(query.endFrom) } });
+    }
+
     // แสดงเฉพาะงานที่ Vendor สามารถจองพื้นที่ได้
     if (query.bookableForMe) {
         conditions.push(
-            vendorBookingFilter(userId, now, availableBooth),
+            {
+                ...vendorBookingWindow(now),
+                ...vendorCategoryMatch(user.id),
+                booths_event_id_back: { some: availableBooth },
+            },
         );
     }
 
@@ -252,39 +205,21 @@ function toSummary(event) {
 
 export function createPublicEventsService({ prisma }) {
 
-    async function listEvents(query, userId) {
+    async function listEvents(query, user) {
         const { page, pageSize } = query;
 
         const now = new Date();
 
         // นับบูธ AVAILABLE และบูธที่หมดเวลาถือไว้เพื่อชำระเงิน
         // ตอนจองจริงต้องตรวจสอบสถานะอีกครั้งใน Transaction
-        const availableBooth = {
-            OR: [
-                {
-                    status: 'AVAILABLE',
-                },
-                {
-                    status: 'PAYMENT_HOLD',
-                    hold_expires_at: {
-                        lte: now,
-                    },
-                },
-            ],
-        };
-
-        const where = buildWhere(
-            query,
-            userId,
-            now,
-            availableBooth,
-        );
-
         const skip = (page - 1) * pageSize;
 
         // อ่านจำนวนทั้งหมดและรายการใน Transaction เดียวกัน
         return prisma.$transaction(async (tx) => {
-
+            const unusable = await findUnsafeHoldIds(tx);
+            if (user?.role === 'VENDOR') unusable.push(...await findMalformedBoothIds(tx));
+            const availableBooth = vendorBookableBooth(now, unusable, { paid: user?.role === 'VENDOR' });
+            const where = buildWhere(query, user, now, availableBooth);
             const totalItems = await tx.events.count({
                 where,
             });
@@ -323,28 +258,43 @@ export function createPublicEventsService({ prisma }) {
         });
     }
 
+    async function listCategories() {
+        const categories = await prisma.event_categories.findMany({
+            select: { id: true, name: true, icon: true },
+            orderBy: [{ name: 'asc' }, { id: 'asc' }],
+        });
+
+        const discovery = eventCategoriesForDiscovery(categories);
+        return {
+            data: discovery.map(category => ({ ...category, id: String(category.id) })),
+            meta: { total: discovery.length },
+        };
+    }
+
     return {
         listEvents,
+        listCategories,
 
         // ดึงประเภทตั๋วของอีเวนต์
-        listTicketTypes: (input) =>
+        listTicketTypes: (input, user) =>
             listTicketTypes(
                 prisma,
-                publicVisibility,
+                visibilityFor(user),
                 input,
             ),
 
         // ดึงรายการบูธของอีเวนต์
-        listBooths: (input) =>
+        listBooths: (input, user) =>
             listEventBooths({
                 prisma,
-                publicVisibility,
+                publicVisibility: visibilityFor(user),
+                vendorUserId: user?.role === 'VENDOR' ? user.id : undefined,
                 input,
             }),
 
         ...createDetailMethods({
             prisma,
-            publicVisibility,
+            visibilityFor,
             summarySelect,
             toSummary,
         }),
@@ -353,6 +303,7 @@ export function createPublicEventsService({ prisma }) {
 
 export {
     publicVisibility,
+    vendorVisibility,
     summarySelect,
     toSummary,
 };

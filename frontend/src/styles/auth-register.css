@@ -1,0 +1,191 @@
+
+/* Wide registration card */
+
+.eh-auth-card-wide {
+    max-width: 660px;
+}
+
+/* Form sections */
+
+.eh-auth-section {
+    margin: 0 0 24px;
+    min-width: 0;
+}
+
+.eh-auth-section + .eh-auth-section {
+    border-top: 1px solid var(--auth-border);
+    padding-top: 22px;
+}
+
+.eh-auth-section-title {
+    margin: 0 0 16px;
+    font-size: 1rem;
+    font-weight: 600;
+    color: var(--auth-primary);
+}
+
+/* Form grid */
+
+.eh-auth-field-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 16px;
+}
+
+.eh-auth-input-plain {
+    padding-left: 16px;
+}
+
+.eh-auth-input[aria-invalid='true'] {
+    border-color: #dc2626;
+}
+
+.eh-auth-field-hint {
+    font-size: 0.8125rem;
+    color: #b91c1c;
+    margin: -12px 0 16px;
+}
+
+/* Vendor categories */
+
+.eh-auth-category-fieldset {
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    margin: 0;
+}
+
+.eh-auth-category-help {
+    color: var(--auth-muted);
+    font-size: 0.8125rem;
+    margin: 0 0 12px;
+}
+
+.eh-auth-category-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+}
+
+.eh-auth-category-option {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+
+    min-width: 0;
+    min-height: 44px;
+    padding: 10px 12px;
+
+    border: 1px solid var(--auth-border);
+    border-radius: 12px;
+    background: #ffffff;
+
+    font-size: 0.875rem;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+
+.eh-auth-category-option.is-selected {
+    border-color: var(--auth-primary);
+    background: #eeedf8;
+    color: var(--auth-primary);
+}
+
+.eh-auth-category-option input {
+    flex: 0 0 auto;
+    width: 17px;
+    height: 17px;
+    accent-color: var(--auth-primary);
+}
+
+.eh-auth-category-option:focus-within {
+    outline: 2px solid var(--auth-primary);
+    outline-offset: 2px;
+}
+
+.eh-auth-category-option:has(input:disabled) {
+    opacity: 0.65;
+    cursor: not-allowed;
+}
+
+/* Switch account type */
+
+.eh-auth-role-switch {
+    margin-top: 20px;
+    padding: 16px;
+
+    border: 1px solid #e4e1f3;
+    border-radius: 16px;
+    background: #f1eff9;
+
+    text-align: center;
+}
+
+.eh-auth-role-switch p {
+    color: var(--auth-muted);
+    font-size: 0.875rem;
+    margin: 0 0 6px;
+}
+
+/* OTP input */
+
+.eh-auth-otp-input {
+    padding: 12px;
+    text-align: center;
+
+    font-size: clamp(1.2rem, 5vw, 1.6rem);
+    font-weight: 600;
+    letter-spacing: 0.42em;
+    font-variant-numeric: tabular-nums;
+}
+
+.eh-auth-otp-input::placeholder {
+    letter-spacing: 0.42em;
+}
+
+/* Resend OTP button */
+
+.eh-auth-secondary-button {
+    width: 100%;
+    min-height: 48px;
+    margin-top: 12px;
+
+    border: 1px solid var(--auth-border);
+    border-radius: 999px;
+    background: #ffffff;
+
+    color: var(--auth-primary);
+    font: inherit;
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.eh-auth-secondary-button:hover:not(:disabled) {
+    background: #eeedf8;
+    border-color: var(--auth-primary);
+}
+
+.eh-auth-secondary-button:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.eh-auth-resend-status {
+    margin-top: 14px;
+    margin-bottom: 0;
+}
+
+.eh-auth-verify-login {
+    margin-top: 22px;
+    display: block;
+    text-align: center;
+}
+
+/* Responsive */
+
+@media (max-width: 480px) {
+    .eh-auth-field-grid,
+    .eh-auth-category-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}

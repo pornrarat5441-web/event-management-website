@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-const idSchema = z.string()
+export const vendorProfileIdSchema = z.string()
     .regex(/^[1-9][0-9]{0,18}$/)
     .refine(
         (value) => (
@@ -21,6 +21,7 @@ const optionalNullableUrl = z.string()
     .trim()
     .max(2048)
     .url()
+    .startsWith('https://', { message: 'Image URL must use HTTPS' })
     .nullable()
     .optional()
     .or(z.literal('').transform(() => null));
@@ -43,7 +44,7 @@ export const updateMyVendorProfileSchema = z.strictObject({
     province: optionalNullableText(100),
     businessRegistrationNo: optionalNullableText(100),
     taxId: optionalNullableText(30),
-    categoryIds: z.array(idSchema).min(1).max(20).optional(),
+    categoryIds: z.array(vendorProfileIdSchema).min(1).max(20).optional(),
 }).refine(
     (data) => Object.keys(data).length > 0,
     { message: 'At least one field must be provided' },

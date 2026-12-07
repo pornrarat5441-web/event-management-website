@@ -5,7 +5,7 @@ version 1.0
 <!--
 Stack: HTML + JavaScript + Tailwind + Vite → Node.js + Express → Prisma → PostgreSQL
 ไม่มี ADMIN role/API ในเว็บหลัก; Organizer และ Event ถูก provision จาก back-office
-Organizer account ที่ระบบเตรียมให้เป็น ACTIVE, ไม่ทำ OTP registration และ contract ล่าสุดถือว่า must_change_password = false
+Organizer ที่ระบบเตรียมให้เป็น ACTIVE ใช้ Login/Recovery เดิม ตาม C04. Prisma ไม่มี must_change_password และไม่ต้องเพิ่ม field นี้
 Auth: access JWT อายุประมาณ 15 นาทีอยู่ใน frontend memory; refresh token เป็น opaque token ใน HttpOnly cookie, มี rotation/session storage
 API base คือ /api, JSON ใช้ camelCase, DB ใช้ snake_case, path ใช้ kebab-case
 ID แบบ bigint ส่งผ่าน API เป็น decimal string
@@ -254,7 +254,7 @@ Request ใช้ข้อมูลบัญชีเหมือน Visitor แ
 Organizer: ทีม EventHub เตรียมให้
 - ไม่มี POST /api/admin/organizers ในเว็บหลัก
 - ทีมเตรียม users role ORGANIZER, accountStatus ACTIVE และ organizer_profiles
-- ไม่ใช้ OTP สมัคร และไม่บังคับเปลี่ยนรหัสผ่านครั้งแรก; ถ้ายังมี must_change_password ใน Database ให้เป็น false
+- บัญชี Organizer ที่ provision ใช้รหัสผ่านจาก back-office และเข้าสู่ระบบได้โดยไม่ผ่าน OTP registration หรือขั้นเปลี่ยนรหัสผ่านครั้งแรก (C04)
 - Organizer ใช้ Login/Logout/Forgot Password เหมือนบัญชีอื่นได้
 
 # Verify email
@@ -311,6 +311,7 @@ Success 200:
 
 # Get Current User
 GET /api/auth/me
+- Visitor Profile M2 ใช้ข้อมูลบัญชีจาก endpoint นี้แบบอ่านอย่างเดียว; contract ยังไม่มี approved Visitor profile mutation
 Authentication: ต้อง Login ทุก role ที่ ACTIVE
 - Success 200: data: User ตาม Login
 - Errors: error กลาง Authentication
@@ -341,9 +342,9 @@ Authentication: Not required
 - ส่งลิงก์ตั้งรหัสผ่านใหม่ทางอีเมล token เป็นค่าสุ่ม อายุ 15 นาที ใช้ได้ครั้งเดียว เก็บ hash ใน password_reset_tokens
 - ลิงก์หน้า frontend ใส่ token ใน URL fragment แล้ว frontend อ่านส่งผ่าน body ของ reset-password; ไม่ log token และล้างจาก address bar หลังอ่าน
 - ออก token ใหม่ให้ยกเลิก token เก่าของบัญชีนั้น
-- Success 202: data: { message: "If the account is eligible, a reset link will be sent." }
+- Success 200: { "data": { "message": "If the account is eligible, a password reset email will be sent." } }
 - ไม่พบ email/บัญชีใช้ไม่ได้ก็ตอบข้อความเดียวกัน; ไม่เปิดใช้งานบัญชีที่ถูกระงับ
-- จำกัด 3 ครั้ง/ชั่วโมง/email และ 20 ครั้ง/ชั่วโมง/IP; errors 422 VALIDATION_ERROR, 429 RATE_LIMITED
+- จำกัดการออกลิงก์ต่อบัญชีที่ 1 ชุดต่อนาทีและ 5 ชุดต่อชั่วโมง โดยตอบข้อความเดิมเมื่อถึงเพดาน. Route จำกัด 30 คำขอต่อชั่วโมงต่อ IP. ข้อผิดพลาด 403 INVALID_ORIGIN, 422 VALIDATION_ERROR, 429 RATE_LIMITED.
 
 # Reset password
 POST /api/auth/reset-password
@@ -352,21 +353,21 @@ Authentication: ใช้ reset token ใน body
 - password ใช้กติกาเดียวกับ Register
 - สำเร็จแล้วทำ token เป็น used และยกเลิก session ทั้งหมดของบัญชี ต้อง Login ใหม่
 - ไม่เปลี่ยน accountStatus และไม่ถือว่าได้ยืนยัน OTP สมัคร
-- Success 204
-- Errors: 422 RESET_TOKEN_INVALID สำหรับ token ไม่มี/หมดอายุ/ใช้แล้ว, 422 VALIDATION_ERROR
+- Success 200: { "data": { "message": "Password has been reset. Please log in again." } }
+- Errors: 400 RESET_TOKEN_INVALID สำหรับ token ที่มีรูปแบบถูกต้องแต่ไม่พบ หมดอายุ ใช้แล้ว หรือถูกยกเลิก. 403 INVALID_ORIGIN, 422 VALIDATION_ERROR สำหรับ body ผิดรูปแบบ, 429 RATE_LIMITED (30 ครั้งต่อ 15 นาทีต่อ IP).
 
 ## Notifications
 ใช้กับทุก role ที่ ACTIVE; Backend สร้างแจ้งเตือนจากเหตุการณ์ของระบบ ไม่มี POST /notifications ให้หน้าเว็บสร้างเอง
 GET /api/me/notifications
 - Query เพิ่ม: isRead=true|false optional
-- Success 200: data: Notification[] พร้อม meta
+- Success 200: data: Notification[] พร้อม meta.page, pageSize, totalItems, totalPages และ unreadCount จากบัญชีทั้งหมด. private no-store.
 - Notification มี id, type, title, message, relatedEventId, relatedVendorApplicationId, relatedTicketOrderId, relatedPaymentId, relatedRefundId, relatedPayoutId, isRead, readAt, createdAt
 - related IDs และ readAt nullable; type ใช้ SYSTEM, ACCOUNT, EVENT, VENDOR_APPLICATION, PAYMENT, REFUND, TICKET, PAYOUT
 PATCH /api/me/notifications/{notificationId}
 { "isRead": true }
 - รองรับเฉพาะ true เพื่อทำเครื่องหมายอ่าน; readAt ใช้เวลา server ครั้งแรก
 - Success 200: data: Notification; เรียกซ้ำไม่สร้างเวลาอ่านใหม่
-- Errors: 404 NOTIFICATION_NOT_FOUND
+- Errors: 404 NOTIFICATION_NOT_FOUND สำหรับ ID ที่ไม่อยู่ในบัญชีนี้ และ 422 VALIDATION_ERROR สำหรับ ID/body ผิดรูปแบบ. private no-store.
 
 ## Events
 # Get events
@@ -378,8 +379,15 @@ Query optional:
 - province: ชื่อจังหวัด
 - status: VENDOR_OPEN, PUBLISHED, ONGOING, COMPLETED หรือ CANCELLED ค่าเดียว
 - startFrom, startTo: ISO 8601 กรอง startAt แบบรวมขอบเขต; startFrom ต้องไม่เกิน startTo
-- bookableForMe=true|false: default false; true ใช้ได้เฉพาะ VENDOR ที่ ACTIVE กรองงานที่ category ตรง ยังอยู่ในช่วงจอง และมีบูธ AVAILABLE จริง
-- Public ไม่เห็น DRAFT; CANCELLED เห็นได้เฉพาะงานที่เคยเผยแพร่แล้ว
+- endFrom: ISO 8601 กรอง endAt แบบรวมขอบเขต ใช้แสดงงาน PUBLISHED ที่ยังไม่จบบน Home
+- bookableForMe=true|false: default false; true ใช้ได้กับ ACTIVE VENDOR ที่มีโปรไฟล์. กรอง C03 ก่อนนับและแบ่งหน้า: VENDOR_OPEN หรือ PUBLISHED, ก่อนเริ่มงาน, bookingStartAt ≤ now < bookingEndAt (null คือไม่มีขอบนั้น), exact ID ของหมวด ACTIVE ที่อยู่ใน allowlist และมีบูธราคามากกว่าศูนย์ที่จองได้. Allowlist ว่างไม่ให้สิทธิ์
+- Visibility (C02) ใช้ก่อนนับและแบ่งหน้า รวม list, detail, ticket types และ booths
+  - PUBLISHED, ONGOING และ COMPLETED เป็น public
+  - CANCELLED เป็น public เมื่อ published_at มีค่า
+  - VENDOR_OPEN เพิ่มเฉพาะเมื่อส่ง bearer ของ ACTIVE VENDOR ที่ผ่านการยืนยัน
+  - DRAFT และ CANCELLED ที่ไม่มี published_at อ่านได้จาก Organizer management ของเจ้าของงานเท่านั้น; เจ้าของใช้ management เพื่ออ่าน VENDOR_OPEN ได้ด้วย
+- เมื่อส่ง bearer ที่ตรวจไม่ผ่านให้คืน error การยืนยันตัวตนหรือสิทธิ์; การมองเห็นไม่รับประกันสิทธิ์ซื้อหรือจอง
+- รายการและรายละเอียดที่ใช้สิทธิ์ตาม role ตอบ Cache-Control: no-store
 - Default เรียง startAt ใกล้ก่อน แล้ว id น้อยก่อน
 - Success 200: data: EventSummary[] พร้อม meta
 - ค้นแล้วไม่มีงาน → 200 พร้อม data: [] ไม่ใช่ 404
@@ -421,7 +429,7 @@ organizer	{ id, organizationName, organizationDescription, logoUrl, websiteUrl, 
 publishedAt	datetime หรือ null
 createdAt, updatedAt	datetime
 - coverImageUrl = รูปปกงาน; floorPlanImageUrl = รูปแผนผัง; images = รูปบรรยากาศ/รูปเพิ่มเติมจาก event_images คนละหน้าที่กัน
-- Errors: 401 เมื่อส่ง token ที่ใช้ไม่ได้; 422 VALIDATION_ERROR เมื่อ eventId ไม่ถูกต้อง; 404 EVENT_NOT_FOUND รวม DRAFT และ CANCELLED ที่ไม่เคยเผยแพร่
+- Errors: 401 เมื่อส่ง token ที่ใช้ไม่ได้; 403 เมื่อบัญชีไม่ ACTIVE; 422 VALIDATION_ERROR เมื่อ eventId ไม่ถูกต้อง; 404 EVENT_NOT_FOUND เมื่อไม่พบหรือ role ไม่มีสิทธิ์เห็นตาม C02
 
 # Get event detail by slug
 GET /api/events/by-slug/{slug}
@@ -453,25 +461,38 @@ shops:
 - products แสดงเฉพาะสินค้าของร้านค้าที่ is_active = true
 - shopDescription, logoUrl, imageUrl และ price nullable
 - price เป็น number (THB); null = สอบถามราคาที่ร้าน
-- ไม่มีร้านค้าที่ได้รับการยืนยัน → shops: []
+- shops แสดงแยกตาม CONFIRMED application/booth ของร้าน ACTIVE ในงาน public. VENDOR_OPEN และงานที่ไม่มีร้านตามเงื่อนไขคืน shops: []
 - ร้านค้าไม่มีสินค้าที่เปิดแสดง → products: []
 - ไม่ส่งข้อมูลบัญชีผู้ใช้ ข้อมูลการชำระเงิน หรือข้อมูลภายในของร้านค้า
-- Errors: 401 เมื่อส่ง token ที่ใช้ไม่ได้; 422 VALIDATION_ERROR เมื่อ slug ไม่ถูกต้อง; 404 EVENT_NOT_FOUND รวม DRAFT และ CANCELLED ที่ไม่เคยเผยแพร่
+- Errors: 401 เมื่อส่ง token ที่ใช้ไม่ได้; 403 เมื่อบัญชีไม่ ACTIVE; 422 VALIDATION_ERROR เมื่อ slug ไม่ถูกต้อง; 404 EVENT_NOT_FOUND เมื่อไม่พบหรือ role ไม่มีสิทธิ์เห็นตาม C02
 
 # Organizer view
 GET /api/organizer/events
 - Authentication: ORGANIZER
-- Query optional: status ตาม enum ของ events; q ค้นชื่อสูงสุด 100 ตัวอักษร
-- Success 200: data: EventSummary[] เฉพาะงานตัวเอง รวม DRAFT; เรียงเหมือน Public
+- Query optional: page, limit, status (ค่าเดียวหรือคั่นด้วย comma), q (ชื่อ/สถานที่ ≤100), upcoming=true. ปกติเรียง createdAt และ id จากใหม่ไปเก่า; upcoming เรียงตาม startAt/id จากน้อยไปมากและกรองงานที่จะเริ่มในอนาคต ยกเว้น CANCELLED/COMPLETED
+- Success 200: { data, pagination: { page, limit, hasNextPage } } เฉพาะงานตนเอง รวม DRAFT
 GET /api/organizer/events/{eventId}
 - Authentication: ORGANIZER เจ้าของงาน
-- Success 200: data: EventDetail รวมงานที่ยัง DRAFT
+- Success 200: data: OrganizerEvent รวมงาน DRAFT, organizerProfileId, images, categories, floor plan, ช่องเวลาจอง/ขาย และ publishedAt
 - Errors: 404 EVENT_NOT_FOUND
+
+# Organizer profile
+GET /api/me/organizer-profile
+- ACTIVE ORGANIZER, scope จาก authenticated user. ส่งชื่อองค์กร คำอธิบาย โลโก้ เว็บไซต์ และข้อมูลติดต่อของโปรไฟล์
+- 404 ORGANIZER_PROFILE_NOT_FOUND เมื่อยังไม่มีโปรไฟล์. ข้อมูลบัญชีรับเงินเป็น scope ของ M6
+
+# Dedicated Organizer publication (C04/C18)
+POST /api/organizer/events/{eventId}/publish
+- ACTIVE ORGANIZER เจ้าของ event; Idempotency-Key (UUID), JSON body {} เท่านั้น
+- DRAFT หรือ VENDOR_OPEN → PUBLISHED เมื่อข้อมูลบังคับ เวลา และโครงสร้าง inventory ถูกต้อง. การเผยแพร่ไม่เปลี่ยนเวลาเปิดรับ Vendor
+- 200 { data: OrganizerEvent }. การส่ง key เดิม replay ผลเดิม. คำขอใหม่สำหรับ PUBLISHED ตอบ 200 พร้อม publishedAt เดิม
+- 400 VALIDATION_ERROR สำหรับ event ID ผิดรูปแบบ, 404 EVENT_NOT_FOUND เมื่อไม่พบหรือไม่ใช่เจ้าของ, 409 INVALID_STATE สำหรับสถานะอื่น, 409 REQUEST_IN_PROGRESS เมื่อ key เดิมยังประมวลผล, 422 EVENT_NOT_READY สำหรับข้อมูล/เวลาไม่พร้อม. Body/key ไม่ถูกต้องตอบ 422, media type ไม่ถูกต้องตอบ 415
+- การเตรียม Event/Inventory เป็นหน้าที่ back-office. Public Organizer API รองรับ read และ dedicated publication ตามมติ C18
 
 # Get categories
 GET /api/event-categories
 - Authentication: Public
-- Success 200: data เป็นรายการ { id, name, icon } พร้อม meta; icon nullable; เรียง name แล้ว id
+- Success 200: data เป็นรายการ { id, name, icon } จาก event_categories พร้อม meta { total }; id เป็น string, icon nullable; เรียง name แล้ว id; ID แยกจาก vendor_categories
 GET /api/vendor-categories
 - Authentication: Public
 - แสดงเฉพาะ active เพื่อใช้สมัคร Vendor; เรียง name แล้ว id
@@ -483,15 +504,16 @@ GET /api/organizer/events/{eventId}/booths
 Authentication: ต้องเข้าสู่ระบบด้วยบัญชี ORGANIZER เจ้าของอีเวนต์
 - ใช้ดูรายการบูธและสถานะการจองของงานตนเอง รวมถึงงานที่ยังเป็น DRAFT
 - Query optional: status, zoneId, boothTypeId; status ใช้ enum ของบูธด้านล่าง
-- Success 200: data: OrganizerBooth[] พร้อม meta
-- Errors: 404 EVENT_NOT_FOUND
+- Success 200: { data: OrganizerBooth[], zones, boothTypes, meta }; zone/type filter ต้องมาจากงานเดียวกัน
+- Errors: 404 EVENT_NOT_FOUND; 422 VALIDATION_ERROR เมื่อ filter ผิด
 
 # Get booths information
 GET /api/events/{eventId}/booths
-Authentication: Public
+Authentication: Public; VENDOR_OPEN ใช้ bearer ของ ACTIVE VENDOR ตาม C02
+- Event ที่ไม่พบหรือมองไม่เห็นตอบ 404 EVENT_NOT_FOUND
 - ใช้แสดงรายการบูธของอีเวนต์ เพื่อให้ Vendor ดูราคาและสถานะก่อนเลือกบูธจากรายการ
-- Query optional: status, zoneId, boothTypeId
-- เรียง boothCode แล้ว id; ใช้รูปแบบเดียวกันทั้ง Public และ Organizer
+- Query optional: status, zoneId, boothTypeId, page, pageSize. ACTIVE Vendor ใช้ bookableForMe=true เพื่อกรองเฉพาะบูธที่ผ่าน C03 ก่อนแบ่งหน้า; เมื่อใช้ bearer ของ Vendor ส่ง zones, vendorBooking.blockedBy และ canBook ของแต่ละบูธด้วย
+- เรียง boothCode แล้ว id; pagination ใช้ meta
 - Success 200: data: Booth[] พร้อม meta
 - Errors: 404 EVENT_NOT_FOUND; filter ของอีกงานหรือไม่ถูกต้อง → 422 VALIDATION_ERROR
 Booth:
@@ -516,7 +538,7 @@ Booth:
 - vendor แสดงเฉพาะเมื่ออนุมัติ CONFIRMED แล้ว เป็น { id, shopName, logoUrl }; logoUrl nullable
 - ไม่เอาชื่อร้านไปเขียนทับ boothName เจ้าของบูธดูจาก application ที่ CONFIRMED
 - Public ไม่คืน heldByApplicationId, ข้อมูลผู้กำลังจอง หรือข้อมูลส่วนตัวของร้านที่ยังไม่ผ่านอนุมัติ
-- OrganizerBooth มี field ของ Booth และเพิ่ม currentApplicationId, holdExpiresAt ทั้งคู่ nullable; currentApplicationId คือใบสมัครที่กำลังผูกบูธอยู่ ไม่ใช่ใบสมัครเก่าที่จบไปแล้ว
+- OrganizerBooth เพิ่ม storedStatus, currentApplicationId และ holdExpiresAt. currentApplicationId เป็นใบสมัครที่ผูกกับบูธและงานเดียวกัน. สถานะที่ฉายจากเวลาถือสิทธิ์หมดไม่ได้บันทึกลง DB จาก GET
 
 # Get floor plan
 GET /api/events/{eventId}
@@ -557,11 +579,12 @@ Request:
 - Event ต้องเป็น VENDOR_OPEN หรือ PUBLISHED และอยู่ในช่วงเปิดจอง; ถ้าขอบเวลาฝั่งใดเป็น null ให้ใช้ไม่มีข้อจำกัดฝั่งนั้น แต่ต้องก่อน startAt ของงาน
 - บูธต้องเป็นของ eventId นี้, AVAILABLE จริง และราคา > 0
 - Category ของ Vendor ต้องตรงอย่างน้อย 1 ID ที่งานเปิดรับ; ถ้างานไม่กำหนด category ที่รับเลยให้จองไม่ได้
-- Backend กันบูธ PAYMENT_HOLD และสร้าง application PENDING_PAYMENT พร้อมกัน
+- Backend สร้าง application PENDING_PAYMENT พร้อม immutable amount/deadline และจับคู่ hold ของบูธใน transaction เดียว. Vendor จองบูธอื่นได้ และจองบูธเดิมใหม่ได้หลัง release ที่ปลอดภัยตาม C11/D03
+- D01 ใช้เวลา server หลังได้ locks และตั้ง deadline เป็นค่าต่ำสุดของเวลาสร้าง +15 นาที เวลาปิดจอง Vendor และเวลาเริ่มอีเวนต์. คำขอ replay คืนผลเดิม ให้ Client อ่านรายละเอียดล่าสุดผ่าน GET
 - Success 201: data: Application; Location /api/vendor-applications/{id}
 - Errors: 404 EVENT_NOT_FOUND, 404 BOOTH_NOT_FOUND, 403 VENDOR_CATEGORY_NOT_ALLOWED, 409 BOOKING_NOT_OPEN, 409 BOOTH_UNAVAILABLE
 3. ทำการจ่ายเงินไปก่อน
-POST /api/payments ส่ง vendorApplicationId ตามหมวด Payments
+เมื่อผ่าน M5 ให้ POST /api/payments พร้อม vendorApplicationId ตามหมวด Payments. ระหว่าง M4 endpoint ตอบ 503
 - Backend เป็นคนสร้าง/อัปเดตข้อมูลชำระเงิน และสร้าง notifications เมื่อมีผลที่ยืนยันแล้ว
 - ไม่ให้หน้าเว็บเรียก POST notifications หรือ POST payout_items
 - payout_items สร้างตอนทำ settlement ไม่ใช่ทุกครั้งที่ขอ QR
@@ -578,8 +601,13 @@ Application:
   "applicationMessage": "ร้านขายกาแฟและเครื่องดื่ม",
   "rejectionReason": null,
   "paymentDueAt": "2027-03-01T03:15:00Z",
+  "reservationExpiresAt": "2027-03-01T03:15:00Z",
+  "storedStatus": "PENDING_PAYMENT",
+  "canCancel": true,
   "paymentId": null,
+  "paymentStatus": null,
   "refundId": null,
+  "refundStatus": null,
   "createdAt": "2027-03-01T03:00:00Z",
   "paidAt": null,
   "reviewedAt": null,
@@ -588,18 +616,19 @@ Application:
   "cancelledAt": null,
   "updatedAt": "2027-03-01T03:00:00Z"
 }
-- amount อ่านจากราคาบูธที่ห้ามแก้หลังเปิดจอง ไม่รับ amount หรือ quotedAmount จากหน้าเว็บ
+- amount เป็น number (THB) จาก Decimal snapshot ที่จัดเก็บตอนจอง. Historical snapshot ที่ไม่ทราบคืน null และไม่มีการแทนด้วยราคาบูธปัจจุบัน. Request ไม่รับราคา ยอดชำระ หรือ deadline จากหน้าเว็บ
 - applicationMessage, rejectionReason, paymentDueAt, paymentId, refundId และเวลาอื่นนอกจาก createdAt/updatedAt nullable
-- paymentDueAt ใน Response เป็นข้อมูลคำนวณ: ตอน PENDING_PAYMENT อ่านจาก holdExpiresAt ของบูธที่ยังถือโดย application นี้ หลังจบ hold คืน null ไม่ต้องเพิ่ม column เพียงเพื่อ Response นี้
+- paymentDueAt มีค่าเมื่อ hold ยังมีผลและตรงกับ application ตาม D03. reservationExpiresAt เก็บเวลาเดิมสำหรับการจองใหม่ทุกใบและยังคืนหลังยกเลิก/หมดเวลา. Legacy ที่ขาด snapshot deadline ใช้ hold ที่ตรวจยืนยันได้เท่านั้น. status แสดงผลตาม effective expiry ขณะที่ storedStatus เป็นค่าจริงใน DB. GET ไม่ทำ write
 - paymentId ใช้รายการ PAID ถ้ามี มิฉะนั้นใช้รายการ PENDING หรือรายการล่าสุด; refundId ใช้รายการคืนเงินของ payment นั้น ถ้ามี
-- Application สำหรับ Vendor ไม่คืน organizerNote; OrganizerApplication เพิ่ม organizerNote แบบ string/null
+- Application เพิ่ม event summary, boothName, canCancel, paymentStatus และ refundStatus ของ attempt ที่เลือก. ระบบคืน attempt ที่ผูกกับผู้จ่ายเจ้าของใบสมัครเท่านั้น และปิดการยกเลิกเมื่อมีหลักฐานขัดแย้ง. OrganizerApplication เพิ่ม organizerNote แบบ nullable เฉพาะ Organizer เจ้าของงาน
 - สถานะ: PENDING_PAYMENT, PAYMENT_EXPIRED, PAID_PENDING_REVIEW, CONFIRMED, REJECTED, CANCELLED
 
 # Get my applications
 GET /api/me/vendor-applications
 - Authentication: VENDOR
-- Query optional: eventId, status
-- Success 200: data: Application[] พร้อม meta เฉพาะร้านของตัวเอง
+- Query optional: page, pageSize, eventId, status. กรองก่อนนับและแบ่งหน้า เรียง createdAt/id จากใหม่ไปเก่า
+- Success 200: data: Application[] พร้อม meta เฉพาะร้านของตัวเอง. Private response ใช้ no-store
+- GET /api/vendor/applications เป็น compatibility route เจ้าของใบสมัคร พร้อม Deprecation และ Link ไป canonical list. คง raw array และ nested fields เดิม. booth.price เป็น string เมื่อทราบ snapshot และเป็น null เมื่อไม่ทราบ. Runtime React ใช้ canonical routes
 GET /api/vendor-applications/{applicationId}
 - Authentication: VENDOR เจ้าของใบสมัคร หรือ ORGANIZER เจ้าของอีเวนต์
 - Success 200: data: Application สำหรับ Vendor หรือ data: OrganizerApplication สำหรับ Organizer
@@ -610,12 +639,12 @@ POST /api/vendor-applications/{applicationId}/cancel
 Authentication: VENDOR เจ้าของใบสมัคร; ส่ง Idempotency-Key
 Body: {}
 - ยกเลิกได้เฉพาะ PENDING_PAYMENT ที่ยังไม่หมดอายุและยังไม่ได้จ่าย
-- Backend เปลี่ยนเป็น CANCELLED, ยกเลิกช่องทางจ่ายที่ยังค้าง และคืนบูธเป็น AVAILABLE
+- Backend เปลี่ยน application และ pending Payment attempts ที่ปลอดภัยเป็น CANCELLED พร้อมคืนเฉพาะบูธ PAYMENT_HOLD ที่มี event, booth, current application และ deadline ตรงกัน. การทำซ้ำรักษา hold ใหม่
 - การจ่ายกับยกเลิกที่เกิดพร้อมกันต้องตัดสินใน Backend ถ้าเงินเข้าไปแล้วห้ามคืนบูธด้วยการยกเลิกก่อนจ่าย
 - Success 200: data: Application; ถ้ายกเลิกไปแล้วตอบข้อมูลเดิมได้
 - Errors: 404 APPLICATION_NOT_FOUND, 409 INVALID_STATE, 409 RESERVATION_EXPIRED
 
-# List applications for Organizer to approve or reject
+# Organizer application list (M3 read, M6 review)
 GET /api/organizer/events/{eventId}/vendor-applications
 - Authentication: ORGANIZER เจ้าของงาน
 - Query optional: status; ไม่ส่ง = ทุกสถานะ; หน้าอนุมัติใช้ status=PAID_PENDING_REVIEW
@@ -630,7 +659,7 @@ Authentication: ORGANIZER เจ้าของงาน; ส่ง Idempotency-
   "rejectionReason": "ประเภทสินค้าที่นำมาไม่ตรงกับรายละเอียดที่งานรับ"
 }
 - rejectionReason ต้องมีข้อความ 1–1,000 ตัวอักษร
-- ทำได้เมื่อ application เป็น PAID_PENDING_REVIEW และมี payment PAID ที่ตรวจแล้ว
+- ทำได้เมื่อ application เป็น PAID_PENDING_REVIEW มีหลักฐาน THB capture ที่ให้สิทธิ์จริง, payment/payer/ใบสมัครตรงกัน และบูธ RESERVED_PENDING_REVIEW ยังผูก exact application
 - Backend เปลี่ยน application เป็น REJECTED บันทึก rejectionReason/reviewedAt/rejectedAt และเปลี่ยนบูธเป็น REFUND_HOLD ใน transaction เดียวกัน
 2. แจ้งเตือนการ reject ที่ notifications
    - Backend สร้างแจ้งเตือนให้ Vendor พร้อมเหตุผล ไม่ต้องให้หน้าเว็บ POST notifications
@@ -650,7 +679,7 @@ POST /api/vendor-applications/{applicationId}/approve
 Authentication: ORGANIZER เจ้าของงาน; ส่ง Idempotency-Key
 Body: {}
 2. Backend อัปเดตใบสมัครและเจ้าของบูธ
-   - ทำได้เมื่อ application เป็น PAID_PENDING_REVIEW และมี payment PAID ที่ตรวจแล้ว
+   - ทำได้เมื่อ application เป็น PAID_PENDING_REVIEW มีหลักฐาน THB capture ที่ให้สิทธิ์จริง, payment/payer/ใบสมัครตรงกัน และบูธ RESERVED_PENDING_REVIEW ยังผูก exact application
    - เปลี่ยน application เป็น CONFIRMED บันทึก reviewedAt/approvedAt และบูธเป็น RESERVED ใน transaction เดียวกัน
    - เจ้าของบูธอ้างจาก application ที่ CONFIRMED ไม่ให้หน้าเว็บ PATCH booths เอง
 3. Backend สร้างแจ้งเตือนว่า approve ให้ Vendor
@@ -700,7 +729,7 @@ Authentication: VENDOR
 - แก้ได้เฉพาะ shopName, shopDescription, logoUrl, coverImageUrl, contactEmail, contactPhone, addressLine, province, businessRegistrationNo, taxId, categoryIds
 - shopName 1–200 ตัวอักษร; businessRegistrationNo ≤100, taxId ≤30, province ≤100; description/addressLine ≤5,000
 - field อื่นใช้กติกา General Rules; ล้างค่าได้ยกเว้น shopName และ categoryIds
-- categoryIds ใช้กติกา Register; เปลี่ยนชุดทั้งหมดเมื่อส่งมา
+- categoryIds เมื่อส่งจะเปลี่ยนชุดพร้อมกันใน transaction ใช้ 1–20 ID ที่ active และไม่ซ้ำ. เลือก top-level ใหม่ได้ตาม Register, หมวดย่อยที่ผูกไว้ก่อนแล้วเก็บต่อได้ขณะที่หมวดยัง active
 - Backend ตรวจ category eligibility ใหม่ทุกครั้งที่สร้างใบสมัคร; การแก้ profile ไม่แก้ eventId/boothId/status ของใบสมัครเดิม และไม่ทำให้ใบสมัครเดิมได้รับอนุมัติอัตโนมัติ
 - Success 200: data: VendorProfile
 - Errors: 422 VALIDATION_ERROR
@@ -709,6 +738,7 @@ Authentication: VENDOR
 GET /api/vendors/{vendorProfileId}/products
 - Authentication: Public
 - Vendor ต้องมองเห็นแบบ Public ตามกติกา Vendor profile
+- Query optional: page, pageSize; เรียง createdAt/id จากใหม่ไปเก่า
 - Success 200: data: Product[] พร้อม meta แสดงเฉพาะ isActive=true
 - Errors: 404 VENDOR_NOT_FOUND
 GET /api/me/vendor-products
@@ -773,8 +803,8 @@ Ticket Types
 
 # Get ticket types สำหรับการเลือกประเภทตั๋วของ Visitor
 GET /api/events/{eventId}/ticket-types
-Authentication: Public
-- Event ต้องมองเห็นแบบ Public
+Authentication: Public; VENDOR_OPEN ใช้ bearer ของ ACTIVE VENDOR ตาม C02
+- Event ต้องมองเห็นได้ตาม C02 และ canBook จะเป็น false นอกสถานะ PUBLISHED
 - ไม่แสดงประเภท DRAFT
 - เรียง price น้อยก่อน แล้ว id น้อยก่อน
 - Success 200: data: TicketType[] พร้อม meta
@@ -799,12 +829,12 @@ TicketType:
 }
 - description, saleStartAt, saleEndAt nullable; eventAvailableQuantity nullable ถ้า event ไม่กำหนด maxAttendees
 - confirmedQuantity = ผลรวม quantity ของ items ที่ order เป็น CONFIRMED รวมตั๋วฟรีและเสียเงิน ตั๋ว USED ยังนับเพราะ order ยัง CONFIRMED
-- pendingQuantity = ผลรวม quantity ของ items ที่ order PENDING_PAYMENT และ paymentDueAt ยังไม่ถึง
+- pendingQuantity นับ PENDING_PAYMENT ที่ deadline ยังไม่ถึง. Legacy ที่มีหลักฐานจ่ายหรือออกบัตรขัดแย้งยังกันจำนวนตามรายการเดิมเพื่อ fail closed จนตรวจสอบได้
 - availableQuantity = max(0, quantityTotal − confirmedQuantity − pendingQuantity) ของประเภทนี้
 - eventAvailableQuantity คำนวณแบบเดียวกันข้ามทุกประเภท โดยใช้ maxAttendees แทน quantityTotal
 - จำนวนที่จองได้จริงต้องไม่เกินทั้ง availableQuantity และ eventAvailableQuantity ถ้ามีเพดานรวม
 - ตัวอย่างมีทั้งหมด 100 ใบ ยืนยันแล้ว 60 ใบ และกำลังรอจ่าย 5 ใบ จึงยังจองได้ 35 ใบ; เมื่อ 5 ใบจ่ายสำเร็จ ย้ายจาก pending ไป confirmed จำนวนว่างไม่ลดซ้ำ
-- status ใช้ DRAFT, ON_SALE, SOLD_OUT, CLOSED; Response ให้ SOLD_OUT เมื่อจำนวนว่างที่ใช้จองได้เป็น 0 ในช่วงขาย และกลับ ON_SALE ได้เมื่อ hold หมดอายุ ทั้งนี้ไม่เปิด CLOSED/DRAFT อัตโนมัติ
+- status ใช้ DRAFT, ON_SALE, SOLD_OUT, CLOSED; สถานะ SOLD_OUT ที่บันทึกไว้จะคงอยู่. ประเภท ON_SALE อาจแสดง SOLD_OUT ชั่วคราวเมื่อเต็ม และแสดง ON_SALE เมื่อมีที่ว่างอีกครั้ง โดยไม่เปลี่ยนสถานะที่บันทึกหรือ quantityTotal (C08)
 - canBook ใน Public หมายถึงงาน/ประเภท/เวลา/จำนวนพร้อมให้จอง ไม่ใช่ผลตรวจสิทธิ์ส่วนบุคคล
 - canBook=true เมื่อ event PUBLISHED, อยู่ในช่วงขาย, ก่อนเริ่มงาน, ticket type เปิดขาย และยังมีที่ว่าง
 - ใช้เวลาเปิดที่ช้าที่สุดและเวลาปิดที่เร็วที่สุดระหว่าง Event กับ TicketType; ขอบที่ null หมายถึงไม่มีข้อจำกัดขอบนั้น แต่ไม่เกิน startAt ของงาน
@@ -812,7 +842,7 @@ TicketType:
 # Organizer view ticket types
 GET /api/organizer/events/{eventId}/ticket-types
 - Authentication: ORGANIZER เจ้าของงาน
-- Success 200: data: TicketType[] พร้อม meta รวม DRAFT; เรียงเหมือน Public
+- Success 200: data: TicketType[] พร้อม meta รวม DRAFT; เพิ่ม storedStatus แยกจากสถานะตามจำนวนที่จองได้. ใช้สูตรและลำดับเดิมของ Public
 - Errors: 404 EVENT_NOT_FOUND
 
 ## Ticket Orders
@@ -822,16 +852,17 @@ POST /api/ticket-orders
 Authentication: VISITOR ที่ ACTIVE; ส่ง Idempotency-Key
 { "eventId": "10", "ticketTypeId": "401" }
 - ไม่ส่ง quantity เพราะระบบกำหนดให้ 1 ใบ ไม่ส่งราคา userId หรือ status
-- Backend ตรวจประเภทตั๋วว่าอยู่ในงานนี้, งาน PUBLISHED, ช่วงขายเปิด, ตั๋วไม่ DRAFT/CLOSED และมีจำนวนเหลือจริง
-- ตรวจว่าบัญชีนี้ไม่มี order CONFIRMED, ไม่มีตั๋วที่เคยยืนยันแล้ว และไม่มี order PENDING_PAYMENT ที่ยังไม่หมดอายุในงานเดียวกัน
+- Backend ตรวจประเภทตั๋วว่าอยู่ในงานนี้, งาน PUBLISHED, ช่วงขายเปิด, ประเภทตั๋ว ON_SALE และมีจำนวนเหลือจริงทั้งในประเภทและทั้งงาน
+- บัญชีที่มี CONFIRMED, REFUNDED, หลักฐานการชำระแล้ว หรือตั๋วที่เคยออกในงานนั้น รวม USED จองซ้ำไม่ได้. Pending ที่ยังมีผลกันการจองใหม่. รายการไม่ได้ชำระที่ยกเลิกหรือหมดอายุอนุญาตให้จองใหม่เมื่อผ่านเงื่อนไข (C10)
 - ตรวจหนึ่งตั๋วต่อบัญชีต่ออีเวนต์และจำนวนเหลือใน transaction เดียวกัน แม้เปิดหลายแท็บก็จองเกินไม่ได้
+- เมื่อ retry ให้ใช้ Idempotency-Key และ payload เดิม แล้วอ่าน Order Detail ล่าสุดหลังได้รับผล replay. เมื่อพ้นหน้าต่าง replay ให้ตรวจประวัติก่อนเริ่มจองใหม่
 2. Backend สร้าง ticket_orders และ ticket_order_items พร้อมสรุปยอด
    - order มี 1 item, quantity=1, unitPrice จาก ticket type, subtotal=unitPrice และ totalAmount=subtotal
    - ไม่ให้หน้าเว็บ POST ticket_order_items หรือ PATCH จำนวนคงเหลือเอง
    - ตั๋วเสียเงิน: order PENDING_PAYMENT; paymentDueAt = เวลาสร้าง +15 นาที แต่ไม่เกินปิดขาย/เริ่มงาน
    - ตั๋วฟรี: order CONFIRMED ทันที, totalAmount=0, paymentDueAt=null, paidAt=null และออก Ticket ACTIVE ใน transaction เดียวกัน ไม่มี payment row
 3. Visitor ชำระเงิน
-   - ตั๋วเสียเงินเรียก POST /api/payments พร้อม ticketOrderId
+   - ระหว่าง M2 ผู้ใช้ทำได้ถึงการสร้าง paid pending reservation. การเริ่มและยืนยันการชำระเงินค่าตั๋วปิดไว้จนกว่า M5 จะผ่าน
    - เมื่อ Backend ตรวจผล gateway ว่าจ่ายสำเร็จ จึงเปลี่ยน order เป็น CONFIRMED และออก Ticket ACTIVE เพียงใบเดียว
    - การคำนวณจำนวนว่างย้ายจากรายการรอจ่ายไปเป็นรายการยืนยัน ไม่หักซ้ำสองครั้ง
    - Backend สร้าง notifications เอง ส่วน payout_items สร้างเมื่อทำ settlement
@@ -861,16 +892,17 @@ TicketOrder:
     }
   ],
   "paymentId": null,
+  "paymentStatus": null,
   "ticketId": null,
   "createdAt": "2027-03-01T03:00:00Z",
   "confirmedAt": null,
   "paidAt": null,
   "cancelledAt": null
 }
-- paymentDueAt, paymentId, ticketId, confirmedAt, paidAt, cancelledAt nullable
-- paymentId เลือกแบบเดียวกับ Application; orderNo เป็นเลขอ้างอิง unique ที่ server สร้าง ไม่ให้ frontend แยกข้อความไปใช้เป็นกติกา
+- paymentDueAt, paymentId, paymentStatus, ticketId, confirmedAt, paidAt, cancelledAt nullable
+- paymentId เลือกแบบเดียวกับ Application; paymentStatus แสดงสถานะของ attempt เดียวกัน (PENDING ที่เลยเวลาจะอ่านเป็น EXPIRED) แยกจาก order status และไม่คืน payment QR; orderNo เป็นเลขอ้างอิง unique ที่ server สร้าง ไม่ให้ frontend แยกข้อความไปใช้เป็นกติกา
 - สถานะ: PENDING_PAYMENT, CONFIRMED, EXPIRED, CANCELLED, REFUNDED
-- เมื่อครบกำหนดและยังไม่จ่าย เปลี่ยน PENDING_PAYMENT → EXPIRED และคืนจำนวนที่กันไว้
+- EXPIRED หมายถึงการถือสิทธิ์สิ้นสุดและรายการไม่กันความจุตั๋ว
 - REFUNDED ใช้กรณีคืนเงินของ order ที่เคยยืนยันแล้วจากกระบวนการหลังบ้าน ไม่ใช่แค่กดขอคืนเงิน; ตั๋วต้องใช้เข้างานไม่ได้
 
 # Get my orders
@@ -878,7 +910,13 @@ GET /api/me/ticket-orders
 - Authentication: VISITOR
 - Query optional: eventId, status
 - Success 200: data: TicketOrder[] พร้อม meta เฉพาะบัญชีตัวเอง
+GET /api/ticket-orders/recovery
+- ACTIVE VISITOR, UUID Idempotency-Key, strict eventId/ticketTypeId query. no-store.
+- Read-only reconciliation of the saved request and scoped Order/Ticket history. data.outcome is EXACT, HISTORY, NO_ORDER or UNRESOLVED. EXACT/HISTORY include orderId for authoritative detail read.
+- REQUEST_IN_PROGRESS keeps Retry-After. Booking recovery never extends a reservation or creates a Payment.
+
 GET /api/ticket-orders/{orderId}
+- List และ Detail แสดง pending ที่ครบกำหนดหรือไม่มี paymentDueAt เป็น EXPIRED โดย GET ไม่ทำ write. Worker persist EXPIRED สำหรับรายการ unpaid ที่ไม่มี issued entitlement และ expire pending attempts ที่เกี่ยวข้อง. เมื่อมีหลักฐานขัดแย้งให้บันทึก exception และรักษา record กับ capacity ที่อาจยังมีสิทธิ์
 - Authentication: VISITOR เจ้าของ order
 - Success 200: data: TicketOrder
 - Errors: 404 ORDER_NOT_FOUND
@@ -933,8 +971,8 @@ POST /api/organizer/events/{eventId}/check-ins
 Authentication: ORGANIZER เจ้าของงาน
 { "qrToken": "RANDOM_UNGUESSABLE_QR_TOKEN" }
 - Backend ตรวจ qrToken, eventId ของตั๋ว และสิทธิ์ Organizer
-- Event ต้องเป็น PUBLISHED หรือ ONGOING และเวลาอยู่ระหว่าง startAt ถึงก่อน endAt; งาน CANCELLED ห้ามเข้างาน
-- ตั๋วต้อง ACTIVE, order CONFIRMED และไม่มี refund ที่กำลังดำเนินการหรือเสร็จแล้ว
+- Event ต้องเป็น PUBLISHED หรือ ONGOING และใช้เวลา server หลัง locks โดย startAt รวมขอบเขต และ endAt ไม่รวม. ตั๋วที่มีสิทธิ์แสดง QR ได้ก่อนเริ่มงาน.
+- ตั๋ว ACTIVE, Order CONFIRMED, exact Event/Type/Owner, ไม่มี checked-in timestamp, admission suspension หรือ refund ของ capture ที่ให้สิทธิ์. Refund ของยอดชำระส่วนเกินแยกจากสิทธิ์ตั๋ว.
 - เปลี่ยน ACTIVE → USED และบันทึก checkedInAt ด้วยเวลา server ใน transaction เดียวกัน
 - ถ้าสแกนพร้อมกันหรือสแกนซ้ำ สำเร็จได้ครั้งเดียว อีกคำขอตอบ 409 TICKET_ALREADY_USED
 - Success 200:
@@ -949,120 +987,72 @@ Authentication: ORGANIZER เจ้าของงาน
   }
 }
 - Errors: 404 EVENT_NOT_FOUND, 404 TICKET_NOT_FOUND สำหรับ QR ไม่พบ/ไม่ใช่ของงานนี้, 409 TICKET_ALREADY_USED, 409 TICKET_NOT_ACTIVE, 409 CHECK_IN_NOT_OPEN
-- Organizer ไม่ใช้ GET tickets ของผู้ใช้เพื่อดึง QR; ใช้ผลตรวจจาก endpoint นี้
+- Private no-store response. TICKET_ALREADY_USED ระบุ ticketId, ticketCode และ checkedInAt สำหรับตั๋วของงานนี้ใน details เพื่อยืนยันผลครั้งเดิม. Response ไม่มี QR.
+- Organizer ใช้ scanner ในเครื่องหรือกรอกรหัส QR. QR ของงานอื่นตอบ 404 ก่อนเผยข้อมูลตั๋ว.
+
+## Attendees and Organizer analytics (M7)
+GET /api/organizer/events/{eventId}/attendees
+- ACTIVE ORGANIZER ที่เป็นเจ้าของอีเวนต์. Query optional q (ชื่อ/เลขตั๋ว), status, admissionStatus, page, pageSize.
+- data fields: ticketId, ticketCode, attendeeName, ticketTypeName, status, admissionStatus, issuedAt, checkedInAt. meta มี page, pageSize, totalItems, totalPages. admissionStatus ได้แก่ VALID, USED, SUSPENDED, REFUNDED, INVALIDATED. ไม่มี QR หรืออีเมล.
+
+GET /api/organizer/events/{eventId}/analytics
+- ACTIVE ORGANIZER เจ้าของงาน. data มี booths (inventory, states, confirmed, pendingReview, available, occupancyRate), attendance (issued, validUnused, checkedIn, valid, states, checkInRate), financial (M6 verified THB summary, paidPayouts และ blockers), timezone, bucket, timeseries.
+- รายวัน Asia/Bangkok. Amounts มาจาก verified captures/refunds. Payout ที่ PAID แยกจาก allocation และ NO_TRANSFER. อัตราเป็น 0 ถ้าไม่มีตัวหาร. Both endpoints are private no-store.
 
 ## Payments
+M5 owner amendment (6 December 2026). P01–P08 authorize only the internal, isolated, non-bank-payable sandbox. Both capture and confirmation under reservation locks must precede the deadline. Keep each verified capture, deduplicate events independently, and compensate each eligible late or excess capture through trusted refund confirmation. C13 general refund and settlement decisions remain M6.
+
 # Create payment
 POST /api/payments
-Authentication: VENDOR เจ้าของ application หรือ VISITOR เจ้าของ order; ส่ง Idempotency-Key
-Request ของบูธ:
-{ "vendorApplicationId": "301" }
-Request ของตั๋ว:
-{ "ticketOrderId": "501" }
-- ต้องส่งอย่างใดอย่างหนึ่งเท่านั้น ห้ามส่งทั้งสองหรือไม่ส่งทั้งคู่
-- ไม่รับ amount, payerUserId, method, status หรือ paidAt จาก browser; method ของ v1.0 คือ PROMPTPAY_QR
-- รายการต้อง PENDING_PAYMENT ยังไม่หมดเวลา และยอด >0
-- Backend คิดยอดแล้วสร้าง payment ของรายการนั้น และขอ QR จาก gateway
-- มี payment PENDING ที่ QR ยังใช้ได้อยู่แล้ว ให้คืนรายการเดิม 200 แม้ใช้ key ใหม่ ไม่สร้าง QR ซ้อน
-- ถ้าไม่มีรายการใช้ได้ สร้างใหม่ 201; Location /api/payments/{paymentId}
-- ถ้ากำลังขอ QR หรือไม่รู้ผลการขอจาก gateway เพราะ timeout ให้คืน 202 พร้อม payment PENDING ที่ qrPayload=null แล้วทำต่อ/ตรวจสอบด้วย reference เดิม ไม่สร้างการเรียกเก็บใหม่โดยเดา
-- qrExpiresAt ต้องไม่เกิน deadline ของการจอง; QR หมดอายุก่อน deadline ไม่ต่อ deadline การจอง ขอ payment ใหม่ได้เฉพาะเมื่อรายการเดิมหมดอายุแน่นอนและยังเหลือเวลาจอง
-- ถ้า gateway ใช้ไม่ได้ก่อนรับรายการเลย → 503 PAYMENT_PROVIDER_UNAVAILABLE; ถ้ารับรายการแล้ว frontend ต้องติดตาม payment เดิม
-- Success 200/201/202: data: Payment
-- Errors: 404 APPLICATION_NOT_FOUND, 404 ORDER_NOT_FOUND, 409 INVALID_STATE, 409 RESERVATION_EXPIRED, 409 PAYMENT_ALREADY_PAID, 409 PAYMENT_NOT_REQUIRED สำหรับตั๋วฟรี
-Payment:
-{
-  "id": "801",
-  "paymentNo": "PAY-20270301-0001",
-  "vendorApplicationId": null,
-  "ticketOrderId": "501",
-  "amount": 100,
-  "currency": "THB",
-  "method": "PROMPTPAY_QR",
-  "status": "PENDING",
-  "qrPayload": "PAYMENT_QR_PAYLOAD",
-  "qrExpiresAt": "2027-03-01T03:15:00Z",
-  "paidAt": null,
-  "failedAt": null,
-  "createdAt": "2027-03-01T03:01:00Z",
-  "updatedAt": "2027-03-01T03:01:00Z",
-  "refunds": []
-}
-- vendorApplicationId/ticketOrderId มีค่าได้เพียงตัวเดียว อีกตัว null
-- currency เป็นค่าคงที่ THB ไม่บังคับเพิ่ม column
-- qrPayload, qrExpiresAt, paidAt, failedAt nullable; เมื่อจ่ายแล้ว/ใช้ QR ไม่ได้ให้ qrPayload=null
-- refunds เป็น Refund[] ของ payment นี้; ไม่คืน provider secret หรือ bank account เต็ม
-- สถานะ: PENDING, PAID, FAILED, EXPIRED, CANCELLED
-- PAID หมายถึงเคยรับเงินสำเร็จ เมื่อคืนเงินแล้ว payment ยัง PAID และดูสถานะคืนเงินจาก refunds แยกกัน
+- Authentication: ACTIVE VISITOR เจ้าของ ticketOrderId หรือ ACTIVE VENDOR เจ้าของ vendorApplicationId. ส่ง UUID Idempotency-Key และ JSON ที่มี parent ID เพียงค่าเดียว
+- Backend ใช้ Ticket Order และ item snapshots หรือ Vendor amount_snapshot. จำนวนเงินในระบบเป็น exact THB และ JSON อ่าน amount เป็น number. PROMPTPAY_QR คงไว้เป็น method เดิมสำหรับ compatibility
+- Success 201 สร้าง Payment พร้อม durable intent และ Location. 200 ใช้ attempt ที่ยังมีผล. 202 ใช้ attempt เดิมระหว่างรอยืนยัน provider และ qrPayload เป็น null. Key เดิมคืน attempt ID เดิมโดยอ่านผลล่าสุด
+- 404 ORDER_NOT_FOUND / APPLICATION_NOT_FOUND, 409 RESERVATION_EXPIRED / INVALID_STATE / PAYMENT_NOT_REQUIRED / PAYMENT_REVIEW_REQUIRED, 422 validation, 503 PAYMENT_PROVIDER_UNAVAILABLE เมื่อปิด sandbox
+- QR หมดอายุได้ก่อน parent deadline. การ retry/replacement คง deadline เดิม. เลือก attempt ใหม่ได้หลังผลเดิมแน่นอนและ reservation ยังมีสิทธิ์
 
 # Payment status
-1. สร้าง payment พร้อม QR ให้สแกนจ่าย โดยเริ่มเป็น PENDING
-2. เงินเข้าแพลตฟอร์มผ่าน gateway ไม่ใช่เข้า Organizer โดยตรง
-3. Backend ตรวจผล gateway สำเร็จแล้วจึงบันทึก PAID และเปลี่ยน application/order ตาม flow
-4. หน้าเว็บอ่านผลด้วย API นี้ ไม่ใช้ PATCH payments เพื่อบอกว่าจ่ายแล้ว
 GET /api/payments/{paymentId}
-- Authentication: ผู้จ่ายเจ้าของ payment หรือ ORGANIZER เจ้าของอีเวนต์ที่เกี่ยวข้อง
-- Success 200: data: Payment; สำหรับ Organizer ให้ qrPayload=null และไม่คืน QR ของผู้จ่าย
-- Frontend poll ได้ทุก 3–5 วินาทีเมื่อหน้า payment ยังเปิด; หยุดเมื่อได้ผลสิ้นสุดหรือออกจากหน้า
-- Errors: 404 PAYMENT_NOT_FOUND
+- Authentication: ผู้จ่ายที่เป็นเจ้าของ parent หรือ ORGANIZER เจ้าของอีเวนต์. Success 200 data: Payment. 404 PAYMENT_NOT_FOUND. Cache-Control: no-store
+- Fields: id, paymentNo, vendorApplicationId, ticketOrderId, amount, currency, method, status, qrPayload, qrExpiresAt, paidAt, failedAt, createdAt, updatedAt, refunds
+- provider=internal_sandbox และ mode=sandbox สำหรับ sandbox. ข้อมูลเก่า provider=null และ mode=historical
+- fulfillment แสดง FULFILLED, PROCESSING, REVIEW, COMPENSATION หรือ null. PAID สื่อว่ามี verified receipt. Client อ่าน Order/Application ซ้ำก่อนแสดงว่าได้รับสิทธิ์
+- canRetry มาจากผลของ attempt และ parent. QR คืนให้ payer ที่ยังมีสิทธิ์เท่านั้น; หลังปิด sandbox, หมดเวลา, มี capture ที่รอประมวลผล หรือ Organizer อ่านจะได้ null
+- Order/Application reads คง paymentId/paymentStatus. ใช้ attempt ที่ให้สิทธิ์จริงก่อน และคืน compensationPaymentIds สำหรับ late หรือ excess captures ของ attempt อื่น
+- Authenticated UI poll ประมาณ 3–5 วินาทีตามสถานะและหยุดเมื่อออกจากหน้าหรือแท็บซ่อน
 
-# Gateway confirmation — Backend เท่านั้น
+# Trusted Sandbox webhook
 POST /api/payments/webhook
-- ไม่ใช้ access token ของผู้ใช้ ต้องตรวจ signature/หลักฐานของ gateway จาก raw request body และ headers ตามผู้ให้บริการ
-- รูปแบบ Request และ acknowledgement ภายนอกขึ้นอยู่กับ gateway ที่เลือก ไม่ใช้ JSON ตัวอย่างของเราแทนเอกสาร gateway
-- Adapter ต้องแปลงข้อมูลที่ตรวจแล้วให้มี event/reference ที่ระบุซ้ำได้, payment reference, สถานะ, amount, currency, เวลาจ่าย; Refund event ต้องมี refund reference และสถานะคืนเงินด้วย
-- ตรวจว่า reference เป็นของ payment/refund ในระบบจริง ยอดตรง และ currency=THB
-- ห้ามเชื่อ redirect URL, browser callback, ภาพสลิป หรือข้อความว่าจ่ายแล้วจาก frontend
-- signature ไม่ถูกต้องตอบ 401; payload อ่านไม่ได้ตอบ 400; บันทึกเพื่อทำต่อไม่ได้ตอบ 5xx ให้ gateway retry ตามกติกาของผู้ให้บริการ
-- HTTP acknowledgement เมื่อรับและบันทึก event ทนทานแล้วใช้ 200/204 ตาม gateway; event ซ้ำที่เคยรับแล้วก็ตอบ success โดยไม่ทำผลซ้ำ
-- Event ถูกต้องแต่ reference/ยอดไม่ตรงให้บันทึกตรวจสอบ ไม่ยืนยันการจอง และไม่เปิดเผยข้อมูลส่วนตัวใน response
-- Webhook ซ้ำ/มาช้า/สลับลำดับต้องไม่ออกตั๋วซ้ำ ไม่ approve ซ้ำ ไม่คืนเงินซ้ำ และไม่เปลี่ยน PAID ย้อนกลับเป็น PENDING/FAILED
-- Backend ต้องมีงานตรวจ payment ที่ค้างกับ gateway อีกทาง เผื่อ webhook ไม่มาหรือส่งไม่สำเร็จ
-กรณีเงินเข้าหลังรายการหมดอายุหรือยกเลิก:
-- บันทึกว่า payment รับเงินจริงตามหลักฐานก่อน ไม่ทิ้งข้อมูลเงินเข้า
-- ถ้ารายการยัง PENDING_PAYMENT และตรวจเวลาจ่ายว่าอยู่ในกำหนด รวมถึงยังถือบูธ/จำนวนตั๋วนั้นได้อย่างถูกต้อง จึงยืนยันได้
-- ถ้ารายการถูกปิด/ปล่อยสิทธิ์ไปแล้ว หรือจ่ายเลย deadline ห้ามแย่งบูธ/ตั๋วคืนจากคนใหม่ ให้เริ่มคืนเงินเต็มจำนวนและแจ้งผู้จ่าย
-- การรับเงินซ้ำอีก payment ของ order/application ที่ยืนยันไปแล้ว ต้องคืนเฉพาะยอดรับซ้ำ ไม่ออกสิทธิ์เพิ่ม
-- ใบสมัคร/Order ที่ไม่ได้ยืนยันเพราะจ่ายช้าให้คง PAYMENT_EXPIRED/EXPIRED หรือ CANCELLED เดิม ส่วนผลเงินดูจาก payment/refund
+- เปิดด้วย configuration ที่ตรวจสอบ PostgreSQL loopback และ cluster identity แล้ว. ปิดโดยปริยายรวมทั้ง production และคืน 503 PAYMENT_PROVIDER_UNAVAILABLE
+- Content-Type application/json และ raw bytes สูงสุด 8192. ส่ง X-EventHub-Timestamp เป็น Unix seconds และ X-EventHub-Signature เป็น lowercase HMAC-SHA256 hex ของ timestamp + "." + raw bytes. Clock skew สูงสุด 300 วินาที
+- Envelope มี provider, eventId, type, paymentReference และ occurredAt. CAPTURED เพิ่ม captureReference, amountSatang แบบ digit string และ currency. ผลคืนเงินเพิ่ม refundReference. รับเฉพาะข้อเท็จจริงที่ตรงกับ provider record ภายใน
+- 202 หลังบันทึกว่า accepted รวมการส่ง event เดิมซ้ำ. 400 JSON เสีย, 401 signature/transport ไม่ถูกต้อง, 409 event contents ขัดกับหลักฐาน, 413 ขนาดเกิน, 415 content type/encoding, 422 envelope หรือ provider event ไม่รู้จัก
+- P06 กำหนดให้ทั้ง capture และ locked confirmation มาก่อน deadline. รักษาหลักฐานแต่ละ capture โดยไม่ออกสิทธิ์ซ้ำ. P08 ชดเชยเฉพาะ capture ล่าช้า/terminal/ซ้ำที่เข้าเกณฑ์ และคงสิทธิ์เดิมของรายการที่สำเร็จ
+- เวลาของ capture คงเดิมเมื่อ re-sign สำหรับ late delivery. Payment recovery ประมวลผล event เดิมได้หลังรีสตาร์ต
 
 # Refund status
 GET /api/refunds/{refundId}
-- Authentication: เจ้าของ payment หรือ ORGANIZER เจ้าของงาน
-- Success 200: data: Refund
-- Errors: 404 REFUND_NOT_FOUND
-Refund:
-{
-  "id": "901",
-  "paymentId": "801",
-  "refundNo": "RF-20270301-0001",
-  "amount": 100,
-  "reason": "รายการจองหมดอายุก่อนยืนยันการจ่าย",
-  "status": "PENDING",
-  "requestedAt": "2027-03-01T03:20:00Z",
-  "processingAt": null,
-  "completedAt": null,
-  "failedAt": null
-}
-- processingAt/completedAt/failedAt nullable; สถานะ PENDING, PROCESSING, COMPLETED, FAILED, CANCELLED
-- คืนเงินเต็มจำนวนเพียงครั้งเดียวต่อ payment; retry ใช้ refund เดิมและ reference เดิม ไม่สร้างการคืนซ้ำ
-- ไม่มี API ให้หน้าเว็บ POST refunds เอง การ reject เริ่ม refund ให้อยู่แล้ว
-- Backend เปลี่ยนเป็น COMPLETED หลังตรวจผล gateway เท่านั้น ไม่ใช่หลังส่งคำขอออกไป
-- ถ้าต้องคืนเงินของตั๋วที่ยืนยันแล้วผ่านทีมหลังบ้าน ให้บล็อกการ check-in ตั้งแต่เริ่ม refund; เมื่อสำเร็จ order/ticket เป็น REFUNDED
-- ถ้างานถูกยกเลิก ทีมหลังบ้านต้องปิดรับจองและ check-in พร้อมดำเนินการคืนเงินที่เข้าเงื่อนไข ไม่มี endpoint ให้ Organizer ยกเลิกงานในเว็บหลัก
+- Authentication: เจ้าของ Payment/parent หรือ ORGANIZER เจ้าของอีเวนต์. Success 200 data: Refund. 404 REFUND_NOT_FOUND. Cache-Control: no-store
+- Fields: id, paymentId, captureId (nullable), refundNo, mode, amount, currency, reason, status, requestedAt, processingAt, completedAt, failedAt
+- สถานะ PENDING, PROCESSING, COMPLETED, FAILED, CANCELLED. Sandbox refund ผูก capture ที่เข้าเกณฑ์อย่างมาก 1 รายการและคืนเท่ากับยอด capture. COMPLETED ต้องมี accepted provider evidence
+- M6 เพิ่ม effect NONE, RELEASE_BOOTH, REVOKE_TICKET และ effectAppliedAt. การคืนเงินค่าตั๋วที่ยืนยันแล้วและการยกเลิกอีเวนต์ใช้ protected back-office tooling.
+
+M6 owner amendment (6 December 2026, Asia/Bangkok). F01–F08 require the verified entitlement-granting THB capture for Organizer review and entitlement refunds. Capture-specific compensation remains separate. Refund initiation durably suspends admission where applicable. EventHub back-office cancellation immediately closes booking, payment initiation, fulfillment, review, admission and ordinary settlement, with a recoverable cascade and C02 visibility. Settlement uses full verified capture allocations with exact amounts, zero platform fee, and trusted sandbox confirmation. Organizer finance access is read-only. C13 exceptional or contradictory evidence and later adjustment execution require reconciliation.
 
 # Organizer view payments / refunds / payouts
 Authentication ทุก endpoint ด้านล่าง: ORGANIZER เจ้าของอีเวนต์
 GET /api/organizer/events/{eventId}/payments
-- Query optional: status ตาม payment enum
-- Success 200: data: Payment[] พร้อม meta; qrPayload=null
+- Query optional: status ตาม stored payment enum; effectiveStatus แสดงสถานะที่อ่านตามเวลา
+- Success 200: data: Payment[] พร้อม meta และ summary; qrPayload=null. captures มี id, amount, currency, outcome, reason, occurredAt.
 GET /api/organizer/events/{eventId}/refunds
 - Query optional: status ตาม refund enum
-- Success 200: data: Refund[] พร้อม meta
+- Success 200: data: Refund[] พร้อม meta และ summary
 GET /api/organizer/events/{eventId}/payouts
 - Query optional: status ตาม payout enum
-- Success 200: data: Payout[] พร้อม meta
+- Success 200: data: Payout[] พร้อม meta และ summary
 GET /api/organizer/events/{eventId}/payouts/{payoutId}
-- Success 200: data: Payout
+- Success 200: data: Payout พร้อม allocationCount, allocations และ allocationMeta
+- List และ allocations รับ page (default 1, max 10000) และ pageSize (default 20, max 100). ใช้การเรียงที่คงที่และ Cache-Control: no-store.
+- summary มี verifiedGrossReceipts, completedRefunds, outstandingRefundObligations, netVerifiedReceipts, settlementEligibleAmount, previouslySettledAmount, currentPayoutStatus, blockers และ unresolvedExceptions จากขอบเขตทั้งอีเวนต์.
 Payout:
 {
   "id": "1001",
@@ -1082,14 +1072,15 @@ Payout:
 }
 - scheduledAt, processingAt, paidAt nullable; สถานะ PENDING, READY, PROCESSING, PAID, FAILED
 - netAmount = grossAmount − refundAmount − platformFeeAmount; MVP platformFeeAmount=0
-- grossAmount ของ payout นับเฉพาะ payments ที่ถูกนำเข้า payout รอบนี้ ไม่ใช่ยอดสะสมทั้งงาน
-- ทีม EventHub ทำ settlement หลังจบงานและจัดการใบสมัคร/การคืนเงินที่ค้างให้เสร็จก่อน; payment เดียวลง payout_items ได้ครั้งเดียว
-- payout_items.amount เก็บยอดรับเงินของ payment นั้น ส่วนยอดคืนที่เสร็จแล้วรวมใน payout.refundAmount
-- ไม่เอา payment ที่กำลังคืนเงินหรือคืนเงิน FAILED ที่ยังแก้ไม่จบไปจ่ายให้ Organizer
-- ห้ามแก้ payout ที่ PAID แล้ว หากมีคืนเงินภายหลังต้องให้ทีมจัดการยอดปรับปรุงแยกก่อน เพราะ v1.0 ยังไม่มี public API สำหรับการปรับยอดย้อนหลัง
+- grossAmount และ refundAmount ของ batch ใช้ verified captures ชุดเดียวกัน. หนึ่ง active allocation ต่อ capture. Refund ที่เสร็จแล้วของ capture นั้นหักหนึ่งครั้ง. Capture ชดเชยให้ผลสุทธิศูนย์.
+- ทีม EventHub เตรียม settlement หลังงาน COMPLETED และถึง endAt โดยที่ไม่มี reservation, review, refund หรือหลักฐานการเงินที่ยังค้าง. Organizer อ่านข้อมูลที่เป็นเจ้าของเท่านั้น.
+- outcome NO_TRANSFER ใช้กับศูนย์สุทธิที่บันทึกแล้ว. INVALIDATED ใช้กับยอดเตรียมที่ยกเลิกก่อนส่ง. Sandbox payout PAID ต้องมีหลักฐานจาก signed provider event หรือ trusted provider recovery. รายการ PAID และ allocations เปลี่ยนย้อนหลังไม่ได้.
+- OrganizerApplication เพิ่ม canReview, verifiedFulfillmentAmount และ entitlementState. Vendor เพิ่ม entitlementRefundId/Status คนละความหมายกับ compensation.
+- Ticket และ Order เพิ่ม eventStatus, admissionSuspended และ refundStatus. Admission QR คืนเฉพาะ Ticket detail ที่ผ่าน admission predicate. Ticket Order เดิมคง C10 หลังคืนเงิน.
 - Errors ของ endpoint กลุ่มนี้: 404 EVENT_NOT_FOUND, 404 PAYOUT_NOT_FOUND สำหรับ payout detail
 
 ## Favorites
+- C01: เฉพาะ ACTIVE VISITOR; Guest เห็นปุ่มเพื่อเข้าสู่ระบบ. Vendor/Organizer ไม่เห็นปุ่มและเข้า personal Favorites UI/API ไม่ได้. ใช้ public subset ตาม C02 และลบความสัมพันธ์ของตนได้แม้ event ซ่อนแล้ว
 # Get my favorite events
 GET /api/me/favorites
 - Authentication: VISITOR ที่ ACTIVE
@@ -1124,12 +1115,6 @@ DELETE /api/me/favorites/{eventId}
 - ใช้ eventId ไม่ใช่ favoriteId เพราะ favorites ใช้คู่ user_id + event_id
 - Errors: 401, 403, 422
 
-# Remove favorites event
-DELETE /api/me/favorites/{eventId}
-- Authentication: VISITOR ที่ ACTIVE
-- Success 204; ไม่เคยบันทึกไว้หรือเอาออกไปแล้วก็ตอบ 204
-- ใช้ eventId ไม่ใช่ favoriteId เพราะ favorites ใช้คู่ user_id + event_id
-
 ## Analytics
   #Event statistics
   GET/ vendor_applications
@@ -1140,3 +1125,12 @@ DELETE /api/me/favorites/{eventId}
   GET/ payouts
   GET/ events
 
+## Operational health (M8)
+
+GET /api/health checks process liveness and preserves its existing 200 response.
+GET /api/health/db checks database connectivity and preserves the existing 200/503 response.
+GET /api/health/ready reports status, database, schema, runtime and worker states (reservation and paymentRecovery). 200 requires the runtime to be ready. 503 indicates unavailable. The response is no-store. Worker statuses are starting, healthy, degraded, stopped, disabled or blocked. Deployment readiness also requires the applicable worker evidence.
+
+A runtime with failed schema or database identity preflight returns 503 SERVICE_NOT_READY for business APIs. Invalid required configuration prevents startup. The health responses omit internal catalog and connection details. The preflight runs before steady-state activation and is rerun on restart. Ordinary server startup does not apply migrations.
+
+For the combined Render service, Express serves the React production build and browser deep links on the same HTTPS origin. Existing /api/* dispatch, responses and error formats are unchanged. Missing assets and non-navigation paths return the standard 404. The readiness probe is exempt from the combined service request budget and database status is briefly cached.

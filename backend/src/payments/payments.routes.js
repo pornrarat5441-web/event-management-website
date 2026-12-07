@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { raw, Router } from 'express';
 import { requireAuth } from '../middleware/require-auth.js';
 import { requireRole } from '../middleware/require-role.js';
 import { validateBody } from '../middleware/validate-body.js';
@@ -7,8 +7,9 @@ import { AppError } from '../utils/app-error.js';
 import {
     createPaymentSchema,
     paymentParamsSchema,
-    paymentWebhookSchema,
+    refundParamsSchema,
 } from './payments.schemas.js';
+import { webhookBytes } from './sandbox-protocol.js';
 
 function parseRequest(schema, value) {
     const result = schema.safeParse(value);
@@ -26,32 +27,11 @@ function parseRequest(schema, value) {
 export function createPaymentsRouter({
     authService,
     paymentsService,
-    webhookSecret = process.env.PAYMENT_WEBHOOK_SECRET || '',
-    isProduction = false,
+    sandboxAvailable = () => false,
 }) {
     const router = Router();
     const authenticate = requireAuth(authService);
 
-    // POST /api/payments/webhook — Gateway confirmation
-    router.post(
-        '/webhook',
-        validateBody(paymentWebhookSchema),
-        async (req, res) => {
-            if (webhookSecret) {
-                const provided = req.get('X-Webhook-Secret');
-                if (provided !== webhookSecret) {
-                    throw new AppError(401, 'INVALID_TOKEN', 'Invalid webhook signature');
-                }
-            } else if (isProduction) {
-                throw new AppError(503, 'PAYMENT_PROVIDER_UNAVAILABLE', 'Webhook secret not configured');
-            }
-
-            const result = await paymentsService.handleWebhook(req.body);
-            res.status(200).json(result);
-        },
-    );
-
-    // Protected payment endpoints
     router.use((req, res, next) => {
         res.setHeader('Cache-Control', 'no-store');
         next();
@@ -65,15 +45,11 @@ export function createPaymentsRouter({
         requireIdempotencyKey,
         validateBody(createPaymentSchema),
         async (req, res) => {
+            if (!await sandboxAvailable()) throw new AppError(503, 'PAYMENT_PROVIDER_UNAVAILABLE', 'Payment sandbox is unavailable');
             const result = await paymentsService.createPayment({
-                userId: req.auth.user.id,
-                role: req.auth.user.role,
-                body: req.body,
-                idempotencyKey: req.idempotencyKey,
+                userId: req.auth.user.id, role: req.auth.user.role, body: req.body, idempotencyKey: req.idempotencyKey,
             });
-            if (result.location) {
-                res.setHeader('Location', result.location);
-            }
+            if (result.location) res.location(result.location);
             res.status(result.status).json(result.body);
         },
     );
@@ -89,10 +65,40 @@ export function createPaymentsRouter({
                 userId: req.auth.user.id,
                 role: req.auth.user.role,
                 paymentId,
+                allowQr: await sandboxAvailable(),
             });
             res.status(200).json(result);
         },
     );
 
+    return router;
+}
+
+// Mounted before the general JSON parser so the signature covers the transmitted bytes.
+export function createPaymentsWebhook(paymentEvents) {
+    return [
+        (req, res, next) => {
+            res.set('Cache-Control', 'no-store');
+            if (!paymentEvents) throw new AppError(503, 'PAYMENT_PROVIDER_UNAVAILABLE', 'Payment sandbox is unavailable');
+            if (!/^application\/json(?:;\s*charset=utf-8)?$/i.test(req.get('Content-Type') ?? '')) {
+                throw new AppError(415, 'UNSUPPORTED_MEDIA_TYPE', 'Expected application/json');
+            }
+            next();
+        },
+        raw({ type: () => true, limit: webhookBytes, inflate: false }),
+        async (req, res) => {
+            const result = await paymentEvents.receive(req.body, req.get('X-EventHub-Timestamp'), req.get('X-EventHub-Signature'));
+            res.status(202).json(result);
+        },
+    ];
+}
+
+export function createRefundReadRouter({ authService, paymentsService }) {
+    const router = Router();
+    router.get('/:refundId', requireAuth(authService), requireRole('VISITOR', 'VENDOR', 'ORGANIZER'), async (req, res) => {
+        res.set('Cache-Control', 'no-store');
+        const { refundId } = parseRequest(refundParamsSchema, req.params);
+        res.json(await paymentsService.getRefundById({ userId: req.auth.user.id, role: req.auth.user.role, refundId }));
+    });
     return router;
 }

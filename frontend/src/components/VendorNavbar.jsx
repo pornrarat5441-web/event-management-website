@@ -54,7 +54,7 @@ export default function VendorNavbar({
     }, [accessToken, vendorProfileId]);
 
     return (
-        <SiteNavbar headerRef={headerRef}>
+        <SiteNavbar vendorProfileId={profileId} headerRef={headerRef}>
 
             <NavLink to="/vendor-search-event">
                 ค้นหางาน

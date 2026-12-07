@@ -1,8 +1,4 @@
-const base = (
-    import.meta.env.VITE_API_URL ||
-    'http://localhost:3000'
-).replace(/\/+$/, '');
-
+import { apiUrl as base } from './apiUrl.js';
 function buildApiError(response, result, fallbackMessage) {
     const error = new Error(fallbackMessage);
     error.status = response.status;
@@ -14,7 +10,7 @@ function buildApiError(response, result, fallbackMessage) {
 
 export async function getEventBooths(
     eventId,
-    { page = 1, pageSize = 100, status, zoneId, boothTypeId, signal } = {},
+    { page = 1, pageSize = 100, status, zoneId, boothTypeId, bookableForMe, signal, authenticatedFetch } = {},
 ) {
     const params = new URLSearchParams({
         page: String(page),
@@ -24,11 +20,12 @@ export async function getEventBooths(
     if (status) params.set('status', status);
     if (zoneId) params.set('zoneId', String(zoneId));
     if (boothTypeId) params.set('boothTypeId', String(boothTypeId));
+    if (bookableForMe) params.set('bookableForMe', 'true');
 
-    const response = await fetch(
-        `${base}/api/events/${encodeURIComponent(eventId)}/booths?${params}`,
-        { signal },
-    );
+    const path = `/api/events/${encodeURIComponent(eventId)}/booths?${params}`;
+    const response = authenticatedFetch
+        ? await authenticatedFetch(path, { signal })
+        : await fetch(base + path, { signal });
 
     const result = await response.json().catch(() => null);
     if (!response.ok || !Array.isArray(result?.data)) {
@@ -104,7 +101,6 @@ export async function createVendorApplication(
     }
     return result.data;
 }
-
 export async function getVendorApplication(authenticatedFetch, applicationId, signal) {
     const response = await authenticatedFetch(
         `/api/vendor-applications/${encodeURIComponent(applicationId)}`,
@@ -136,55 +132,6 @@ export async function cancelVendorApplication(
     const result = await response.json().catch(() => null);
     if (!response.ok || !result?.data?.id) {
         throw buildApiError(response, result, 'ยกเลิกการจองไม่สำเร็จ');
-    }
-    return result.data;
-}
-
-export async function createVendorPayment(
-    authenticatedFetch,
-    { vendorApplicationId, idempotencyKey },
-) {
-    const response = await authenticatedFetch('/api/payments', {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-            'Idempotency-Key': idempotencyKey,
-        },
-        body: JSON.stringify({
-            vendorApplicationId: String(vendorApplicationId),
-        }),
-    });
-
-    const result = await response.json().catch(() => null);
-    if (!response.ok || !result?.data?.id) {
-        const messages = {
-            401: 'กรุณาเข้าสู่ระบบใหม่อีกครั้ง',
-            403: 'บัญชีนี้ไม่มีสิทธิ์ชำระเงินรายการนี้',
-            404: 'ไม่พบใบจองบูธ',
-            409: result?.error === 'RESERVATION_EXPIRED'
-                ? 'หมดเวลาการถือบูธแล้ว กรุณาเลือกบูธใหม่อีกครั้ง'
-                : result?.error === 'PAYMENT_ALREADY_PAID'
-                    ? 'ใบจองนี้ชำระเงินเรียบร้อยแล้ว'
-                    : 'ไม่สามารถสร้างรายการชำระเงินได้ในสถานะนี้',
-            503: 'ระบบชำระเงินไม่พร้อมให้บริการชั่วคราว กรุณาลองใหม่',
-        };
-        throw buildApiError(
-            response,
-            result,
-            messages[response.status] || 'สร้างรายการชำระเงินไม่สำเร็จ',
-        );
-    }
-    return result.data;
-}
-
-export async function getPaymentStatus(authenticatedFetch, paymentId, signal) {
-    const response = await authenticatedFetch(
-        `/api/payments/${encodeURIComponent(paymentId)}`,
-        { signal },
-    );
-    const result = await response.json().catch(() => null);
-    if (!response.ok || !result?.data?.id) {
-        throw buildApiError(response, result, 'ตรวจสอบสถานะการชำระเงินไม่สำเร็จ');
     }
     return result.data;
 }

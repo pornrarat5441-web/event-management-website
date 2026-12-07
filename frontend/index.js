@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import {
     BrowserRouter,
     Navigate,
+    Outlet,
     Route,
     Routes,
 } from 'react-router-dom';
@@ -12,6 +13,7 @@ import './style.css';
 import Home from './src/pages/home.jsx';
 import About from './src/pages/about.jsx';
 import Login from './src/pages/login.jsx';
+import { ForgotPassword, ResetPassword } from './src/pages/password-recovery.jsx';
 import VisitorRegister from './src/pages/register.jsx';
 import VendorRegister from './src/pages/register-vendor.jsx';
 import VerifyEmail from './src/pages/verify-email.jsx';
@@ -27,7 +29,6 @@ import SelectTicket from './src/pages/select-ticket.jsx';
 import TicketDetail from './src/pages/ticket-detail.jsx';
 
 // Vendor section
-import vendorEvent from './src/pages/vendorPage/vendorEvent.jsx';
 import VendorSearch from './src/pages/vendorPage/vendorSearch.jsx';
 import VendorProducts from './src/pages/vendorPage/vendorProduct.jsx';
 import VendorShopEdit from './src/pages/vendorPage/vendorShopEdit.jsx';
@@ -51,24 +52,23 @@ import OrganizerEventAnalytics from './src/pages/organizerPage/myEvent/organizer
 import OrganizerHistory from './src/pages/organizerPage/organizerHistory.jsx';
 import OrganizerProfile from './src/pages/organizerPage/organizerProfile.jsx';
 
-import SiteNavbar from './src/components/SiteNavbar.jsx';
 import VendorNavbar from './src/components/VendorNavbar.jsx';
 import SiteFooter from './src/components/SiteFooter.jsx';
 
 // Providers และ Protected Route
 import { AuthProvider } from './src/api/AuthProvider.jsx';
+import { NotificationsProvider } from './src/api/NotificationsProvider.jsx';
 import { FavoritesProvider } from './src/api/FavoritesProvider.jsx';
 import ProtectedRoute from './src/routes/ProtectedRoute.jsx';
 import OrganizerPayments from './src/pages/organizerPage/myEvent/payments/organizerPayments.jsx';
 import OrganizerPayouts from './src/pages/organizerPage/myEvent/payments/organizerPayouts.jsx';
 import OrganizerRefunds from './src/pages/organizerPage/myEvent/payments/organizerRefunds.jsx';
+import { apiUrl } from './src/api/apiUrl.js';
+import './src/styles/public-font.css';
+import './src/styles/public-phase1.css';
 
 const statusElement = document.querySelector('#api-status');
 const rootElement = document.querySelector('#root');
-
-const apiUrl =
-    import.meta.env.VITE_API_URL ||
-    'http://localhost:3000';
 
 if (!rootElement) {
     throw new Error('React root element was not found');
@@ -102,19 +102,22 @@ const routes = createElement(
         element: createElement(Login),
     }),
 
+    createElement(Route, { path: '/forgot-password', element: createElement(ForgotPassword) }),
+    createElement(Route, { path: '/reset-password', element: createElement(ResetPassword) }),
+
     // Verify Email
     createElement(Route, {
         path: '/verify-email',
         element: createElement(VerifyEmail),
     }),
 
-    // Vendor event page
+    // ส่ง URL เดิมไปที่หน้าค้นหางานของ Vendor
     createElement(Route, {
         path: '/vendor-event',
         element: createElement(
-            VendorPageLayout,
-            null,
-            createElement(vendorEvent),
+            ProtectedRoute,
+            { role: 'VENDOR' },
+            createElement(Navigate, { to: '/vendor-search-event', replace: true }),
         ),
     }),
 
@@ -310,81 +313,74 @@ const routes = createElement(
         }),
     ),
 
-        //organizer part
-    //organizer: my events
-    createElement(Route, {
-        path: '/organizer/dashboard/:id',
-        element: createElement(OrganizerDashboard),
-    }),
+        // ทุกหน้า Organizer รอการตรวจสอบบัญชีและ role ก่อน render
+    createElement(
+        Route,
+        {
+            element: createElement(
+                ProtectedRoute,
+                { role: 'ORGANIZER' },
+                createElement(Outlet),
+            ),
+        },
 
-    createElement(Route, {
-        path: '/organizer/events/:id',
-        element: createElement(OrganizerMyEvents),
-    }),
-
-    createElement(Route, {
-        path: '/organizer/history/:id',
-        element: createElement(OrganizerHistory),
-    }),
-
-    createElement(Route, {
-        path: '/organizer/profile/:id',
-        element: createElement(OrganizerProfile),
-    }),
-
-    createElement(Route, {
-        path: '/organizer/event/details/:id',
-        element: createElement(OrganizerEventDetails),
-    }),
-
-    createElement(Route, {
-        path: '/organizer/event/details/booths/:id',
-        element: createElement(OrganizerEventBoothManagement),
-    }),
-
-    createElement(Route, {
-        path: '/organizer/event/details/vendors/:id',
-        element: createElement(OrganizerEventVendorManagement),
-    }),
-
-    createElement(Route, {
-        path: '/organizer/event/details/tickets/:id',
-        element: createElement(OrganizerEventTicket),
-    }),
-
-    
-    createElement(Route, {
-        path: '/organizer/event/details/payments/:id',
-        element: createElement(OrganizerEventPayment),
-    }),
-
-    //organizer: payment:
-    createElement(Route, {
-        path: '/organizer/event/details/payments/payments/:id',
-        element: createElement(OrganizerPayments),
-    }),
-
-    createElement(Route, {
-        path: '/organizer/event/details/payments/payouts/:id',
-        element: createElement(OrganizerPayouts),
-    }),
-
-    createElement(Route, {
-        path: '/organizer/event/details/payments/refunds/:id',
-        element: createElement(OrganizerRefunds),
-    }),
-
-    ////
-
-    createElement(Route, {
-        path: '/organizer/event/details/map/:id',
-        element: createElement(OrganizerEventMap),
-    }),
-
-    createElement(Route, {
-        path: '/organizer/event/details/analytics/:id',
-        element: createElement(OrganizerEventAnalytics),
-    }),
+        createElement(Route, {
+            path: '/organizer/dashboard/:id',
+            element: createElement(OrganizerDashboard),
+        }),
+        createElement(Route, {
+            path: '/organizer/events/:id',
+            element: createElement(OrganizerMyEvents),
+        }),
+        createElement(Route, {
+            path: '/organizer/history/:id',
+            element: createElement(OrganizerHistory),
+        }),
+        createElement(Route, {
+            path: '/organizer/profile/:id',
+            element: createElement(OrganizerProfile),
+        }),
+        createElement(Route, {
+            path: '/organizer/event/details/:id',
+            element: createElement(OrganizerEventDetails),
+        }),
+        createElement(Route, {
+            path: '/organizer/event/details/booths/:id',
+            element: createElement(OrganizerEventBoothManagement),
+        }),
+        createElement(Route, {
+            path: '/organizer/event/details/vendors/:id',
+            element: createElement(OrganizerEventVendorManagement),
+        }),
+        createElement(Route, {
+            path: '/organizer/event/details/tickets/:id',
+            element: createElement(OrganizerEventTicket),
+        }),
+        createElement(Route, {
+            path: '/organizer/event/details/payments/:id',
+            element: createElement(OrganizerEventPayment),
+        }),
+        createElement(Route, {
+            path: '/organizer/event/details/payments/payments/:id',
+            element: createElement(OrganizerPayments),
+        }),
+        createElement(Route, {
+            path: '/organizer/event/details/payments/payouts/:id',
+            element: createElement(OrganizerPayouts),
+        }),
+        createElement(Route, {
+            path: '/organizer/event/details/payments/refunds/:id',
+            element: createElement(OrganizerRefunds),
+        }),
+        createElement(Route, {
+            path: '/organizer/event/details/map/:id',
+            element: createElement(OrganizerEventMap),
+        }),
+        createElement(Route, {
+            path: '/organizer/event/details/analytics/:id',
+            element: createElement(OrganizerEventAnalytics),
+        }),
+    ),
 
     // About
     createElement(Route, {
@@ -450,7 +446,7 @@ createRoot(rootElement).render(
                 createElement(
                     FavoritesProvider,
                     null,
-                    routes,
+                    createElement(NotificationsProvider, null, routes),
                 ),
             ),
         ),

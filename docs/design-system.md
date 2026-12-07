@@ -41,3 +41,32 @@ Padding: 24px -->
 <!-- Visitor: Public Navbar
 Vendor: Dashboard Sidebar
 Organizer: Dashboard Sidebar -->
+
+# EventHub Design System
+
+## Design Direction
+
+- Preserve the existing visual identity.
+- Preserve existing layouts and navigation.
+- Use existing Tailwind CSS utilities and components.
+- Maintain consistent typography, colors and spacing.
+- Reuse existing buttons, forms, cards and status badges.
+- Support desktop, tablet and mobile layouts.
+- Include loading, empty, error and success states.
+- Maintain accessibility and readable contrast.
+
+## Implementation Priority
+
+Functional correctness takes priority over visual
+redesign.
+
+Do not redesign the entire application.
+
+Inspect existing pages, theme.css, shared components,
+and styles before making visual changes.
+
+Only improve UI consistency, usability, responsiveness,
+and accessibility where necessary.
+
+Do not introduce unnecessary animation libraries,
+UI frameworks, or dependencies.

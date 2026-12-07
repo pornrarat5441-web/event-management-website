@@ -13,7 +13,10 @@ import {
 import { useAuth } from '../api/AuthProvider.jsx';
 import { getEventDetail } from '../api/eventDetailApi.js';
 import { getTicketTypes } from '../api/ticketsApi.js';
-import { createTicketOrder } from '../api/ticketOrdersApi.js';
+import { createTicketOrder, recoverTicketBooking } from '../api/ticketOrdersApi.js';
+import { getOrderDetail } from '../api/orderHistoryApi.js';
+
+const replayWindowMs = 24 * 60 * 60 * 1000;
 
 // จัดรูปแบบราคาเงินบาท
 const priceFormatter = new Intl.NumberFormat('th-TH', {
@@ -194,10 +197,29 @@ function TicketSelection({ slug }) {
 
     const [bookingError, setBookingError] = useState('');
 
-    const [createdOrder, setCreatedOrder] = useState(null);
+    const storageKey = `eventhub:ticket-booking:${user.id}:${slug}`;
+    const [pendingBooking, setPendingBooking] = useState(() => {
+        try {
+            const saved = JSON.parse(sessionStorage.getItem(storageKey));
+            return saved?.eventId && saved.ticketTypeId && saved.idempotencyKey ? saved : null;
+        } catch {
+            return null;
+        }
+    });
+    const [attempt, setAttempt] = useState(0);
+    const [completed, setCompleted] = useState(false);
 
     // ป้องกันการกดจองซ้ำระหว่างรอ Backend
     const submittingRef = useRef(false);
+    const mutation = useRef(null);
+    const [cooldown, setCooldown] = useState(0);
+
+    useEffect(() => () => mutation.current?.abort(), []);
+    useEffect(() => {
+        if (!cooldown) return undefined;
+        const timer = setTimeout(() => setCooldown(0), cooldown);
+        return () => clearTimeout(timer);
+    }, [cooldown]);
 
 
     const [event, setEvent] = useState(null);
@@ -261,7 +283,7 @@ function TicketSelection({ slug }) {
 
         return () => controller.abort();
 
-    }, [slug]);
+    }, [slug, attempt]);
 
 
     const selectedTicket = tickets.find(
@@ -270,109 +292,105 @@ function TicketSelection({ slug }) {
             ticket.canBook,
     );
 
-    async function handleBooking() {
-
-        if (
-            submittingRef.current ||
-            !selectedTicket ||
-            !event ||
-            createdOrder
-        ) {
-            return;
-        }
-
-        if (!user) {
-            navigate('/login', {
-                state: {
-                    returnTo: `/events/${encodeURIComponent(slug)}/tickets`,
-                },
-            });
-
-            return;
-        }
-
-        if (user.role !== 'VISITOR') {
-            setBookingError(
-                'เฉพาะบัญชีผู้เข้าชมเท่านั้นที่สามารถจองตั๋วได้',
-            );
-
-            return;
-        }
-
-        submittingRef.current = true;
-
-        setIsSubmitting(true);
-        setBookingError('');
-
-        const storageKey =
-            `eventhub:ticket-order:${user.id}:${event.id}:${selectedTicket.id}`;
-
+    function updatePendingBooking(booking) {
+        setPendingBooking(booking);
         try {
-
-            // ใช้ Key เดิมเมื่อส่งคำขอจองเดิมซ้ำ
-            // เช่น อินเทอร์เน็ตหลุดระหว่างรอผล
-            let idempotencyKey =
-                sessionStorage.getItem(storageKey);
-
-            if (!idempotencyKey) {
-
-                idempotencyKey = crypto.randomUUID();
-
-                sessionStorage.setItem(
-                    storageKey,
-                    idempotencyKey,
-                );
-            }
-
-            const order = await createTicketOrder(
-                authenticatedFetch,
-                {
-                    eventId: event.id,
-                    ticketTypeId: selectedTicket.id,
-                    idempotencyKey,
-                },
-            );
-
-            // ได้รับผลการสร้างคำสั่งซื้อเรียบร้อยแล้ว
-            setCreatedOrder(order);
-
-            sessionStorage.removeItem(storageKey);
-
-            // ตั๋วที่ยืนยันแล้วให้ไปหน้าตั๋วของฉัน
-            if (order.status === 'CONFIRMED') {
-
-                navigate('/my-tickets', {
-                    replace: true,
-                });
-
-            } else if (order.status === 'PENDING_PAYMENT') {
-
-                navigate(`/orders/${order.id}`, {
-                    replace: true,
-                });
-            }
-
-        } catch (err) {
-
-            // เมื่อทราบแน่ชัดว่า Request ไม่ผ่านการตรวจข้อมูล
-            // สามารถเริ่มคำขอใหม่ได้
-            if ([400, 403, 404, 415, 422].includes(err.status)) {
-                sessionStorage.removeItem(storageKey);
-            }
-
-            setBookingError(
-                err.message ||
-                'ไม่สามารถยืนยันผลการจองได้ กรุณาลองอีกครั้ง',
-            );
-
-        } finally {
-
-            submittingRef.current = false;
-
-            setIsSubmitting(false);
+            if (booking) sessionStorage.setItem(storageKey, JSON.stringify(booking));
+            else sessionStorage.removeItem(storageKey);
+        } catch {
+            // ยังใช้คำขอเดิมได้จาก React state เมื่อ browser ปิดการใช้ storage
         }
     }
 
+    async function handleBooking() {
+        if (submittingRef.current || completed || cooldown || (!pendingBooking && !selectedTicket)) return;
+
+        const now = Date.now();
+        const age = now - pendingBooking?.requestedAt;
+        const expired = pendingBooking && (!Number.isFinite(age) || age < 0 || age >= replayWindowMs);
+        const controller = new AbortController();
+        mutation.current = controller;
+        const { signal } = controller;
+        submittingRef.current = true;
+        setIsSubmitting(true);
+        setBookingError('');
+
+        const booking = pendingBooking ?? {
+            eventId: event.id,
+            ticketTypeId: selectedTicket.id,
+            idempotencyKey: crypto.randomUUID(),
+            requestedAt: now,
+        };
+        updatePendingBooking(booking);
+
+        async function showOrder(id) {
+            let current;
+            try {
+                ({ data: current } = await getOrderDetail(authenticatedFetch, id, signal));
+            } catch {
+                if (!signal.aborted) setBookingError('พบเลขคำสั่งซื้อแล้ว แต่ยังตรวจสอบสถานะล่าสุดไม่ได้ กรุณาตรวจสอบคำขอเดิมอีกครั้ง');
+                return;
+            }
+            if (signal.aborted) return;
+            setCompleted(true);
+            updatePendingBooking(null);
+            const destination = current.status === 'CONFIRMED' ? '/my-tickets' : `/orders/${current.id}`;
+            navigate(destination, { replace: true });
+        }
+
+        async function reconcile(noOrderMessage) {
+            const result = await recoverTicketBooking(authenticatedFetch, booking, signal);
+            if (signal.aborted) return;
+            if (result.orderId) {
+                await showOrder(result.orderId);
+            } else if (result.outcome === 'NO_ORDER') {
+                updatePendingBooking(null);
+                setBookingError(noOrderMessage);
+            } else {
+                setBookingError('ยังยืนยันผลคำขอเดิมไม่ได้ กรุณาดูประวัติคำสั่งซื้อของอีเวนต์นี้');
+            }
+        }
+
+        function showFailure(error) {
+            if (signal.aborted) return;
+            const wait = Number(error.retryAfter);
+            if (Number.isFinite(wait) && wait > 0) setCooldown(Math.min(wait, 60) * 1000);
+            setBookingError(error.message || 'ยังไม่ทราบผลการจอง กรุณาตรวจสอบด้วยคำขอเดิม');
+        }
+
+        try {
+            if (booking.orderId) {
+                await showOrder(booking.orderId);
+            } else if (expired) {
+                await reconcile('หมดเวลาตรวจสอบคำขอเดิม ระบบตรวจประวัติแล้ว กรุณาเลือกประเภทตั๋วเพื่อจองอีกครั้ง');
+            } else {
+                let order;
+                try {
+                    order = await createTicketOrder(authenticatedFetch, { ...booking, signal });
+                } catch (error) {
+                    if (signal.aborted) return;
+                    const definitive = [400, 403, 404, 415, 422].includes(error.status)
+                        || (error.status === 409 && error.code !== 'REQUEST_IN_PROGRESS');
+                    if (definitive && !pendingBooking && !['TICKET_ALREADY_BOOKED', 'PENDING_ORDER_EXISTS'].includes(error.code)) {
+                        updatePendingBooking(null);
+                    } else if (definitive) {
+                        await reconcile(error.message);
+                        return;
+                    }
+                    showFailure(error);
+                    return;
+                }
+                if (signal.aborted) return;
+                updatePendingBooking({ ...booking, orderId: order.id });
+                await showOrder(order.id);
+            }
+        } catch (error) {
+            showFailure(error);
+        } finally {
+            submittingRef.current = false;
+            if (!signal.aborted) setIsSubmitting(false);
+        }
+    }
 
     if (loading) {
         return (
@@ -391,6 +409,16 @@ function TicketSelection({ slug }) {
                     {error}
                 </p>
 
+                <button type="button" className="eh-primary mt-3 mr-3" onClick={() => {
+                    setError('');
+                    setLoading(true);
+                    setAttempt(value => value + 1);
+                }}>
+                    ลองโหลดอีกครั้ง
+                </button>
+                {pendingBooking && <button type="button" disabled={isSubmitting || Boolean(cooldown)} onClick={handleBooking}>
+                    ตรวจสอบผลการจองเดิม
+                </button>}
                 <Link
                     to="/events"
                     className="mt-4 inline-block text-indigo-700"
@@ -436,7 +464,7 @@ function TicketSelection({ slug }) {
 
                 {/* รายการประเภทตั๋ว */}
                 <fieldset
-                    disabled={isSubmitting || Boolean(createdOrder)}
+                    disabled={isSubmitting || completed || Boolean(pendingBooking)}
                     className="min-w-0 space-y-4 lg:col-span-2"
                 >
 
@@ -480,7 +508,9 @@ function TicketSelection({ slug }) {
 
                     <div className="mt-5">
 
-                        {selectedTicket ? (
+                        {pendingBooking ? (
+                            <p className="text-sm text-slate-600">มีคำขอจองค้างอยู่ กรุณาตรวจสอบผลก่อนเริ่มรายการใหม่</p>
+                        ) : selectedTicket ? (
 
                             <>
                                 <p className="font-medium">
@@ -537,7 +567,7 @@ function TicketSelection({ slug }) {
                             <p>{bookingError}</p>
 
                             <Link
-                                to="/orders"
+                                to={`/orders?eventId=${encodeURIComponent(event.id)}`}
                                 className="mt-2 inline-block underline"
                             >
                                 ตรวจสอบคำสั่งซื้อของฉัน
@@ -547,10 +577,10 @@ function TicketSelection({ slug }) {
 
 
                     {/* ปุ่มยืนยันการจอง */}
-                    {!createdOrder && (
+                    {!completed && (
                         <button
                             type="button"
-                            disabled={!selectedTicket || isSubmitting}
+                            disabled={(!pendingBooking && !selectedTicket) || isSubmitting || Boolean(cooldown)}
                             aria-busy={isSubmitting}
                             onClick={handleBooking}
                             className="
@@ -564,65 +594,14 @@ function TicketSelection({ slug }) {
                         >
                             {isSubmitting
                                 ? 'กำลังสร้างคำสั่งซื้อ…'
-                                : selectedTicket?.price === 0
-                                    ? 'ยืนยันการจองตั๋วฟรี'
-                                    : 'ยืนยันการสั่งซื้อ'}
+                                : pendingBooking
+                                    ? 'ตรวจสอบผลการจองเดิม'
+                                    : selectedTicket?.price === 0
+                                        ? 'ยืนยันการจองตั๋วฟรี'
+                                        : 'ยืนยันการสั่งซื้อ'}
                         </button>
                     )}
 
-
-                    {/* แสดงผลคำสั่งซื้อที่รอชำระเงิน */}
-                    {createdOrder?.status === 'PENDING_PAYMENT' && (
-                        <div
-                            role="status"
-                            className="
-                                mt-6 rounded-2xl border border-amber-200
-                                bg-amber-50 p-5
-                            "
-                        >
-                            <h3 className="font-bold text-amber-800">
-                                สร้างคำสั่งซื้อสำเร็จ
-                            </h3>
-
-                            <p className="mt-2 text-sm">
-                                สถานะ รอชำระเงิน
-                            </p>
-
-                            <p className="mt-3 break-all text-sm">
-                                เลขที่คำสั่งซื้อ {createdOrder.orderNo}
-                            </p>
-
-                            <p className="mt-3 text-lg font-bold">
-                                {formatPrice(createdOrder.totalAmount)}
-                            </p>
-
-                            {createdOrder.paymentDueAt && (
-                                <p className="mt-2 text-sm">
-                                    กรุณาชำระเงินภายใน{' '}
-                                    {dateFormatter.format(
-                                        new Date(createdOrder.paymentDueAt),
-                                    )}
-                                </p>
-                            )}
-
-                            <Link
-                                to="/orders"
-                                className="
-                                    mt-5 block rounded-xl bg-indigo-600
-                                    px-4 py-3 text-center font-semibold text-white
-                                "
-                            >
-                                ดูคำสั่งซื้อของฉัน
-                            </Link>
-                        </div>
-                    )}
-
-                    {createdOrder &&
-                        !['PENDING_PAYMENT', 'CONFIRMED'].includes(createdOrder.status) && (
-                            <p role="status" className="mt-5">
-                                กรุณาตรวจสอบสถานะล่าสุดในหน้าคำสั่งซื้อของฉัน
-                            </p>
-                    )}
 
                 </aside>
 

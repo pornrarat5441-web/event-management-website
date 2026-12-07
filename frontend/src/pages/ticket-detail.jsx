@@ -1,3 +1,4 @@
+import AdmissionNotice from "../components/AdmissionNotice.jsx";
 import { useEffect, useState } from 'react';
 
 import {
@@ -169,6 +170,7 @@ function TicketContent({ ticketId }) {
 
                 <div className="mt-4">
                     <TicketStatusBadge status={ticket.status} />
+                    <AdmissionNotice record={ticket} />
                 </div>
             </header>
 

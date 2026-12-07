@@ -9,6 +9,7 @@ import {
     applicationParamsSchema,
     listMyApplicationsQuerySchema,
     emptyBodySchema,
+    rejectionSchema,
 } from './vendor-applications.schemas.js';
 
 function parseRequest(schema, value) {
@@ -39,6 +40,8 @@ export function createVendorApplicationsRouter({
         requireVendor,
         async (req, res) => {
             res.setHeader('Cache-Control', 'no-store');
+            res.setHeader('Deprecation', '@1796518800');
+            res.setHeader('Link', '</api/me/vendor-applications>; rel="successor-version"');
             const applications = await vendorApplicationsService.listMyApplications(
                 req.auth.user.id,
             );
@@ -52,6 +55,7 @@ export function createVendorApplicationsRouter({
 export function createContractVendorApplicationsRouter({
     authService,
     vendorApplicationsService,
+    sandboxAvailable = () => false,
 }) {
     const router = Router();
     const authenticate = requireAuth(authService);
@@ -94,9 +98,26 @@ export function createContractVendorApplicationsRouter({
                 role: req.auth.user.role,
                 applicationId,
             });
-            res.status(200).json(result);
+            res.status(200).json(req.auth.user.role === 'VENDOR' && await sandboxAvailable()
+                ? { ...result, data: { ...result.data, paymentSandboxEnabled: true } } : result);
         },
     );
+
+    for (const [action, schema] of [['approve', emptyBodySchema], ['reject', rejectionSchema]]) {
+        router.post(
+            `/:applicationId/${action}`, authenticate, requireRole('ORGANIZER'), requireIdempotencyKey,
+            validateBody(schema), async (req, res) => {
+                const { applicationId } = parseRequest(applicationParamsSchema, req.params);
+                if (action === 'reject' && !await sandboxAvailable()) {
+                    throw new AppError(503, 'PAYMENT_PROVIDER_UNAVAILABLE', 'Payment sandbox is unavailable');
+                }
+                const result = await vendorApplicationsService.reviewApplication({
+                    userId: req.auth.user.id, applicationId, idempotencyKey: req.idempotencyKey, body: req.body, action,
+                });
+                res.status(result.status).json(result.body);
+            },
+        );
+    }
 
     // POST /api/vendor-applications/:applicationId/cancel
     router.post(
@@ -122,6 +143,7 @@ export function createContractVendorApplicationsRouter({
 export function createMyVendorApplicationsRouter({
     authService,
     vendorApplicationsService,
+    sandboxAvailable = () => false,
 }) {
     const router = Router();
     const authenticate = requireAuth(authService);
@@ -138,7 +160,7 @@ export function createMyVendorApplicationsRouter({
                 userId: req.auth.user.id,
                 query,
             });
-            res.status(200).json(result);
+            res.status(200).json(await sandboxAvailable() ? { ...result, meta: { ...result.meta, paymentSandboxEnabled: true } } : result);
         },
     );
 

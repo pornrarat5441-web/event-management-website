@@ -1,4 +1,5 @@
 import { AppError } from '../utils/app-error.js';
+import { pendingTicketCapacity } from '../reservations/reservation-state.js';
 
 // ตรวจสอบตัวเลขจำนวนเต็มบวก
 function positiveInteger(value, max) {
@@ -114,18 +115,10 @@ export function ticketSummary(
             ticketType.sale_end_at,
         );
 
-    let status = ticketType.status;
-
-    // คำนวณสถานะขายใหม่
-    // เพราะรายการที่กำลังรอชำระเงินอาจหมดเวลาแล้ว
-    if (
-        duringSale &&
-        ['ON_SALE', 'SOLD_OUT'].includes(status)
-    ) {
-        status = hasSpace
-            ? 'ON_SALE'
-            : 'SOLD_OUT';
-    }
+    // SOLD_OUT ที่บันทึกไว้จะไม่เปิดขายเองเมื่อ reservation หมดเวลา
+    const status = ticketType.status === 'ON_SALE' && duringSale && !hasSpace
+        ? 'SOLD_OUT'
+        : ticketType.status;
 
     // ตรวจสอบว่าประเภทตั๋วนี้เปิดให้จองหรือไม่
     const canBook =
@@ -180,6 +173,7 @@ export function listTicketTypes(
     prisma,
     publicVisibility,
     { eventId, page, pageSize },
+    { organizer = false } = {},
 ) {
 
     return prisma.$transaction(async (tx) => {
@@ -217,9 +211,7 @@ export function listTicketTypes(
         const where = {
             event_id: eventId,
 
-            status: {
-                not: 'DRAFT',
-            },
+            ...(!organizer && { status: { not: 'DRAFT' } }),
         };
 
 
@@ -308,14 +300,7 @@ export function listTicketTypes(
 
         // จำนวนตั๋วที่กำลังรอชำระเงิน
         // นับเฉพาะรายการที่ยังไม่หมดเวลา
-        const pending =
-            await getQuantities({
-                status: 'PENDING_PAYMENT',
-
-                payment_due_at: {
-                    gt: now,
-                },
-            });
+        const pending = await getQuantities(pendingTicketCapacity(now));
 
 
         // รวมจำนวนตั๋วที่ถูกจองไว้ทั้งหมดของงาน
@@ -339,8 +324,8 @@ export function listTicketTypes(
 
 
         return {
-            data: ticketTypes.map((ticketType) =>
-                ticketSummary(
+            data: ticketTypes.map((ticketType) => ({
+                ...ticketSummary(
                     event,
                     ticketType,
 
@@ -352,7 +337,8 @@ export function listTicketTypes(
 
                     now,
                 ),
-            ),
+                ...(organizer && { storedStatus: ticketType.status }),
+            })),
 
             meta,
         };

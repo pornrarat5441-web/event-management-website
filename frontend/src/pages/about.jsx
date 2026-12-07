@@ -1,6 +1,14 @@
-import { Link } from 'react-router-dom';
+import { useEffect, useRef } from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import { publicContactEmail } from '../components/publicContact.js';
 
 export default function About() {
+    const { hash } = useLocation();
+    const contact = useRef(null);
+    useEffect(() => {
+        if (hash === '#contact-admin') contact.current?.focus();
+    }, [hash]);
+
     return (
         <div className="about-page">
 
@@ -118,13 +126,21 @@ export default function About() {
                             การจัดการพื้นที่บูธ และการเปิดขายบัตร
                         </p>
 
-                        <a href="#organizer-contact">
+                        <a href="#contact-admin">
                             คุยกับเราเรื่องจัดงาน
                         </a>
                     </div>
 
                 </section>
             </div>
+            <section id="contact-admin" ref={contact} tabIndex={-1}
+                className="eh-public-about-contact" aria-labelledby="contact-admin-title">
+                <div>
+                    <h2 id="contact-admin-title">Contact Admin</h2>
+                    <p>ติดต่อทีม EventHub เพื่อขอจัดอีเวนต์</p>
+                </div>
+                <a className="eh-public-button" href={`mailto:${publicContactEmail}`}>{publicContactEmail}</a>
+            </section>
         </div>
     );
 }

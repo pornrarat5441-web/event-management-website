@@ -10,7 +10,7 @@
 // - Organizer reviews vendor after payment
 // - Reject => Refund
 // - Approved => Confirmed booth
-// - EventHub collects payment through Payment Gateway
+// - M5 uses an isolated internal sandbox for simulated captures and compensation
 // - EventHub later settles / pays out revenue to Organizer
 // ============================================================
 
@@ -505,6 +505,7 @@ Table booths {
 
     event_id
     status
+    (status, hold_expires_at, id)
     held_by_application_id
   }
 
@@ -585,10 +586,13 @@ Table vendor_applications {
 
   paid_at timestamp
 
+  reviewed_by_user_id bigint [ref: > users.id]
   reviewed_at timestamp
   approved_at timestamp
   rejected_at timestamp
 
+  amount_snapshot decimal(12,2) [note: 'Write-once D04. Null means an unverified legacy amount.']
+  reservation_expires_at timestamp [note: 'Write-once D01 deadline. Legacy rows may be null.']
   cancelled_at timestamp
 
   updated_at timestamp [not null, default: `now()`]
@@ -600,20 +604,20 @@ Table vendor_applications {
     status
 
     (event_id, vendor_profile_id)
+    (status, reservation_expires_at, id)
   }
 
   Note: '''
   ปัจจุบัน (event_id, vendor_profile_id) ไม่เป็น UNIQUE
   จึงยังรองรับ Vendor เดียวจองมากกว่า 1 Booth ใน Event เดียวได้
-  หากภายหลังต้องการบังคับ 1 Vendor = 1 Booth/Event
-  ค่อยเปลี่ยน index นี้เป็น UNIQUE
+  C11 อนุญาตหลายบูธต่อร้าน โดยมี active hold ได้หนึ่งรายการต่อบูธ
 
   Flow:
 
   Vendor เลือก Booth
       ↓
   PENDING_PAYMENT
-      ↓ Payment Hold หมดเวลา / QR หมดอายุโดยไม่จ่าย
+      ↓ Payment Hold หมดเวลา และตรวจว่า safely unpaid
   PAYMENT_EXPIRED
 
   หรือถ้าจ่ายสำเร็จ:
@@ -703,6 +707,7 @@ Table ticket_orders {
     user_id
     event_id
     status
+    (status, payment_due_at, id)
   }
 
   Note: '''
@@ -765,6 +770,7 @@ Table tickets {
 
   issued_at timestamp [not null, default: `now()`]
 
+  admission_suspended_at timestamp
   checked_in_at timestamp
 
   Indexes {
@@ -809,6 +815,7 @@ Table payments {
 
   // ID จาก Payment Gateway
   provider_reference varchar(255)
+  sandbox boolean [not null, default: false, note: 'M5 provenance. PostgreSQL partial unique indexes protect the sandbox reference and pending attempt per parent.']
 
   qr_payload text
   qr_expires_at timestamp
@@ -824,6 +831,7 @@ Table payments {
     ticket_order_id
     payer_user_id
     status
+    (status, qr_expires_at, id)
   }
 
   Note: '''
@@ -858,7 +866,10 @@ Table refunds {
   refund_no varchar(60) [not null, unique]
 
   payment_id bigint [not null]
+  capture_id bigint [unique, note: 'Required for sandbox compensation. Historical refunds can keep null.']
 
+  effect varchar(24) [not null, default: 'NONE']
+  effect_applied_at timestamp
   amount decimal(12,2) [not null]
 
   reason text [not null]
@@ -926,6 +937,10 @@ Table payouts {
 
   net_amount decimal(14,2) [not null]
 
+  sandbox boolean [not null, default: false]
+  provider_reference varchar(80) [unique]
+  no_transfer_at timestamp
+  invalidated_at timestamp
   status payout_status [
     not null,
     default: 'PENDING'
@@ -1023,6 +1038,7 @@ Table notifications {
   related_refund_id bigint
   related_payout_id bigint
 
+  deduplication_key varchar(120) [unique]
   is_read boolean [not null, default: false]
   read_at timestamp
 
@@ -1205,3 +1221,134 @@ Ref: notifications.related_refund_id > refunds.id
 
 Ref: notifications.related_payout_id > payouts.id
 
+
+// M4 reconciliation metadata, keyed by resource and reason.
+Table reservation_exceptions {
+  resource_type varchar(24) [not null]
+  resource_id bigint [not null]
+  reason varchar(48) [not null]
+  detected_at timestamp [not null, default: `now()`]
+  last_detected_at timestamp [not null, default: `now()`]
+  resolved_at timestamp
+  details jsonb [not null]
+
+  Indexes {
+    (resource_type, resource_id, reason) [pk]
+  }
+}
+
+Enum sandbox_intent_status {
+  PENDING
+  CAPTURED
+  FAILED
+  EXPIRED
+}
+
+Enum payment_capture_outcome {
+  PENDING
+  FULFILLED
+  COMPENSATE
+  REVIEW
+}
+
+Table sandbox_payment_intents {
+  payment_id bigint [pk, ref: > payments.id]
+  reference varchar(80) [not null, unique]
+  amount_satang bigint [not null]
+  expires_at timestamp [not null]
+  status sandbox_intent_status [not null, default: 'PENDING']
+  created_at timestamp [not null, default: `now()`]
+}
+
+Table sandbox_payment_events {
+  id bigint [pk, increment]
+  event_key varchar(80) [not null, unique]
+  payment_id bigint [ref: > payments.id]
+  payout_id bigint [ref: > payouts.id]
+  kind varchar(24) [not null]
+  facts jsonb [not null]
+  recorded_at timestamp [not null, default: `now()`]
+  deliver_at timestamp
+  accepted_at timestamp
+  processed_at timestamp
+  retry_at timestamp
+  attempts int [not null, default: 0]
+
+  Indexes {
+    (processed_at, accepted_at, deliver_at, id)
+    (payment_id, kind, processed_at)
+    (payout_id, kind, processed_at)
+  }
+}
+
+Table payment_captures {
+  id bigint [pk, increment]
+  reference varchar(80) [not null, unique]
+  payment_id bigint [not null, ref: > payments.id]
+  amount_satang bigint [not null]
+  currency char(3) [not null]
+  occurred_at timestamp [not null]
+  outcome payment_capture_outcome [not null, default: 'PENDING']
+  reason varchar(48)
+  fulfilled_order_id bigint [unique, ref: > ticket_orders.id]
+  fulfilled_vendor_id bigint [unique, ref: > vendor_applications.id]
+  recorded_at timestamp [not null, default: `now()`]
+
+  Indexes {
+    (payment_id, outcome)
+  }
+}
+
+Table sandbox_refund_intents {
+  refund_id bigint [pk, ref: > refunds.id]
+  reference varchar(80) [not null, unique]
+  amount_satang bigint [not null]
+  status refund_status [not null, default: 'PROCESSING']
+  created_at timestamp [not null, default: `now()`]
+}
+
+Ref: refunds.capture_id > payment_captures.id
+
+// M6 DDL adds a partial unique active allocation per capture, immutable paid snapshots,
+// deferred totals validation, trusted confirmation guards and matching entitlement effects.
+// Legacy Payment-level payout_items are retained with no synthetic capture backfill.
+Table event_cancellations {
+  event_id bigint [pk, ref: > events.id]
+  operation_key uuid [not null, unique]
+  reason text [not null]
+  requested_at timestamp [not null, default: `now()`]
+}
+
+Table payout_capture_allocations {
+  id bigint [pk, increment]
+  payout_id bigint [not null, ref: > payouts.id]
+  capture_id bigint [not null, ref: > payment_captures.id]
+  gross_satang bigint [not null]
+  refund_satang bigint [not null]
+  released_at timestamp
+  indexes {
+    (payout_id, capture_id) [unique]
+    capture_id
+  }
+}
+
+Table sandbox_payout_intents {
+  payout_id bigint [pk, ref: > payouts.id]
+  amount_satang bigint [not null]
+  status payout_status [not null, default: 'PROCESSING']
+  attempt int [not null, default: 1]
+  created_at timestamp [not null, default: `now()`]
+}
+
+Table financial_adjustments {
+  refund_id bigint [pk, ref: > refunds.id]
+  payout_id bigint [not null, ref: > payouts.id]
+  capture_id bigint [not null, ref: > payment_captures.id]
+  amount_satang bigint [not null]
+  reason text [not null]
+  detected_at timestamp [not null, default: `now()`]
+  resolved_at timestamp
+  indexes {
+    payout_id
+  }
+}
