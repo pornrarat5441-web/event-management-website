@@ -12,6 +12,7 @@ export default function Home({ children }) {
     const { user, authStatus, isCheckingSession, sessionError } = useAuth();
     const isHome = pathname === '/';
     const publicRole = !user || user.role === 'VISITOR';
+    const enhancedLayout = publicRole || user?.role === 'VENDOR';
     const guest = authStatus === 'unauthenticated' && !sessionError;
     const navbarReady = !isCheckingSession && authStatus !== 'checking' && !sessionError;
     const [params, setParams] = useSearchParams();
@@ -138,14 +139,14 @@ export default function Home({ children }) {
                 </div>
             </dialog>
 
-            <main id="top" className={publicRole && pathname !== '/events' && isHome ? 'eh-public-content' : undefined}>
+            <main id="top" className={enhancedLayout && pathname !== '/events' && isHome ? 'eh-public-content' : undefined}>
                 {children ?? (
                     <>
-                        <section className={publicRole ? 'eh-hero eh-homepage-hero' : 'eh-hero'} aria-labelledby="home-title">
+                        <section className={enhancedLayout ? 'eh-hero eh-homepage-hero' : 'eh-hero'} aria-labelledby="home-title">
                             <div className="eh-hero-copy">
-                                <h1 id="home-title">ค้นหาอีเวนต์{publicRole && <br />}ที่คุณสนใจ</h1>
-                                {publicRole && <p>ค้นพบงานใหม่ ๆ เลือกอีเวนต์ที่ใช่ แล้วออกไปเจอกัน</p>}
-                                {publicRole && <div ref={slot} className="eh-home-search-slot">
+                                <h1 id="home-title">ค้นหาอีเวนต์{enhancedLayout && <br />}ที่คุณสนใจ</h1>
+                                {enhancedLayout && <p>ค้นพบงานใหม่ ๆ เลือกอีเวนต์ที่ใช่ แล้วออกไปเจอกัน</p>}
+                                {enhancedLayout && <div ref={slot} className="eh-home-search-slot">
                                     <form ref={form} role="search" aria-label="ค้นหาอีเวนต์บนหน้าแรก" onSubmit={submitSearch}
                                         className="eh-search eh-home-search" inert={docked}>
                                         <label htmlFor="home-search" className="sr-only">ชื่องาน หมวดหมู่ หรือสถานที่</label>
@@ -155,10 +156,10 @@ export default function Home({ children }) {
                                     </form>
                                 </div>}
                             </div>
-                            {publicRole && <HeroArtwork />}
+                            {enhancedLayout && <HeroArtwork />}
                         </section>
 
-                        {!publicRole && <div ref={slot} className="eh-search-dock" data-docked={docked}>
+                        {!enhancedLayout && <div ref={slot} className="eh-search-dock" data-docked={docked}>
                             <form ref={form} role="search" aria-label="ค้นหาอีเวนต์" onSubmit={submitSearch} className="eh-search" inert={docked}>
                                 <label htmlFor="home-search" className="sr-only">ชื่องาน หมวดหมู่ หรือสถานที่</label>
                                 <input id="home-search" type="search" maxLength={100} value={text}
@@ -167,7 +168,7 @@ export default function Home({ children }) {
                             </form>
                         </div>}
 
-                        {publicRole && <CategoryChips category={category} onSelect={selectCategory} />}
+                        {enhancedLayout && <CategoryChips category={category} onSelect={selectCategory} />}
 
                         <section id="upcoming-events" className="eh-content eh-home-upcoming" aria-labelledby="events-title">
                             {user && state?.message && <p role="status">{state.message}</p>}
@@ -181,7 +182,7 @@ export default function Home({ children }) {
                                     setParams(next);
                                 }}>ล้างการค้นหา</button>}
                             </div>
-                            <EventResults query={query} preview enhanced={publicRole} />
+                            <EventResults query={query} preview enhanced={enhancedLayout} />
                         </section>
 
                         {publicRole && <VendorDiscovery guest={guest} />}

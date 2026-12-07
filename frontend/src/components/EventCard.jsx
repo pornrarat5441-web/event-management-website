@@ -29,13 +29,13 @@ function previewTicketPrice(eventId, signal) {
     });
 }
 
-export default function EventCard({ event, enhanced = false, purchase = false }) {
+export default function EventCard({ event, enhanced = false, purchase = false, vendor = false }) {
     const card = useRef(null);
     const [artFailed, setArtFailed] = useState(false);
     const [price, setPrice] = useState(null);
-    const eventPath = `/events/${encodeURIComponent(event.slug)}`;
+    const eventPath = `${vendor ? '/vendor/events' : '/events'}/${encodeURIComponent(event.slug)}`;
     useEffect(() => {
-        if (!enhanced || event.status !== 'PUBLISHED') return undefined;
+        if (vendor || !enhanced || event.status !== 'PUBLISHED') return undefined;
         const controller = new AbortController();
         const observer = new IntersectionObserver(([entry]) => {
             if (!entry.isIntersecting) return;
@@ -46,7 +46,7 @@ export default function EventCard({ event, enhanced = false, purchase = false })
         });
         observer.observe(card.current);
         return () => { observer.disconnect(); controller.abort(); };
-    }, [enhanced, event.id, event.status]);
+    }, [enhanced, vendor, event.id, event.status]);
 
     return (
         <article ref={card} className={`eh-event-card relative ${enhanced ? 'eh-public-event-card' : ''} ${purchase ? 'flex flex-col' : ''}`}>
@@ -89,11 +89,18 @@ export default function EventCard({ event, enhanced = false, purchase = false })
                         <p className="mt-1 text-sm text-slate-600">{event.venueName}</p>
                     )}
                     {enhanced && event.province && <p className="text-sm text-slate-600">{event.province}</p>}
-                    {price !== null && <p className="eh-card-price">{price === 0 ? 'มีบัตรฟรี' : `เริ่มต้น ${currency.format(price)} บาท`}</p>}
+                    {!vendor && price !== null && <p className="eh-card-price">{price === 0 ? 'มีบัตรฟรี' : `เริ่มต้น ${currency.format(price)} บาท`}</p>}
+                    {vendor && (
+                        <div className="mt-4 space-y-2">
+                            <p className="text-sm text-slate-600">{event.status === 'VENDOR_OPEN' ? 'เปิดรับร้านค้า' : event.status === 'PUBLISHED' ? 'เผยแพร่แล้ว' : 'ดูสถานะในรายละเอียด'}</p>
+                            <p className="eh-card-price">บูธว่าง {event.availableBoothCount} บูธ</p>
+                            <span className="eh-primary inline-flex">ดูรายละเอียดและเลือกจองบูธ</span>
+                        </div>
+                    )}
                 </div>
             </Link>
 
-            {purchase && price !== null && (
+            {!vendor && purchase && price !== null && (
                 <div className="px-5 pb-5">
                     <Link to={`${eventPath}/tickets`} className="eh-primary" aria-label={`เลือกบัตร ${event.title}`}>
                         เลือกบัตร
@@ -101,10 +108,10 @@ export default function EventCard({ event, enhanced = false, purchase = false })
                 </div>
             )}
 
-            <FavoriteButton
+            {!vendor && <FavoriteButton
                 event={event}
                 className="absolute right-3 top-3 z-10"
-            />
+            />}
         </article>
     );
 }

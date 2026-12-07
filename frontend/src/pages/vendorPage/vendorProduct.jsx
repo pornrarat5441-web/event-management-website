@@ -25,7 +25,7 @@ const emptyForm = {
 function ProductImage({ product }) {
   const [failedImage, setFailedImage] = useState(null);
   if (!product.imageUrl?.startsWith("https://") || failedImage === product.imageUrl) {
-    return <p className="grid aspect-square w-full place-items-center bg-slate-100 p-4 text-sm text-slate-600">ไม่มีรูปภาพ</p>;
+    return <p className="grid aspect-square w-full place-items-center bg-gradient-to-br from-[#DAE8FF] to-[#DED9F2] p-4 text-sm text-[#62627B]">ไม่มีรูปภาพ</p>;
   }
   return <img className="aspect-square w-full object-cover" src={product.imageUrl} alt={product.name}
     onError={() => setFailedImage(product.imageUrl)} />;
@@ -179,16 +179,16 @@ function VendorProductList() {
 
   return (
     <SidebarLayout>
-      <main className="mx-auto max-w-6xl px-6 py-8">
-        <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
+      <main className="mx-auto w-full max-w-6xl min-w-0 px-4 py-8 text-[#222544] sm:px-6 lg:py-10">
+        <div className="mb-7 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#E2E1EF] bg-gradient-to-br from-[#EEF3FF] to-[#EAE5F8] p-5 sm:p-7">
           <div>
-            <h1 className="text-4xl font-bold text-gray-900">My Products</h1>
-            <p className="text-sm text-gray-600">สินค้าของฉัน</p>
+            <h1 className="text-3xl font-bold tracking-tight text-[#272459] sm:text-4xl">สินค้าของฉัน</h1>
+            <p className="text-sm text-[#62627B]">จัดการรายการสินค้า ราคา และการแสดงสินค้าในร้านของคุณ</p>
           </div>
           <button
             type="button"
             onClick={openAddForm}
-            className="rounded-xl bg-[#1242A3] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-900"
+            className="eh-primary shrink-0 text-sm font-semibold"
           >
             + เพิ่มสินค้าใหม่
           </button>
@@ -197,15 +197,15 @@ function VendorProductList() {
         {showForm && (
           <form
             onSubmit={handleSaveProduct}
-            className="mb-8 rounded-2xl border border-slate-200 bg-white p-6 shadow-md"
+            className="mb-8 rounded-2xl border border-[#E2E1EF] bg-white p-5 shadow-sm sm:p-6"
           >
-            <h2 className="mb-4 text-xl font-bold text-gray-900">
+            <h2 className="mb-4 text-xl font-bold text-[#222544]">
               {editingId ? "แก้ไขสินค้า" : "เพิ่มสินค้าใหม่"}
             </h2>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <label htmlFor="vendor-product-name" className="mb-1 block text-sm font-medium text-gray-700">
+                <label htmlFor="vendor-product-name" className="mb-1 block text-sm font-medium text-[#454568]">
                   ชื่อสินค้า *
                 </label>
                 <input
@@ -215,13 +215,13 @@ function VendorProductList() {
                   maxLength={200}
                   value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  className="w-full rounded-lg border border-slate-300 p-2.5 text-sm"
+                  className="w-full rounded-xl border border-[#DCDCED] bg-[#FAFAFF] p-2.5 text-sm outline-none transition focus:border-[#373785] focus:ring-2 focus:ring-[#A99DD0]/40"
                   placeholder="เช่น Cold Brew Coffee"
                 />
               </div>
 
               <div>
-                <label htmlFor="vendor-product-price" className="mb-1 block text-sm font-medium text-gray-700">
+                <label htmlFor="vendor-product-price" className="mb-1 block text-sm font-medium text-[#454568]">
                   ราคา (บาท) — เว้นว่างหากให้สอบถามที่ร้าน
                 </label>
                 <input
@@ -231,13 +231,13 @@ function VendorProductList() {
                   step="0.01"
                   value={form.price}
                   onChange={(e) => setForm({ ...form, price: e.target.value })}
-                  className="w-full rounded-lg border border-slate-300 p-2.5 text-sm"
+                  className="w-full rounded-xl border border-[#DCDCED] bg-[#FAFAFF] p-2.5 text-sm outline-none transition focus:border-[#373785] focus:ring-2 focus:ring-[#A99DD0]/40"
                   placeholder="120"
                 />
               </div>
 
               <div className="sm:col-span-2">
-                <label htmlFor="vendor-product-description" className="mb-1 block text-sm font-medium text-gray-700">
+                <label htmlFor="vendor-product-description" className="mb-1 block text-sm font-medium text-[#454568]">
                   รายละเอียดสินค้า
                 </label>
                 <textarea
@@ -248,12 +248,12 @@ function VendorProductList() {
                   onChange={(e) =>
                     setForm({ ...form, description: e.target.value })
                   }
-                  className="w-full rounded-lg border border-slate-300 p-2.5 text-sm"
+                  className="w-full rounded-xl border border-[#DCDCED] bg-[#FAFAFF] p-2.5 text-sm outline-none transition focus:border-[#373785] focus:ring-2 focus:ring-[#A99DD0]/40"
                 />
               </div>
 
               <div className="sm:col-span-2">
-                <label htmlFor="vendor-product-image" className="mb-1 block text-sm font-medium text-gray-700">
+                <label htmlFor="vendor-product-image" className="mb-1 block text-sm font-medium text-[#454568]">
                   URL รูปภาพสินค้า (HTTPS)
                 </label>
                 <input
@@ -264,20 +264,20 @@ function VendorProductList() {
                   onChange={(e) =>
                     setForm({ ...form, imageUrl: e.target.value })
                   }
-                  className="w-full rounded-lg border border-slate-300 p-2.5 text-sm"
+                  className="w-full rounded-xl border border-[#DCDCED] bg-[#FAFAFF] p-2.5 text-sm outline-none transition focus:border-[#373785] focus:ring-2 focus:ring-[#A99DD0]/40"
                   placeholder="https://example.com/product.jpg"
                 />
               </div>
 
               <div className="sm:col-span-2">
-                <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-gray-700">
+                <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-[#454568]">
                   <input
                     type="checkbox"
                     checked={form.isActive}
                     onChange={(e) =>
                       setForm({ ...form, isActive: e.target.checked })
                     }
-                    className="h-4 w-4 accent-[#1242A3]"
+                    className="h-4 w-4 accent-[#373785]"
                   />
                   เปิดแสดงสินค้าให้ผู้เข้าชมเห็น
                 </label>
@@ -294,14 +294,14 @@ function VendorProductList() {
               <button
                 type="submit"
                 disabled={saving}
-                className="rounded-xl bg-[#1242A3] px-5 py-2 text-sm font-medium text-white hover:bg-blue-900 disabled:opacity-50"
+                className="eh-primary disabled:opacity-50"
               >
                 {saving ? "กำลังบันทึก..." : "บันทึกสินค้า"}
               </button>
               <button
                 type="button"
                 onClick={() => setShowForm(false)}
-                className="rounded-xl border border-gray-300 px-5 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+                className="rounded-full border border-[#DCDCED] px-5 py-2 text-sm font-medium text-[#373785] hover:bg-[#F0EEF9]"
               >
                 ยกเลิก
               </button>
@@ -309,14 +309,14 @@ function VendorProductList() {
           </form>
         )}
 
-        <label className="mb-5 grid max-w-xs gap-1">การแสดงสินค้า
-          <select value={filter} className="rounded-lg border bg-white p-2" onChange={event => { setFilter(event.target.value); setPage(1); }}>
+        <label className="mb-5 grid max-w-xs gap-1 text-sm font-medium">การแสดงสินค้า
+          <select value={filter} className="rounded-xl border border-[#DCDCED] bg-white p-2.5 outline-none focus:border-[#373785] focus:ring-2 focus:ring-[#A99DD0]/40" onChange={event => { setFilter(event.target.value); setPage(1); }}>
             <option value="">ทุกสินค้า</option><option value="true">แสดงอยู่</option><option value="false">ซ่อนอยู่</option>
           </select>
         </label>
         {mutationError && <p role="alert" className="mb-3 text-red-700">{mutationError}</p>}
         {isLoading ? (
-          <p role="status" className="text-gray-600">
+          <p role="status" className="text-[#62627B]">
             กำลังโหลดรายการสินค้า...
           </p>
         ) : error ? (
@@ -325,7 +325,7 @@ function VendorProductList() {
             <button type="button" className="underline" onClick={() => setAttempt(value => value + 1)}>ลองอีกครั้ง</button>
           </div>
         ) : products.length === 0 ? (
-          <p role="status" className="rounded-xl bg-white p-6 text-gray-600">
+          <p role="status" className="rounded-2xl border border-[#E2E1EF] bg-white p-6 text-[#62627B]">
             {filter ? "ไม่พบสินค้าตามตัวกรอง" : "ร้านนี้ยังไม่มีสินค้า"}
           </p>
         ) : (
@@ -333,45 +333,45 @@ function VendorProductList() {
             {products.map((product) => (
               <article
                 key={product.id}
-                className={`overflow-hidden rounded-xl bg-white shadow ${
+                className={`flex min-w-0 flex-col overflow-hidden rounded-2xl border border-[#E2E1EF] bg-white shadow-sm ${
                   !product.isActive ? "opacity-70" : ""
                 }`}
               >
                 <ProductImage product={product} />
 
-                <div className="p-4 pb-0">
+                <div className="flex-1 p-4 pb-0">
                   <div className="flex items-start justify-between gap-2">
-                    <h3 className="font-semibold text-gray-900">
+                    <h3 className="font-semibold text-[#222544]">
                       {product.name}
                     </h3>
                     <span
                       className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${
                         product.isActive
                           ? "bg-emerald-100 text-emerald-700"
-                          : "bg-gray-200 text-gray-600"
+                          : "bg-gray-200 text-[#62627B]"
                       }`}
                     >
                       {product.isActive ? "แสดงอยู่" : "ซ่อนอยู่"}
                     </span>
                   </div>
                   {product.description && (
-                    <p className="mt-1 text-sm text-gray-600">
+                    <p className="mt-1 text-sm text-[#62627B]">
                       {product.description}
                     </p>
                   )}
-                  <p className="mt-3 font-bold text-green-700">
+                  <p className="mt-3 font-bold text-[#373785]">
                     {product.price == null
                       ? "สอบถามราคาที่ร้าน"
                       : priceFormatter.format(product.price)}
                   </p>
                 </div>
 
-                <div className="flex items-center gap-2 p-4">
+                <div className="flex flex-wrap items-center gap-2 border-t border-[#EFEDF7] p-4 mt-4">
                   <button
                     type="button"
                     disabled={saving}
                     onClick={() => handleEditProduct(product)}
-                    className="flex-1 rounded-full border border-gray-300 bg-white py-2 text-center text-sm font-medium text-gray-900 transition hover:bg-gray-50"
+                    className="flex-1 rounded-full border border-[#DCDCED] bg-white py-2 text-center text-sm font-medium text-[#222544] transition hover:bg-[#F0EEF9]"
                   >
                     แก้ไข
                   </button>
@@ -379,7 +379,7 @@ function VendorProductList() {
                     type="button"
                     disabled={saving}
                     onClick={() => handleToggleActive(product)}
-                    className="rounded-full border border-gray-300 bg-white px-3 py-2 text-xs font-medium text-gray-700 transition hover:bg-gray-50"
+                    className="rounded-full border border-[#DCDCED] bg-white px-3 py-2 text-xs font-medium text-[#454568] transition hover:bg-[#F0EEF9]"
                   >
                     {product.isActive ? "ซ่อน" : "แสดง"}
                   </button>
@@ -388,7 +388,7 @@ function VendorProductList() {
                     disabled={saving}
                     onClick={() => handleDeleteProduct(product.id)}
                     aria-label="ลบสินค้า"
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#EB1414] text-white shadow-sm transition hover:bg-red-700"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-red-200 bg-red-50 text-red-700 transition hover:bg-red-100"
                   >
                     <svg
                       className="h-4 w-4"
@@ -410,7 +410,7 @@ function VendorProductList() {
           </div>
         )}
         {(page > 1 || page < totalPages) && (
-          <nav aria-label="แบ่งหน้า" className="mt-5 flex gap-4">
+          <nav aria-label="แบ่งหน้า" className="mt-6 flex flex-wrap items-center justify-center gap-4 text-sm text-[#373785]">
             <button type="button" className="underline" disabled={page <= 1 || isLoading} onClick={() => setPage(page - 1)}>ก่อนหน้า</button>
             <span>หน้า {page}</span>
             <button type="button" className="underline" disabled={page >= totalPages || isLoading} onClick={() => setPage(page + 1)}>ถัดไป</button>

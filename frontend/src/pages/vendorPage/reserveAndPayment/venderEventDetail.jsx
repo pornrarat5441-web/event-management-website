@@ -219,7 +219,7 @@ function BoothBookingSection({
     }
 
     return (
-        <section aria-labelledby="vendor-booths-title" className="space-y-6">
+        <section aria-labelledby="vendor-booths-title" className="space-y-6 rounded-2xl border border-[#E2E1EF] bg-[#FAFAFF] p-4 sm:p-6">
             <div className="flex flex-wrap items-end justify-between gap-4">
                 <div>
                     <h2 id="vendor-booths-title">เลือกบูธสำหรับร้านค้า</h2>
@@ -234,7 +234,7 @@ function BoothBookingSection({
                             aria-label="กรองตามโซน"
                             value={filters.zoneId}
                             onChange={(e) => updateFilter({ zoneId: e.target.value, page: 1 })}
-                            className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                            className="rounded-xl border border-[#DCDCED] bg-white px-3 py-2 text-sm focus:border-[#373785] focus:outline-none focus:ring-2 focus:ring-[#A99DD0]/40"
                         >
                             <option value="">ทุกโซน</option>
                             {zones.map((z) => (
@@ -250,7 +250,7 @@ function BoothBookingSection({
                             type="checkbox"
                             checked={filters.bookableForMe}
                             onChange={(e) => updateFilter({ bookableForMe: e.target.checked, page: 1 })}
-                            className="h-4 w-4 accent-indigo-600"
+                            className="h-4 w-4 accent-[#373785]"
                         />
                         แสดงเฉพาะบูธที่จองได้
                     </label>
@@ -308,9 +308,9 @@ function BoothBookingSection({
                         return (
                             <article
                                 key={booth.id}
-                                className={`ed-card flex flex-col justify-between transition ${
+                                className={`ed-card flex min-w-0 flex-col justify-between transition ${
                                     isSelected
-                                        ? 'border-indigo-600 ring-2 ring-indigo-500/30'
+                                        ? 'border-[#373785] ring-2 ring-[#A99DD0]/50'
                                         : ''
                                 } ${!isAvailable ? 'opacity-75' : ''}`}
                             >
@@ -356,7 +356,7 @@ function BoothBookingSection({
                                 </div>
 
                                 <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
-                                    <span className="text-lg font-bold text-indigo-700">
+                                    <span className="text-lg font-bold tabular-nums text-[#373785]">
                                         {moneyFormatter.format(booth.boothType.price)}
                                     </span>
 
@@ -371,8 +371,8 @@ function BoothBookingSection({
                                             }}
                                             className={`rounded-xl px-4 py-2 text-sm font-semibold transition ${
                                                 isSelected
-                                                    ? 'bg-indigo-700 text-white'
-                                                    : 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100'
+                                                    ? 'bg-[#373785] text-white'
+                                                    : 'bg-[#EEEBF8] text-[#373785] hover:bg-[#E2DDF4]'
                                             }`}
                                         >
                                             {isSelected ? 'เลือกอยู่' : 'เลือกบูธนี้'}
@@ -399,7 +399,7 @@ function BoothBookingSection({
             {!pending && selectedBooth?.canBook && isVendor && bookingOpen && (
                 <form
                     onSubmit={handleBookBooth}
-                    className="rounded-2xl border border-indigo-200 bg-white p-6 shadow-sm"
+                    className="rounded-2xl border border-[#DCDCED] bg-white p-5 shadow-sm sm:p-6"
                 >
                     <h3 className="text-lg font-bold text-slate-900">
                         ยืนยันการจองบูธ {selectedBooth.boothCode}
@@ -410,7 +410,7 @@ function BoothBookingSection({
                     <p className="mt-1 text-sm text-slate-600">
                         {selectedBooth.boothType.name}
                         {selectedBooth.zone ? ` · ${selectedBooth.zone.name}` : ''} · ราคา{' '}
-                        <span className="font-semibold text-indigo-700">
+                        <span className="font-semibold text-[#373785]">
                             {moneyFormatter.format(selectedBooth.boothType.price)}
                         </span>
                     </p>
@@ -429,7 +429,7 @@ function BoothBookingSection({
                             value={applicationMessage}
                             onChange={(e) => setApplicationMessage(e.target.value)}
                             placeholder="เช่น ร้านขายกาแฟและเบเกอรี่โฮมเมด"
-                            className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-indigo-500 focus:outline-none"
+                            className="mt-1.5 w-full rounded-xl border border-[#DCDCED] bg-[#FAFAFF] px-3.5 py-2.5 text-sm focus:border-[#373785] focus:outline-none focus:ring-2 focus:ring-[#A99DD0]/40"
                         />
                     </div>
 
@@ -448,7 +448,7 @@ function BoothBookingSection({
                             type="button"
                             onClick={() => setSelectedBoothId(null)}
                             disabled={submitting}
-                            className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                            className="rounded-full border border-[#DCDCED] px-4 py-2.5 text-sm font-medium text-[#373785] hover:bg-[#EEEBF8]"
                         >
                             ยกเลิก
                         </button>
@@ -521,7 +521,7 @@ function VendorDetails({
             </section>
 
             {(e.boothBookingStartAt || e.boothBookingEndAt || e.allowedVendorCategories?.length > 0) && (
-                <section className="ed-card space-y-2" aria-label="เงื่อนไขการจองบูธ">
+                <section className="ed-card space-y-2 border-[#E2E1EF]" aria-label="เงื่อนไขการจองบูธ">
                     <h2>ข้อมูลการเปิดรับร้านค้า</h2>
                     {e.boothBookingStartAt && (
                         <p className="text-sm text-slate-700">
