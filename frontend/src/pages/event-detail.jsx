@@ -1,3 +1,4 @@
+import { categoryLabel } from '../components/categoryLabel.js';
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useAuth } from '../api/AuthProvider.jsx';
@@ -249,7 +250,7 @@ function Details({ event: e }) {
 
                 <p className="font-semibold">
                     {labels[e.status]} · {
-                        e.categories.map(c => c.name).join(' · ')
+                        e.categories.map(category => categoryLabel(category.name)).join(' · ')
                     }
                 </p>
 

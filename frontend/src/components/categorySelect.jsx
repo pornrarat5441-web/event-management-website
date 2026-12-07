@@ -1,3 +1,4 @@
+import { categoryLabel } from './categoryLabel.js';
 // src/components/CategorySelect.jsx
 export default function CategorySelect({
   label = "หมวดหมู่ร้านค้า",
@@ -25,7 +26,7 @@ export default function CategorySelect({
           </option>
           {options.map((item) => (
             <option key={item.id} value={item.id}>
-              {item.name}
+              {categoryLabel(item.name)}
             </option>
           ))}
         </select>

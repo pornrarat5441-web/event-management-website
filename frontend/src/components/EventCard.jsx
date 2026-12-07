@@ -1,3 +1,4 @@
+import { categoryLabel } from './categoryLabel.js';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getTicketTypes } from '../api/ticketsApi.js';
@@ -68,7 +69,7 @@ export default function EventCard({ event, enhanced = false, purchase = false })
                 ) : enhanced && <div className="eh-event-cover eh-cover-fallback" aria-hidden="true"><span>✦</span></div>}
 
                 <div className="p-5">
-                    {enhanced && event.categories?.length > 0 && <p className="eh-card-categories">{event.categories.map(c => c.name).join(' · ')}</p>}
+                    {enhanced && event.categories?.length > 0 && <p className="eh-card-categories">{event.categories.map(category => categoryLabel(category.name)).join(' · ')}</p>}
                     {!enhanced && event.province && (
                         <p className="text-sm text-indigo-700">{event.province}</p>
                     )}

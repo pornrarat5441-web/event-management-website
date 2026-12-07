@@ -1,3 +1,4 @@
+import { categoryLabel } from './categoryLabel.js';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getEventCategories, getPublicEvents } from '../api/eventsApi.js';
@@ -44,7 +45,7 @@ export function CategoryChips({ category, onSelect }) {
                 <button type="button" aria-pressed={!category} onClick={() => onSelect('')}>ทั้งหมด</button>
                 {state.items?.map(item => (
                     <button key={item.id} type="button" aria-pressed={item.id === category} onClick={() => onSelect(item.id)}>
-                        {item.name}
+                        {categoryLabel(item.name)}
                     </button>
                 ))}
             </div>

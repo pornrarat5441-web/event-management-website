@@ -1,3 +1,4 @@
+import { categoryLabel } from '../../../components/categoryLabel.js';
 import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../../../api/AuthProvider.jsx";
@@ -74,7 +75,7 @@ export default function OrganizerEventDetails() {
             <div className="flex flex-wrap justify-between gap-4">
               <div className="min-w-0">
                 <h2 className="break-words text-2xl font-bold">{event.title}</h2>
-                {event.categories.length > 0 && <p>{event.categories.map(category => category.name).join(", ")}</p>}
+                {event.categories.length > 0 && <p>{event.categories.map(category => categoryLabel(category.name)).join(", ")}</p>}
                 {event.publishedAt && <p>เผยแพร่เมื่อ {displayDate(event.publishedAt)}</p>}
               </div>
               <PublishEvent key={event.id} event={event} refresh={refresh} />

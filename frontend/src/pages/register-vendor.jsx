@@ -1,3 +1,4 @@
+import { categoryLabel } from '../components/categoryLabel.js';
 import { apiUrl } from '../api/apiUrl.js';
 import { useState, useEffect } from 'react';
 import {Link,useNavigate,} from 'react-router-dom';
@@ -351,7 +352,7 @@ export default function VendorRegister() {
                                         disabled={isSubmitting || (!checked && formData.categoryIds.length >= 20)}
                                         className="accent-indigo-600"
                                     />
-                                    {name}
+                                    {categoryLabel(name)}
                                 </label>
                             );
                         })}

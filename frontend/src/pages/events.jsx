@@ -1,3 +1,4 @@
+import { categoryLabel } from '../components/categoryLabel.js';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { getEventCategories } from '../api/eventsApi.js';
@@ -23,7 +24,7 @@ export default function Events() {
     const [dateError, setDateError] = useState(false);
     const filterSummary = [
         query && `คำค้น “${query}”`,
-        category && (categories?.find(item => item.id === category)?.name ?? 'หมวดหมู่ที่เลือก'),
+        category && (categoryLabel(categories?.find(item => item.id === category)?.name ?? 'หมวดหมู่ที่เลือก')),
         params.get('province'),
         params.get('from') && `ตั้งแต่ ${params.get('from')}`,
         params.get('to') && `ถึง ${params.get('to')}`,
@@ -85,7 +86,7 @@ export default function Events() {
                         {category && !categories?.some(item => item.id === category) && (
                             <option value={category}>หมวดหมู่ที่เลือก</option>
                         )}
-                        {categories?.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+                        {categories?.map(item => <option key={item.id} value={item.id}>{categoryLabel(item.name)}</option>)}
                     </select>
                 </label>
                 <label>

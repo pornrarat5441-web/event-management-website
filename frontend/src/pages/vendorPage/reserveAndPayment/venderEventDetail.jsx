@@ -1,3 +1,4 @@
+import { categoryLabel } from '../../../components/categoryLabel.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 
@@ -488,7 +489,7 @@ function VendorDetails({
 
                 <p className="font-semibold">
                     {eventStatusLabels[e.status] || e.status} ·{' '}
-                    {e.categories.map((c) => c.name).join(' · ')}
+                    {e.categories.map(category => categoryLabel(category.name)).join(' · ')}
                 </p>
 
                 <p>จัดโดย {e.organizer.organizationName}</p>
@@ -535,7 +536,7 @@ function VendorDetails({
                     {e.allowedVendorCategories?.length > 0 && (
                         <p className="text-sm text-slate-700">
                             หมวดหมู่ร้านค้าที่เปิดรับ:{' '}
-                            {e.allowedVendorCategories.map((c) => c.name).join(', ')}
+                            {e.allowedVendorCategories.map(category => categoryLabel(category.name)).join(', ')}
                         </p>
                     )}
                 </section>

@@ -1,3 +1,4 @@
+import { categoryLabel } from '../../components/categoryLabel.js';
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { getEventCategories, getPublicEvents } from "../../api/eventsApi.js";
@@ -82,7 +83,7 @@ function VendorSearchResults() {
               <option value="">ทุกหมวดหมู่</option>
               {!categoryOptions.some(category => category.id === params.get("category")) && params.get("category")
                 && <option value={params.get("category")}>หมวดหมู่ที่เลือก</option>}
-              {categoryOptions.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}
+              {categoryOptions.map(category => <option key={category.id} value={category.id}>{categoryLabel(category.name)}</option>)}
             </select>
           </label>
           <label className="grid gap-1">จังหวัด

@@ -1,3 +1,4 @@
+import { categoryLabel } from '../../components/categoryLabel.js';
 import { useEffect, useRef, useState } from "react";
 
 import { useAuth } from "../../api/AuthProvider.jsx";
@@ -189,7 +190,7 @@ function VendorShopForm() {
                       key={cat.id}
                       className="inline-block rounded-full bg-gray-200/90 px-3 py-1 text-sm font-semibold text-gray-700"
                     >
-                      {cat.name}
+                      {categoryLabel(cat.name)}
                     </span>
                   ))}
                 </div>
@@ -235,7 +236,7 @@ function VendorShopForm() {
                           : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
                       }`}
                     >
-                      {cat.name}
+                      {categoryLabel(cat.name)}
                     </button>
                   );
                 })}
