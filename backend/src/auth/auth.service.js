@@ -22,6 +22,10 @@ function hashPasswordResetToken(token) {
 
 export function createAuthService({ prisma, mailer, authConfig, accessTokenService, dummyPasswordHash, }) {
 
+    async function reserveDelivery(tx, email) {
+        return !mailer.reserveDelivery || mailer.reserveDelivery(tx, email);
+    }
+
     async function registerVisitor(input) {
         const existingUser = await prisma.users.findUnique({
             where: { email: input.email },
@@ -41,7 +45,7 @@ export function createAuthService({ prisma, mailer, authConfig, accessTokenServi
             createEmailOtp(),
         ]);
 
-        const user = await prisma.$transaction(async (tx) => {        //สร้าง user และ OTP ให้สำเร็จด้วยกัน หากสร้าง OTP ไม่สำเร็จจะย้อนการสร้าง user ในรายการนั้นด้วย
+        const { user, deliver } = await prisma.$transaction(async (tx) => {        //สร้าง user และ OTP ให้สำเร็จด้วยกัน หากสร้าง OTP ไม่สำเร็จจะย้อนการสร้าง user ในรายการนั้นด้วย
             let createdUser;
 
             try {
@@ -74,7 +78,8 @@ export function createAuthService({ prisma, mailer, authConfig, accessTokenServi
                 throw error;
             }
 
-            await tx.email_otps.create({
+            const deliver = await reserveDelivery(tx, createdUser.email);
+            if (deliver) await tx.email_otps.create({
                 data: {
                     user_id: createdUser.id,
                     email: createdUser.email,
@@ -84,14 +89,14 @@ export function createAuthService({ prisma, mailer, authConfig, accessTokenServi
                 },
             });
 
-            return createdUser;
-        });
+            return { user: createdUser, deliver };
+        }, { isolationLevel: 'ReadCommitted' });
 
         try {
-            const emailResult = await mailer.sendVerificationOtp({
+            const emailResult = deliver ? await mailer.sendVerificationOtp({
                 email: user.email,
                 otp,
-            });
+            }) : null;
 
             if (
                 process.env.NODE_ENV !== 'production'
@@ -141,7 +146,7 @@ export function createAuthService({ prisma, mailer, authConfig, accessTokenServi
             .map((id) => BigInt(id))
             .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 
-        const user = await prisma.$transaction(async (tx) => {
+        const { user, deliver } = await prisma.$transaction(async (tx) => {
             // ตรวจและล็อกหมวดหมู่ตามลำดับ ID
             // ป้องกันการปิดใช้งานหรือลบระหว่างสมัคร
             for (const categoryId of categoryIds) {
@@ -224,7 +229,8 @@ export function createAuthService({ prisma, mailer, authConfig, accessTokenServi
                 })),
             });
 
-            await tx.email_otps.create({
+            const deliver = await reserveDelivery(tx, createdUser.email);
+            if (deliver) await tx.email_otps.create({
                 data: {
                     user_id: createdUser.id,
                     email: createdUser.email,
@@ -236,7 +242,7 @@ export function createAuthService({ prisma, mailer, authConfig, accessTokenServi
                 },
             });
 
-            return createdUser;
+            return { user: createdUser, deliver };
         }, {
             isolationLevel: 'ReadCommitted',
         });
@@ -244,10 +250,10 @@ export function createAuthService({ prisma, mailer, authConfig, accessTokenServi
         // ส่งหลัง commit และไม่สร้างบัญชีซ้ำเมื่อส่งอีเมลล้มเหลว
         // ส่งหลัง commit และไม่สร้างบัญชีซ้ำเมื่อส่งอีเมลล้มเหลว
         try {
-            const emailResult = await mailer.sendVerificationOtp({
+            const emailResult = deliver ? await mailer.sendVerificationOtp({
                 email: user.email,
                 otp,
-            });
+            }) : null;
 
             if (
                 process.env.NODE_ENV !== 'production'
@@ -877,7 +883,7 @@ export function createAuthService({ prisma, mailer, authConfig, accessTokenServi
                 },
             });
 
-            if (recentCount >= maxPerWindow) {
+            if (recentCount >= maxPerWindow || !(await reserveDelivery(tx, user.email))) {
                 return null;
             }
 
@@ -917,7 +923,7 @@ export function createAuthService({ prisma, mailer, authConfig, accessTokenServi
                 email: user.email,
                 otp,
             };
-        });
+        }, { isolationLevel: 'ReadCommitted' });
 
         {/* // ส่งอีเมลหลัง transaction สำเร็จ */}
         if (delivery) {
@@ -999,7 +1005,7 @@ export function createAuthService({ prisma, mailer, authConfig, accessTokenServi
                 },
             });
 
-            if (count >= 5) {
+            if (count >= 5 || !(await reserveDelivery(tx, user.email))) {
                 return null;
             }
 
@@ -1033,7 +1039,7 @@ export function createAuthService({ prisma, mailer, authConfig, accessTokenServi
                 token,
                 expiresAt,
             };
-        });
+        }, { isolationLevel: 'ReadCommitted' });
 
         if (delivery) {
 
