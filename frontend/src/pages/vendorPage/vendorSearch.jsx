@@ -1,12 +1,9 @@
-import { categoryLabel } from '../../components/categoryLabel.js';
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { getEventCategories, getPublicEvents } from "../../api/eventsApi.js";
+import { getPublicEvents } from "../../api/eventsApi.js";
+import { CategoryChips, HeroArtwork, SearchIcon } from "../../components/PublicDiscovery.jsx";
+import EventCard from "../../components/EventCard.jsx";
 import { useAuth } from "../../api/AuthProvider.jsx";
-
-const dateFormatter = new Intl.DateTimeFormat("th-TH", {
-  day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Bangkok",
-});
 
 export default function VendorSearch() {
   const { user } = useAuth();
@@ -16,20 +13,12 @@ export default function VendorSearch() {
 function VendorSearchResults() {
   const { authenticatedFetch } = useAuth();
   const [params, setParams] = useSearchParams();
-  const [categories, setCategories] = useState(null);
+  const filterForm = useRef(null);
   const [result, setResult] = useState(null);
   const [attempt, setAttempt] = useState(0);
   const query = params.toString();
   const page = Math.max(1, Number.parseInt(params.get("page"), 10) || 1);
   const bookable = params.get("bookable") !== "false";
-
-  useEffect(() => {
-    const controller = new AbortController();
-    getEventCategories(controller.signal)
-      .then(data => { if (!controller.signal.aborted) setCategories(data); })
-      .catch(() => { if (!controller.signal.aborted) setCategories(false); });
-    return () => controller.abort();
-  }, [attempt]);
 
   useEffect(() => {
     const filters = new URLSearchParams(query);
@@ -50,7 +39,12 @@ function VendorSearchResults() {
 
   function applyFilters(event) {
     event.preventDefault();
-    const values = new FormData(event.currentTarget);
+    updateFilters(event.currentTarget);
+  }
+
+  function updateFilters(form, selectedCategory) {
+    const values = new FormData(form);
+    if (selectedCategory !== undefined) values.set("category", selectedCategory);
     const next = new URLSearchParams();
     for (const name of ["q", "category", "province", "from", "to"]) {
       const value = String(values.get(name) || "").trim();
@@ -68,44 +62,55 @@ function VendorSearchResults() {
   }
 
   const current = result?.query === query && result.attempt === attempt ? result : null;
-  const categoryOptions = categories || [];
   return (
-    <div className="min-h-screen bg-slate-100">
-      <section className="eh-hero"><h1>ค้นหาอีเวนต์ที่คุณสนใจ</h1></section>
-      <section className="bg-gradient-to-br from-[#3C5DA0] via-[#6B7BB8] to-[#A99DD0] p-6">
-        <form key={query} role="search" className="mx-auto grid max-w-6xl gap-4 rounded-2xl bg-white/90 p-5 shadow-lg sm:grid-cols-2 lg:grid-cols-3"
-          onSubmit={applyFilters}>
-          <label className="grid gap-1">ค้นหาอีเวนต์
-            <input className="rounded-lg border bg-white p-2" type="search" name="q" maxLength={100} defaultValue={params.get("q") || ""} />
-          </label>
-          <label className="grid gap-1">หมวดหมู่อีเวนต์
-            <select className="rounded-lg border bg-white p-2" name="category" defaultValue={params.get("category") || ""}>
-              <option value="">ทุกหมวดหมู่</option>
-              {!categoryOptions.some(category => category.id === params.get("category")) && params.get("category")
-                && <option value={params.get("category")}>หมวดหมู่ที่เลือก</option>}
-              {categoryOptions.map(category => <option key={category.id} value={category.id}>{categoryLabel(category.name)}</option>)}
-            </select>
-          </label>
-          <label className="grid gap-1">จังหวัด
-            <input className="rounded-lg border bg-white p-2" name="province" maxLength={100} defaultValue={params.get("province") || ""} />
-          </label>
-          <label className="grid gap-1">วันเริ่มจัดงานตั้งแต่
-            <input className="rounded-lg border bg-white p-2" name="from" type="date" defaultValue={params.get("from") || ""} />
-          </label>
-          <label className="grid gap-1">วันเริ่มจัดงานถึง
-            <input className="rounded-lg border bg-white p-2" name="to" type="date" defaultValue={params.get("to") || ""} />
-          </label>
-          <div className="flex flex-wrap items-center gap-3">
-            <label className="flex items-center gap-2"><input type="checkbox" name="bookable" defaultChecked={bookable} aria-describedby="vendor-bookable-help" />เฉพาะงานที่ฉันจองได้</label>
-            <button type="submit" className="eh-primary">ค้นหา</button>
+    <div className="eh-home eh-public-content min-h-screen bg-[#FAFAFF]">
+      <form key={query} ref={filterForm} role="search" aria-label="ค้นหาพื้นที่ร้านค้า" onSubmit={applyFilters}>
+        <section className="eh-hero eh-homepage-hero" aria-labelledby="vendor-search-title">
+          <div className="eh-hero-copy">
+            <h1 id="vendor-search-title">ค้นหาอีเวนต์<br />สำหรับร้านค้า</h1>
+            <p>ค้นพบงานที่เหมาะกับร้านของคุณ แล้วเลือกพื้นที่จองบูธได้เลย</p>
+            <div className="eh-home-search-slot">
+              <div className="eh-search eh-home-search">
+                <label htmlFor="vendor-search-query" className="sr-only">ชื่องาน หมวดหมู่ หรือสถานที่</label>
+                <input id="vendor-search-query" type="search" name="q" maxLength={100}
+                  defaultValue={params.get("q") || ""} placeholder="ชื่องาน หมวดหมู่ หรือสถานที่" />
+                <button type="submit" className="eh-search-icon" aria-label="ค้นหาอีเวนต์"><SearchIcon /></button>
+              </div>
+            </div>
           </div>
-          <p id="vendor-bookable-help" className="text-sm text-slate-600 sm:col-span-2 lg:col-span-3">
-            แสดงเฉพาะงานที่เปิดจอง ตรงกับหมวดหมู่ร้านค้าของคุณ และมีบูธให้จอง
-          </p>
-          {categories === false && <p role="alert">โหลดหมวดหมู่ไม่สำเร็จ <button type="button" className="underline" onClick={() => setAttempt(attempt + 1)}>ลองอีกครั้ง</button></p>}
-        </form>
-      </section>
-      <section className="mx-auto max-w-6xl space-y-6 p-6">
+          <HeroArtwork />
+        </section>
+
+        <input type="hidden" name="category" value={params.get("category") || ""} />
+        <CategoryChips category={params.get("category") || ""}
+          onSelect={id => updateFilters(filterForm.current, id)} />
+
+        <section
+          className="eh-content"
+          style={{ paddingBlock: '0.75rem' }}
+          aria-label="ตัวกรองเพิ่มเติม"
+        >
+          <div className="grid items-end gap-3 rounded-2xl border border-[#E2E1EF] bg-white/90 p-4 sm:grid-cols-2 lg:grid-cols-4">
+            <label className="grid gap-1 text-sm font-medium">จังหวัด
+              <input className="min-w-0 rounded-xl border border-[#DCDCED] bg-white p-2.5" name="province" maxLength={100} defaultValue={params.get("province") || ""} placeholder="ทุกจังหวัด" />
+            </label>
+            <label className="grid gap-1 text-sm font-medium">วันเริ่มจัดงานตั้งแต่
+              <input className="min-w-0 rounded-xl border border-[#DCDCED] bg-white p-2.5" name="from" type="date" defaultValue={params.get("from") || ""} />
+            </label>
+            <label className="grid gap-1 text-sm font-medium">วันเริ่มจัดงานถึง
+              <input className="min-w-0 rounded-xl border border-[#DCDCED] bg-white p-2.5" name="to" type="date" defaultValue={params.get("to") || ""} />
+            </label>
+            <button type="submit" className="eh-primary text-center">ค้นหา</button>
+            <label className="flex items-center gap-2 text-sm sm:col-span-2 lg:col-span-4">
+              <input type="checkbox" name="bookable" defaultChecked={bookable} aria-describedby="vendor-bookable-help" />เฉพาะงานที่ฉันจองได้
+            </label>
+            <p id="vendor-bookable-help" className="text-sm text-slate-600 sm:col-span-2 lg:col-span-4">
+              แสดงเฉพาะงานที่เปิดจอง ตรงกับหมวดหมู่ร้านค้าของคุณ และมีบูธให้จอง เมื่อเปิดตัวเลือกนี้
+            </p>
+          </div>
+        </section>
+      </form>
+      <section className="eh-content space-y-6 py-8">
         {!current && <p role="status">กำลังโหลดข้อมูลอีเวนต์…</p>}
         {current?.error && (
           <div role="alert" className="rounded-xl bg-white p-5 text-red-700">
@@ -117,7 +122,7 @@ function VendorSearchResults() {
             <h2 className="text-2xl font-bold">พบ {current.data.meta.totalItems} งาน</h2>
             {!current.data.data.length && <p role="status">ไม่พบงานอีเวนต์ที่ตรงกับตัวกรอง</p>}
             <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-              {current.data.data.map(event => <VendorEventCard key={event.id} event={event} />)}
+              {current.data.data.map(event => <EventCard key={event.id} event={event} enhanced vendor />)}
             </div>
             {(page > 1 || page < current.data.meta.totalPages) && (
               <nav aria-label="แบ่งหน้า" className="flex gap-4">
@@ -130,24 +135,5 @@ function VendorSearchResults() {
         )}
       </section>
     </div>
-  );
-}
-
-function VendorEventCard({ event }) {
-  const [broken, setBroken] = useState(false);
-  return (
-    <article className="flex flex-col overflow-hidden rounded-xl bg-white shadow-lg">
-      {event.coverImageUrl && !broken
-        ? <img className="aspect-video w-full object-cover" src={event.coverImageUrl} alt="" onError={() => setBroken(true)} />
-        : <p className="grid aspect-video place-items-center bg-slate-200">ไม่มีรูปภาพปก</p>}
-      <div className="flex flex-1 flex-col gap-3 p-5">
-        <h3 className="break-words text-xl font-bold">{event.title}</h3>
-        <p>{dateFormatter.format(new Date(event.startAt))} – {dateFormatter.format(new Date(event.endAt))}</p>
-        <p>{event.venueName || event.province || "ไม่ระบุสถานที่"}</p>
-        <p>{event.status === "VENDOR_OPEN" ? "เปิดรับร้านค้า" : event.status === "PUBLISHED" ? "เผยแพร่แล้ว" : "ดูสถานะในรายละเอียด"}</p>
-        <p className="flex-1">บูธว่าง {event.availableBoothCount} บูธ</p>
-        <Link to={`/vendor/events/${encodeURIComponent(event.slug)}`} className="eh-primary text-center">ดูรายละเอียดและเลือกจองบูธ</Link>
-      </div>
-    </article>
   );
 }
