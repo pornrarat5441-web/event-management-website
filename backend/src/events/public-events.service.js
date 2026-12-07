@@ -35,6 +35,20 @@ function visibilityFor(user) {
 function buildWhere(query, user, now, availableBooth) {
     const conditions = [visibilityFor(user)];
 
+        // Hide synthetic events from the public catalogue
+    if (process.env.EVENTHUB_HIDE_DEMO_CATALOGUE === 'true') {
+        conditions.push({
+            NOT: {
+                OR: [
+                    { slug: { startsWith: 'eventhub-hosted-sandbox-' } },
+                    { slug: { startsWith: 'eventhub-rc1-tech-' } },
+                    { slug: { startsWith: 'eventhub-presentation-' } },
+                    { slug: 'eventhub-owner-acceptance-market' },
+                ],
+            },
+        });
+    }
+
     // กรองสถานะอีเวนต์
     if (query.status) {
         conditions.push({
