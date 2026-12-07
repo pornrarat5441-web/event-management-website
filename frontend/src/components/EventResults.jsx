@@ -7,7 +7,7 @@ import EventCard from './EventCard.jsx';
 
 const pageSize = 6;
 
-export default function EventResults({ query, preview = false, enhanced = false }) {
+export default function EventResults({ query, preview = false, enhanced = false, purchase = false }) {
     const [params] = useSearchParams();
     const { authStatus, user, authenticatedFetch } = useAuth();
     const requestedPage = Number(params.get('page'));
@@ -25,6 +25,7 @@ export default function EventResults({ query, preview = false, enhanced = false 
             query={query}
             preview={preview}
             enhanced={enhanced}
+            purchase={purchase}
             page={page}
             categoryId={categoryId}
             province={province}
@@ -36,7 +37,7 @@ export default function EventResults({ query, preview = false, enhanced = false 
     );
 }
 
-function ResultPage({ params, query, preview, enhanced, page, categoryId, province, from, to, checking, authenticatedFetch }) {
+function ResultPage({ params, query, preview, enhanced, purchase, page, categoryId, province, from, to, checking, authenticatedFetch }) {
     const [result, setResult] = useState(null);
     const [attempt, setAttempt] = useState(0);
 
@@ -116,7 +117,7 @@ function ResultPage({ params, query, preview, enhanced, page, categoryId, provin
 
             {preview && enhanced ? <UpcomingCarousel events={events} /> : (
                 <ul className={preview ? 'eh-event-list' : 'grid gap-5 sm:grid-cols-2 lg:grid-cols-3'}>
-                    {events.map(event => <li key={event.id}><EventCard event={event} enhanced={enhanced} /></li>)}
+                    {events.map(event => <li key={event.id}><EventCard event={event} enhanced={enhanced} purchase={purchase} /></li>)}
                 </ul>
             )}
 

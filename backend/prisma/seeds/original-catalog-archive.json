@@ -1,0 +1,248 @@
+{
+    "archive": {
+        "name": "original.dump",
+        "sha256": "3e1e921853e3a5560d79af405ec467db1b18e0883e8fe45ad22d16e7e98e2a88"
+    },
+    "events": {
+        "craft-and-coffee-fest": {
+            "sourceId": "1",
+            "dates": {
+                "start_at": "2026-12-18T03:00:00Z",
+                "end_at": "2026-12-19T13:00:00Z",
+                "ticket_sale_start_at": null,
+                "ticket_sale_end_at": null,
+                "booth_booking_start_at": "2026-11-18T00:00:00Z",
+                "booth_booking_end_at": "2026-12-10T00:00:00Z",
+                "published_at": "2026-11-18T03:00:00Z"
+            }
+        },
+        "bangkok-art-market": {
+            "sourceId": "2",
+            "dates": {
+                "start_at": "2026-12-25T03:00:00Z",
+                "end_at": "2026-12-26T13:00:00Z",
+                "ticket_sale_start_at": null,
+                "ticket_sale_end_at": null,
+                "booth_booking_start_at": null,
+                "booth_booking_end_at": null,
+                "published_at": "2026-11-25T03:00:00Z"
+            }
+        },
+        "paws-and-friends-expo": {
+            "sourceId": "3",
+            "dates": {
+                "start_at": "2027-01-01T03:00:00Z",
+                "end_at": "2027-01-02T13:00:00Z",
+                "ticket_sale_start_at": null,
+                "ticket_sale_end_at": null,
+                "booth_booking_start_at": null,
+                "booth_booking_end_at": null,
+                "published_at": "2026-12-02T03:00:00Z"
+            }
+        },
+        "chiang-mai-vinyl-fair": {
+            "sourceId": "4",
+            "dates": {
+                "start_at": "2027-01-08T03:00:00Z",
+                "end_at": "2027-01-09T13:00:00Z",
+                "ticket_sale_start_at": null,
+                "ticket_sale_end_at": null,
+                "booth_booking_start_at": null,
+                "booth_booking_end_at": null,
+                "published_at": "2026-12-03T03:00:00Z"
+            }
+        },
+        "siam-street-food-festival": {
+            "sourceId": "5",
+            "dates": {
+                "start_at": "2027-01-15T03:00:00Z",
+                "end_at": "2027-01-16T13:00:00Z",
+                "ticket_sale_start_at": null,
+                "ticket_sale_end_at": null,
+                "booth_booking_start_at": null,
+                "booth_booking_end_at": null,
+                "published_at": "2026-12-03T03:00:00Z"
+            }
+        },
+        "bangkok-book-weekend": {
+            "sourceId": "6",
+            "dates": {
+                "start_at": "2027-01-22T03:00:00Z",
+                "end_at": "2027-01-23T13:00:00Z",
+                "ticket_sale_start_at": null,
+                "ticket_sale_end_at": null,
+                "booth_booking_start_at": null,
+                "booth_booking_end_at": null,
+                "published_at": "2026-12-03T03:00:00Z"
+            }
+        },
+        "vintage-fashion-market": {
+            "sourceId": "7",
+            "dates": {
+                "start_at": "2027-01-29T03:00:00Z",
+                "end_at": "2027-01-30T13:00:00Z",
+                "ticket_sale_start_at": null,
+                "ticket_sale_end_at": null,
+                "booth_booking_start_at": null,
+                "booth_booking_end_at": null,
+                "published_at": "2026-12-03T03:00:00Z"
+            }
+        },
+        "green-living-festival": {
+            "sourceId": "8",
+            "dates": {
+                "start_at": "2027-02-05T03:00:00Z",
+                "end_at": "2027-02-06T13:00:00Z",
+                "ticket_sale_start_at": null,
+                "ticket_sale_end_at": null,
+                "booth_booking_start_at": null,
+                "booth_booking_end_at": null,
+                "published_at": "2026-12-03T03:00:00Z"
+            }
+        },
+        "sunset-music-festival": {
+            "sourceId": "9",
+            "dates": {
+                "start_at": "2027-02-12T03:00:00Z",
+                "end_at": "2027-02-13T13:00:00Z",
+                "ticket_sale_start_at": null,
+                "ticket_sale_end_at": null,
+                "booth_booking_start_at": "2026-12-03T03:00:00Z",
+                "booth_booking_end_at": "2027-02-05T11:00:00Z",
+                "published_at": "2026-12-03T03:00:00Z"
+            }
+        },
+        "beauty-and-wellness-expo": {
+            "sourceId": "10",
+            "dates": {
+                "start_at": "2027-02-19T03:00:00Z",
+                "end_at": "2027-02-20T13:00:00Z",
+                "ticket_sale_start_at": null,
+                "ticket_sale_end_at": null,
+                "booth_booking_start_at": "2026-12-03T03:00:00Z",
+                "booth_booking_end_at": "2027-02-12T11:00:00Z",
+                "published_at": "2026-12-03T03:00:00Z"
+            }
+        },
+        "future-tech-thailand": {
+            "sourceId": "11",
+            "dates": {
+                "start_at": "2026-11-20T03:00:00Z",
+                "end_at": "2026-11-21T13:00:00Z",
+                "ticket_sale_start_at": null,
+                "ticket_sale_end_at": null,
+                "booth_booking_start_at": null,
+                "booth_booking_end_at": null,
+                "published_at": "2026-10-21T03:00:00Z"
+            }
+        },
+        "family-fun-day": {
+            "sourceId": "12",
+            "dates": {
+                "start_at": "2027-02-26T03:00:00Z",
+                "end_at": "2027-02-27T13:00:00Z",
+                "ticket_sale_start_at": null,
+                "ticket_sale_end_at": null,
+                "booth_booking_start_at": null,
+                "booth_booking_end_at": null,
+                "published_at": null
+            }
+        }
+    },
+    "tickets": [
+        {
+            "slug": "paws-and-friends-expo",
+            "data": {
+                "name": "Free Admission",
+                "description": "บัตรเข้าชมงานสำหรับบุคคลทั่วไปโดยไม่มีค่าใช้จ่าย",
+                "price": "0.00",
+                "quantity_total": 500,
+                "max_per_order": 1,
+                "status": "ON_SALE",
+                "sale_start_at": null,
+                "sale_end_at": null
+            }
+        },
+        {
+            "slug": "craft-and-coffee-fest",
+            "data": {
+                "name": "Early Coffee Art",
+                "description": "บัตรเข้างาน ทดสอบ",
+                "price": "100.00",
+                "quantity_total": 30,
+                "max_per_order": 1,
+                "status": "ON_SALE",
+                "sale_start_at": "2026-11-10T00:00:00Z",
+                "sale_end_at": "2026-12-10T23:59:59Z"
+            }
+        }
+    ],
+    "boothZones": [
+        {
+            "slug": "craft-and-coffee-fest",
+            "sourceId": "1",
+            "data": {
+                "name": "A",
+                "description": "A TEST ZONE",
+                "sort_order": 1
+            }
+        },
+        {
+            "slug": "craft-and-coffee-fest",
+            "sourceId": "2",
+            "data": {
+                "name": "B",
+                "description": "B TEST ZONE",
+                "sort_order": 2
+            }
+        }
+    ],
+    "boothTypes": [
+        {
+            "slug": "craft-and-coffee-fest",
+            "sourceId": "1",
+            "data": {
+                "name": "WEST Hall Wall",
+                "description": "A west TEST ZONE",
+                "width_m": "100.00",
+                "depth_m": "100.00",
+                "price": "2500.00"
+            }
+        },
+        {
+            "slug": "craft-and-coffee-fest",
+            "sourceId": "2",
+            "data": {
+                "name": "EAST Hall Wall",
+                "description": "A east TEST ZONE",
+                "width_m": "100.00",
+                "depth_m": "100.00",
+                "price": "2000.00"
+            }
+        }
+    ],
+    "booths": [
+        {
+            "slug": "craft-and-coffee-fest",
+            "sourceZoneId": "1",
+            "sourceTypeId": "1",
+            "code": "A01",
+            "name": "A01",
+            "archiveStatus": "PAYMENT_HOLD"
+        },
+        {
+            "slug": "craft-and-coffee-fest",
+            "sourceZoneId": "2",
+            "sourceTypeId": "2",
+            "code": "B01",
+            "name": "B01",
+            "archiveStatus": "PAYMENT_HOLD"
+        }
+    ],
+    "allowedVendorCategories": [
+        {
+            "slug": "craft-and-coffee-fest",
+            "name": "ศิลปะและงานคราฟต์"
+        }
+    ]
+}

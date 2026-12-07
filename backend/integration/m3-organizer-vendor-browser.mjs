@@ -94,6 +94,8 @@ export async function runOrganizerVendorBrowser({
     await link(organizer, '/organizer/dashboard/' + fixture.organizerId);
     await text(organizer, publishEvent.title);
     await text(organizer, 'Integration organizer');
+    await waitFor(() => evaluate(organizer, "document.querySelectorAll('[aria-label=สรุปสถิติ] article').length === 4"), 'original organizer summary cards');
+    await waitFor(() => evaluate(organizer, "Boolean(document.querySelector('[aria-label=\"อีเวนต์ถัดไป\"] a[href^=\"/organizer/event/details/\"]'))"), 'owned next-event link');
     await link(organizer, '/organizer/events/' + fixture.organizerId);
     await text(organizer, publishEvent.title);
     await link(organizer, workspace(publishEvent));

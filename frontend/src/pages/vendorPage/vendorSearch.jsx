@@ -95,9 +95,12 @@ function VendorSearchResults() {
             <input className="rounded-lg border bg-white p-2" name="to" type="date" defaultValue={params.get("to") || ""} />
           </label>
           <div className="flex flex-wrap items-center gap-3">
-            <label className="flex items-center gap-2"><input type="checkbox" name="bookable" defaultChecked={bookable} />เฉพาะงานที่ฉันจองได้</label>
+            <label className="flex items-center gap-2"><input type="checkbox" name="bookable" defaultChecked={bookable} aria-describedby="vendor-bookable-help" />เฉพาะงานที่ฉันจองได้</label>
             <button type="submit" className="eh-primary">ค้นหา</button>
           </div>
+          <p id="vendor-bookable-help" className="text-sm text-slate-600 sm:col-span-2 lg:col-span-3">
+            แสดงเฉพาะงานที่เปิดจอง ตรงกับหมวดหมู่ร้านค้าของคุณ และมีบูธให้จอง
+          </p>
           {categories === false && <p role="alert">โหลดหมวดหมู่ไม่สำเร็จ <button type="button" className="underline" onClick={() => setAttempt(attempt + 1)}>ลองอีกครั้ง</button></p>}
         </form>
       </section>

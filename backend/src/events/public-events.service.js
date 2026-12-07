@@ -1,6 +1,7 @@
 //ดึงข้อมูลอีเวนต์จากฐานข้อมูล กรองข้อมูลตามเงื่อนไข และจัดรูปแบบข้อมูลให้ตรงกับ API Contract
 // เงื่อนไขอีเวนต์ที่บุคคลทั่วไปสามารถมองเห็นได้
 import { createDetailMethods } from './public-event-detail.js';
+import { eventCategoriesForDiscovery } from './original-event-categories.js';
 import { listTicketTypes } from './public-ticket-types.js';
 import { listEventBooths } from './public-booths.js';
 import { findMalformedBoothIds, findUnsafeHoldIds, vendorBookableBooth, vendorBookingWindow, vendorCategoryMatch } from './vendor-booking-eligibility.js';
@@ -263,9 +264,10 @@ export function createPublicEventsService({ prisma }) {
             orderBy: [{ name: 'asc' }, { id: 'asc' }],
         });
 
+        const discovery = eventCategoriesForDiscovery(categories);
         return {
-            data: categories.map(category => ({ ...category, id: String(category.id) })),
-            meta: { total: categories.length },
+            data: discovery.map(category => ({ ...category, id: String(category.id) })),
+            meta: { total: discovery.length },
         };
     }
 

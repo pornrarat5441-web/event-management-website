@@ -28,10 +28,11 @@ function previewTicketPrice(eventId, signal) {
     });
 }
 
-export default function EventCard({ event, enhanced = false }) {
+export default function EventCard({ event, enhanced = false, purchase = false }) {
     const card = useRef(null);
     const [artFailed, setArtFailed] = useState(false);
     const [price, setPrice] = useState(null);
+    const eventPath = `/events/${encodeURIComponent(event.slug)}`;
     useEffect(() => {
         if (!enhanced || event.status !== 'PUBLISHED') return undefined;
         const controller = new AbortController();
@@ -47,12 +48,12 @@ export default function EventCard({ event, enhanced = false }) {
     }, [enhanced, event.id, event.status]);
 
     return (
-        <article ref={card} className={`eh-event-card relative ${enhanced ? 'eh-public-event-card' : ''}`}>
+        <article ref={card} className={`eh-event-card relative ${enhanced ? 'eh-public-event-card' : ''} ${purchase ? 'flex flex-col' : ''}`}>
             <Link
-                to={`/events/${encodeURIComponent(event.slug)}`}
+                to={eventPath}
                 aria-label={`ดูรายละเอียด ${event.title}`}
-                className="block h-full rounded-[inherit] focus-visible:outline-2
-                        focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+                className={`block rounded-[inherit] focus-visible:outline-2 focus-visible:outline-offset-2
+                        focus-visible:outline-indigo-600 ${purchase ? 'grow' : 'h-full'}`}
             >
                 {event.coverImageUrl && !artFailed ? (
                     <img
@@ -90,6 +91,14 @@ export default function EventCard({ event, enhanced = false }) {
                     {price !== null && <p className="eh-card-price">{price === 0 ? 'มีบัตรฟรี' : `เริ่มต้น ${currency.format(price)} บาท`}</p>}
                 </div>
             </Link>
+
+            {purchase && price !== null && (
+                <div className="px-5 pb-5">
+                    <Link to={`${eventPath}/tickets`} className="eh-primary" aria-label={`เลือกบัตร ${event.title}`}>
+                        เลือกบัตร
+                    </Link>
+                </div>
+            )}
 
             <FavoriteButton
                 event={event}

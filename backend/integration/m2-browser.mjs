@@ -470,6 +470,8 @@ async function runBrowser() {
     await text(visitor, fixture.free.title);
     await click(visitor, 'a[href^="/events?q="]');
     await text(visitor, 'พบ 1 งาน');
+    assert.equal(await evaluate(visitor, "document.querySelector('#events-title').textContent"), 'อีเวนต์ทั้งหมด');
+    assert.equal(await evaluate(visitor, "document.querySelector('.eh-event-card a[href$=\"/tickets\"]')"), null);
     await click(visitor, `a[href="${eventPath(fixture.free.slug)}"]`);
     await route(visitor, eventPath(fixture.free.slug));
     await text(visitor, fixture.free.title);
@@ -492,16 +494,19 @@ async function runBrowser() {
     await text(visitor, fixture.accounts.visitor);
     pass('Guest search docking and keyboard behavior, booking action, Login return and authenticated profile');
 
-    await openWithinApp(visitor, '/events');
+    const purchasePath = '/events?intent=purchase';
+    await click(visitor, `a[href="${purchasePath}"]`);
+    await route(visitor, purchasePath);
+    await text(visitor, 'การซื้อบัตร');
     await text(visitor, 'หน้า 1 จาก 2');
-    await click(visitor, 'a[href="/events?page=2"]');
-    await route(visitor, '/events?page=2');
+    await click(visitor, `a[href="${purchasePath}&page=2"]`);
+    await route(visitor, `${purchasePath}&page=2`);
     await text(visitor, 'หน้า 2 จาก 2');
     await evaluate(visitor, 'history.back()');
-    await route(visitor, '/events');
+    await route(visitor, purchasePath);
     await text(visitor, 'หน้า 1 จาก 2');
     await evaluate(visitor, 'history.forward()');
-    await route(visitor, '/events?page=2');
+    await route(visitor, `${purchasePath}&page=2`);
     await text(visitor, 'หน้า 2 จาก 2');
     await waitFor(() => evaluate(visitor, `Boolean(document.querySelector('select[name=category] option[value="${fixture.categoryId}"]'))`), 'event categories');
     await field(visitor, 'select[name=category]', fixture.categoryId);
@@ -509,7 +514,17 @@ async function runBrowser() {
     await click(visitor, 'form[role=search][aria-label="ค้นหาในรายการอีเวนต์"] button[type=submit]');
     await text(visitor, 'ทั้งหมด 1 งาน');
     await text(visitor, fixture.free.title);
-    pass('Real category/province filters, result counts and browser back/forward pagination');
+    assert.ok(await evaluate(visitor, "new URLSearchParams(location.search).get('intent') === 'purchase'"));
+    await evaluate(visitor, `document.querySelector('a[href="${eventPath(fixture.free.slug)}"]').closest('article').scrollIntoView({ block: 'center' })`);
+    await click(visitor, `a[href="${ticketsPath(fixture.free.slug)}"]`);
+    await route(visitor, ticketsPath(fixture.free.slug));
+    await text(visitor, 'Browser free ticket');
+    pass('Distinct Visitor Purchase entry, existing ticket selection, real filters and browser history');
+
+    if (mode === 'm89r-purchase-browser') {
+        console.log(`M8.9R purchase browser checks: ${passed} passed`);
+        return;
+    }
 
     await openWithinApp(visitor, eventPath(fixture.free.slug));
     await text(visitor, fixture.free.title);

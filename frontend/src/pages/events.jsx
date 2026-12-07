@@ -10,6 +10,7 @@ const filterNames = ['q', 'category', 'province', 'from', 'to'];
 export default function Events() {
     const [params, setParams] = useSearchParams();
     const { user } = useAuth();
+    const purchase = user?.role === 'VISITOR' && params.get('intent') === 'purchase';
     const query = (params.get('q') ?? '').trim();
     const category = params.get('category') ?? '';
     const active = filterNames.some(name => params.has(name));
@@ -61,7 +62,10 @@ export default function Events() {
 
     return (
         <section aria-labelledby="events-title" className="eh-content eh-public-listing">
-            <h1 id="events-title">อีเวนต์ทั้งหมด</h1>
+            <h1 id="events-title">{purchase ? 'การซื้อบัตร' : 'อีเวนต์ทั้งหมด'}</h1>
+            {purchase && <p className="mt-2 text-slate-600">
+                เลือกอีเวนต์ที่มีบัตรเปิดให้จอง แล้วเลือกประเภทบัตรในหน้าถัดไป
+            </p>}
             <form
                 key={filterNames.map(name => params.get(name)).join('|')}
                 role="search"
@@ -113,7 +117,7 @@ export default function Events() {
                 <Link to={{ pathname: '/events', search: clearParams.toString() }} className="eh-text-action"
                     onClick={() => setDateError(false)}>ล้างการค้นหา</Link>
             </div>}
-            <EventResults query={query} enhanced={!user || user.role === 'VISITOR'} />
+            <EventResults query={query} enhanced={!user || user.role === 'VISITOR'} purchase={purchase} />
         </section>
     );
 }
